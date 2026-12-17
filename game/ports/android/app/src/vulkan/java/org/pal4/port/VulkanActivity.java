@@ -55,6 +55,7 @@ public final class VulkanActivity extends SDLActivity {
     };
     private String[] nativeArguments = {};
     private String startupError;
+    private SecondaryScreen secondary;
     private MovieHoldButton movieHoldButton;
     private StoryHoldButton storyHoldButton;
     private DebugMenu debugMenu;
@@ -165,12 +166,15 @@ public final class VulkanActivity extends SDLActivity {
         super.onResume();
         movieActivityResumed = true;
         if (allowMenu && librariesLoaded && !isFinishing()) {
+            if (secondary == null && AndroidLauncherActivity.secondaryScreenEnabled(this))
+                secondary = new SecondaryScreen(this);
             if (debugMenu == null) {
                 debugMenu = new DebugMenu();
                 addContentView(debugMenu, new FrameLayout.LayoutParams(-1, -1));
                 debugMenu.requestApplyInsets();
             }
             debugMenu.setDebugEnabled(AndroidLauncherActivity.debugMenuEnabled(this));
+            if (secondary != null) secondary.start();
         }
         syncMovieSkipVisibility();
         showFps = AndroidLauncherActivity.showFps(this);
@@ -180,11 +184,48 @@ public final class VulkanActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        if (secondary != null) secondary.stop();
         movieActivityResumed = false;
         if (returnToTitleDialog != null) returnToTitleDialog.dismiss();
         syncMovieSkipVisibility();
         syncFpsVisibility();
         super.onPause();
+    }
+
+    private FrameLayout secondaryHost;
+    private boolean secondaryMenu;
+
+    void setSecondaryMenu(boolean visible) {
+        if (secondaryMenu == visible) return;
+        secondaryMenu = visible;
+        if (visible && debugExpanded) {
+            debugExpanded = false;
+            debugMenu.refresh();
+        }
+        syncMovieSkipVisibility();
+    }
+
+    private void addOverlay(View v, FrameLayout.LayoutParams params) {
+        if (secondaryHost != null) secondaryHost.addView(v, params);
+        else addContentView(v, params);
+    }
+
+    void setSecondaryHost(FrameLayout host) {
+        if (secondaryHost == host) return;
+        secondaryHost = host;
+        setSecondaryMenu(false);
+        if (storyHoldButton != null) storyHoldButton.cancelHold();
+        if (movieHoldButton != null) movieHoldButton.cancelHold();
+        debugExpanded = false;
+        debugMenu.refresh();
+        for (View v : new View[]{debugMenu, fpsView, movieHoldButton, storyHoldButton}) {
+            if (v == null) continue;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            if (v.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) v.getParent()).removeView(v);
+            addOverlay(v, lp);
+            v.requestApplyInsets();
+        }
     }
 
     private void syncFpsVisibility() {
@@ -207,7 +248,7 @@ public final class VulkanActivity extends SDLActivity {
             final FrameLayout.LayoutParams lp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
             lp.setMargins(dp(12), dp(12), 0, 0);
-            addContentView(fpsView, lp);
+            addOverlay(fpsView, lp);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 fpsView.setOnApplyWindowInsetsListener((view, insets) -> {
                     final android.view.DisplayCutout cutout = insets.getDisplayCutout();
@@ -242,7 +283,7 @@ public final class VulkanActivity extends SDLActivity {
                     Gravity.TOP | Gravity.RIGHT);
                 lp.topMargin = dp(14);
                 lp.rightMargin = dp(16);
-                addContentView(movieHoldButton, lp);
+                addOverlay(movieHoldButton, lp);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     movieHoldButton.setOnApplyWindowInsetsListener((view, insets) -> {
                         final android.view.DisplayCutout cutout = insets.getDisplayCutout();
@@ -272,7 +313,8 @@ public final class VulkanActivity extends SDLActivity {
 
     private void syncMovieSkipVisibility() {
         if (debugMenu != null) {
-            boolean visible = movieActivityResumed && hasWindowFocus() && !isFinishing() && !feedbackVisible && displayedMovieId == 0;
+            boolean visible = movieActivityResumed && hasWindowFocus() && !isFinishing() &&
+                !feedbackVisible && !secondaryMenu && displayedMovieId == 0;
             if (visible && restoreLock) {
                 restoreLock = false;
                 debugMenu.lockHealth(true);
@@ -537,7 +579,7 @@ public final class VulkanActivity extends SDLActivity {
                 final FrameLayout.LayoutParams lp =
                     new FrameLayout.LayoutParams(dp(HOLD_BUTTON_SIZE_DP), dp(HOLD_BUTTON_SIZE_DP), Gravity.TOP | Gravity.RIGHT);
                 lp.setMargins(0, dp(12), dp(12), 0);
-                addContentView(storyHoldButton, lp);
+                addOverlay(storyHoldButton, lp);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     storyHoldButton.setOnApplyWindowInsetsListener((view, insets) -> {
                         final android.view.DisplayCutout c = insets.getDisplayCutout();
@@ -576,13 +618,13 @@ public final class VulkanActivity extends SDLActivity {
         final float x = button.getWidth() * .5f, y = button.getHeight() * .5f;
         final float radius = Math.min(x, y) - dp(3);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(held ? 0xEB4A341D : 0xD01C2028);
+        paint.setColor(held ? 0xEB4A341D : secondaryHost!=null ? 0xeb143b38 : 0xD01C2028);
         canvas.drawCircle(x, y, radius, paint);
         ring.set(x - radius, y - radius, x + radius, y + radius);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(3));
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(0x55FFFFFF);
+        paint.setColor(secondaryHost!=null ? 0xffe6c382 : 0x55FFFFFF);
         canvas.drawOval(ring, paint);
         if (progress > 0) {
             paint.setColor(0xFFFFD98D);

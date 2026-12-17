@@ -54,6 +54,9 @@ public:
     VkImage currentImage() const noexcept override;
     VkImageView currentImageView() const noexcept override;
     VkFormat format() const noexcept override;
+#ifdef __ANDROID__
+    bool CanRestoreScene() const noexcept override;
+#endif
     VkExtent2D extent() const noexcept override;
 
 private:

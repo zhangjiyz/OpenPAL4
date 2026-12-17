@@ -137,7 +137,7 @@ public:
     void SuspendDialogGraphics();
     void PrepareDialog();
     void PreloadDialogue();
-    void DrawDialog(float elapsed);
+    void DrawDialog(float elapsed, bool hideFieldHud = false);
     void SyncSceneHud();
     void HudPointerMove(float x, float y
 #ifdef __ANDROID__

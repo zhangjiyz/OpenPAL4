@@ -665,14 +665,15 @@ void RmlChapterUi::PrepareDialog() {
     else views_.PrepareDialogue();
 }
 void RmlChapterUi::PreloadDialogue() { PrepareDialog(); }
-void RmlChapterUi::DrawDialog(float elapsed) {
+void RmlChapterUi::DrawDialog(float elapsed, bool hideFieldHud) {
     if(views_.impl_->status->Visible(1) || views_.impl_->status->Visible(2)){
         views_.impl_->hud->Hide();
         (void)views_.impl_->status->Draw(elapsed);
         return;
     }
     SyncSceneHud();
-    if ((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) views_.impl_->hud->Draw(elapsed);
+    if (((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) && !hideFieldHud)
+        views_.impl_->hud->Draw(elapsed);
 }
 void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
 void RmlChapterUi::HudPointerMove(float x,float y

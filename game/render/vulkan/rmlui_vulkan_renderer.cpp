@@ -24,7 +24,7 @@ public:
     Renderer(Host& host,portable::RenderDevice& device,const std::filesystem::path& v,const std::filesystem::path& f,portable::UiReader reader)
         :device_(device),raster_(host,device,v,f,true),atlases_(std::move(reader)){}
     ~Renderer() override {for(auto* g:geometries_)delete g;for(auto* t:textures_)t->destroy();}
-    void SetLogicalSize(int width,int height){if(width<=0||height<=0)throw std::invalid_argument("invalid Vulkan UI logical size");logicalWidth_=width;logicalHeight_=height;}
+    void SetLogicalSize(int width,int height){if(width<0||height<0||((width==0)!=(height==0)))throw std::invalid_argument("invalid Vulkan UI logical size");logicalWidth_=width;logicalHeight_=height;}
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,Rml::Span<const int> indices) override {
         if(vertices.empty()||indices.empty()||indices.size()%3)throw std::invalid_argument("invalid Vulkan UI geometry");
         for(int i:indices)if(i<0||std::size_t(i)>=vertices.size())throw std::invalid_argument("invalid Vulkan UI index");

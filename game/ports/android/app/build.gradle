@@ -35,6 +35,7 @@ android {
     ndkVersion '27.2.12479018'
     defaultConfig {
         applicationId providers.gradleProperty('pal4ApplicationId').getOrElse('org.pal4.port')
+        manifestPlaceholders.pal4AppLabel = providers.gradleProperty('pal4AppLabel').getOrElse('PAL4 Android')
         minSdk 26
         targetSdk 35
         versionCode androidVersionCode
@@ -61,7 +62,8 @@ android {
     sourceSets.main.shaders.srcDir(shaderSourceDir)
     sourceSets.main.java.srcDirs += ['src/vulkan/java', file("${sdl2Root}/android-project/app/src/main/java")]
     sourceSets.main.java.include 'org/libsdl/app/**', 'org/pal4/port/GameDataDirectory.java',
-        'org/pal4/port/VulkanActivity.java', 'org/pal4/port/BundledGameData.java',
+        'org/pal4/port/VulkanActivity.java', 'org/pal4/port/SecondaryScreen.java',
+        'org/pal4/port/MapPanel.java', 'org/pal4/port/BundledGameData.java',
         'org/pal4/port/OfflineInstallActivity.java', 'org/pal4/port/AndroidLauncherActivity.java',
         'org/pal4/port/AndroidLauncherView.java', 'org/pal4/port/LauncherFlow.java', 'org/pal4/port/SceneSamples.java',
         'org/pal4/port/UserDataPackage.java', 'org/pal4/port/AndroidUpdateRestart.java',

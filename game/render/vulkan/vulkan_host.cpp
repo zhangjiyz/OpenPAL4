@@ -53,6 +53,9 @@ struct SurfaceHost::Impl {
     VkFormat format{};
     VkPresentModeKHR presentMode=VK_PRESENT_MODE_FIFO_KHR;
     VkExtent2D extent{};
+#ifdef __ANDROID__
+    bool canRestore{};
+#endif
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
     std::vector<VkSemaphore> finished;
@@ -133,6 +136,10 @@ struct SurfaceHost::Impl {
         if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
             throw std::runtime_error("Vulkan surface does not support frame readback");
         info.imageExtent=size; info.imageArrayLayers=1; info.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+#ifdef __ANDROID__
+        canRestore = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0;
+        if (canRestore) info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+#endif
         info.imageSharingMode=VK_SHARING_MODE_EXCLUSIVE;
         info.preTransform=caps.currentTransform;
         // The scene and UI use window coordinates. Identity lets the compositor orient the frame.
@@ -366,5 +373,8 @@ VkCommandBuffer SurfaceHost::commandBuffer() const noexcept { return impl_->fram
 VkImage SurfaceHost::currentImage() const noexcept { return impl_->frame && !impl_->offscreen ? impl_->images[impl_->imageIndex] : VK_NULL_HANDLE; }
 VkImageView SurfaceHost::currentImageView() const noexcept { return impl_->frame && !impl_->offscreen ? impl_->views[impl_->imageIndex] : VK_NULL_HANDLE; }
 VkFormat SurfaceHost::format() const noexcept { return impl_->format; }
+#ifdef __ANDROID__
+bool SurfaceHost::CanRestoreScene() const noexcept { return impl_->canRestore; }
+#endif
 VkExtent2D SurfaceHost::extent() const noexcept { return impl_->extent; }
 }

@@ -146,7 +146,10 @@
 #include "player_host.h"
 #ifdef __ANDROID__
 #include "core/session/android_party_debug.h"
+#include "core/session/game_system_data.h"
+#include "ui/game/minimap.h"
 #include "story_auto_advance.h"
+#include "../../ports/android/app/src/main/cpp/secondary_screen.h"
 namespace pal4::sdl_game {
 unsigned TakePartyDebugActions() noexcept;
 bool StoryAutoAdvanceEnabled() noexcept;
@@ -1662,7 +1665,24 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         throw std::logic_error("active System state has no Rml presentation owner");
                     if(state && *state==3u)ui.RequireCombatUi();}
                 bool key_a=false,key_b=false,key_x=false,capture=false,test_capture=false;
+                const auto openFieldHelp = [&] {
+                    if(!rmlHelpState){
+                        rmlHelp=std::make_unique<RmlSceneHelp>(h,vulkanPlatform->UiContext(),uiAssets,uiReader,[&](std::uint32_t seed){h.game_random.Seed(seed);});
+                        rmlHelpState=std::make_unique<RmlSceneHelpState>(h,*rmlHelp,[&](float dt){vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());rmlHelp->Draw(dt);});
+                    }
+                    if(!rmlHelpState->OpenFromHud())throw std::logic_error("Help state could not open from scene HUD");
+                };
                 bool field_leader_key=false;
+#ifdef __ANDROID__
+                const bool secondaryActive = SecondaryActive();
+                const int secondaryAction = TakeSecondaryAction();
+                unsigned secondaryActions = 0;
+                const bool hideFieldHud = secondaryActive && controller.Attached() &&
+                    !h.scene_ui.jump_hint_visible && !h.scene_ui.progress_visible &&
+                    !(h.ui_countdown && !h.ui_countdown->Text().empty());
+#else
+                constexpr bool hideFieldHud = false;
+#endif
                 int key_direction{},key_menu_horizontal{};
 #if defined(_WIN32)
                 unsigned trapCaptureFrame{};
@@ -2170,6 +2190,20 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         cancelTouchJump();
                         touchControls.Cancel();
                     }
+                    if(event.type==SDL_FINGERDOWN || event.type==SDL_FINGERMOTION || event.type==SDL_FINGERUP){
+                        const bool lower = event.tfinger.touchId == kSecondaryTouchDevice;
+                        if(lower != SecondaryMenuVisible() && event.type==SDL_FINGERDOWN) continue;
+                        if(lower){
+                            // The common pointer dispatcher expects the original 800x600
+                            // source canvas centered in the primary window.
+                            int width{},height{};
+                            SDL_GetWindowSize(window,&width,&height);
+                            if(width<=0 || height<=0) continue;
+                            const float scale=std::min(width/800.f,height/600.f);
+                            event.tfinger.x=.5f+(event.tfinger.x-.5f)*800.f*scale/width;
+                            event.tfinger.y=.5f+(event.tfinger.y-.5f)*600.f*scale/height;
+                        }
+                    }
                     bool preferHudPointer=false;
                     if(event.type==SDL_FINGERDOWN){
                         configureTouch();
@@ -2178,7 +2212,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             const auto point=SdlCombatPointerCommandDispatchHook::MapPointerToResponsiveCanvas(
                                 static_cast<int>(std::clamp(event.tfinger.x*layout.width,0.f,float(layout.width-1))),
                                 static_cast<int>(std::clamp(event.tfinger.y*layout.height,0.f,float(layout.height-1))),layout.width,layout.height);
-                            preferHudPointer=point && ui.HudPrefersTouchPointer((*point)[0]*800.f,(*point)[1]*600.f);
+                            preferHudPointer=!hideFieldHud && point && ui.HudPrefersTouchPointer((*point)[0]*800.f,(*point)[1]*600.f);
                         }
                     }
                     if(touchControls.Handle(event,preferHudPointer))continue;
@@ -2609,7 +2643,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             key_a=true;
                             continue;
                         }
-                        if(!point){
+                        if(hideFieldHud) ui.HudPointerCancel();
+                        else if(!point){
                             ui.HudPointerCancel();
                             if(event.type==SDL_MOUSEBUTTONUP && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerUp())continue;
                         }
@@ -2623,11 +2658,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             if(event.type==SDL_MOUSEBUTTONDOWN && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerDown())continue;
                             if(event.type==SDL_MOUSEBUTTONUP && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerUp()){
                                 if(ui.TakeHudHelpRequest()){
-                                    if(!rmlHelpState){
-                                        rmlHelp=std::make_unique<RmlSceneHelp>(h,vulkanPlatform->UiContext(),uiAssets,uiReader,[&](std::uint32_t seed){h.game_random.Seed(seed);});
-                                        rmlHelpState=std::make_unique<RmlSceneHelpState>(h,*rmlHelp,[&](float dt){vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());rmlHelp->Draw(dt);});
-                                    }
-                                    if(!rmlHelpState->OpenFromHud())throw std::logic_error("Help state could not open from scene HUD");
+                                    openFieldHelp();
                                 }
                                 if(ui.TakeHudSystemRequest() &&
 #ifdef __SWITCH__
@@ -3036,6 +3067,31 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         h.trace<<"field leader switched from="<<before<<" to="<<h.players.Leader()<<std::endl;
                     }
                 }
+#ifdef __ANDROID__
+                if(secondaryActive && freeSceneInput && !trade_input && !jigsawModal.Visible() &&
+                   !puzzleModal.Visible() && !ChapterTextWindowView(h).visible && !h.story_choice.View().visible &&
+                   !(rmlPoetry && rmlPoetry->Visible()) && !(h.interaction_hints && h.interaction_hints->View().visible) &&
+                   retainedSceneFrame && h.scene_ui.hud_visible && h.game_services && rmlSystem &&
+                   rmlSystemViews && h.game_services->open_system_ui){
+                    constexpr std::array<unsigned,7> entries{8,9,10,11,0,13,14};
+                    for(unsigned i=0;i<entries.size();++i)
+                        if(i==4 ? h.players.Prepared() && h.players.Slots()[3].inventory_enabled :
+                           rmlSystemViews->CanOpenPage(i+1) && h.game_entries.Get(entries[i]).value_or(0)!=0)
+                            secondaryActions |= 1u<<i;
+                    if(h.settings_store && ui.HudSystemButtonInteractive()) secondaryActions |= 1u<<7;
+                    if(h.arena_skill_state && ui.HudSystemButtonInteractive() && h.minimap && h.minimap->ActiveImage() &&
+                       h.game_entries.Get(pal4::GameSystemData::kMinimapSkillPermissionEntry).value_or(pal4::GameSystemData::kInitialMinimapSkillPermission)){
+                        secondaryActions |= 1u<<8;
+                        if(h.players.Leader()<2) secondaryActions |= 1u<<9;
+                    }
+                    if(secondaryAction>0 && (secondaryActions & (1u<<(secondaryAction-1)))){
+                        if(secondaryAction<=7) h.game_services->open_system_ui(secondaryAction-1);
+                        else if(secondaryAction==8) openFieldHelp();
+                        else if(secondaryAction==9) (void)ui.PlaceHudMarker();
+                        else (void)ui.UseHudSkill();
+                    }
+                }
+#endif
                 const bool gamepadFreeSceneInput=GamepadPolicy::field_shortcuts && freeSceneInput && controller.Attached();
                 // Keep the development launcher's existing return chord. Outside
                 // it, Back follows modal Esc and Start opens the original F7 page.
@@ -3922,19 +3978,25 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(systemBackground && (!rmlSystem || !rmlSystem->Active()) &&
                        (rmlStore.Page()!=StorePage::trade || (shopFoundry && shopFoundry->Active())))
                         systemBackground->CloseEquipmentPreview();
-                    if(started && jigsawModal.Visible()){
+                    const auto beginMenu = [&] {
+#ifdef __ANDROID__
+                        if(BeginSecondaryMenu(*vulkanPlatform)) return;
+#endif
                         presenter.BeginFrame();
+                    };
+                    if(started && jigsawModal.Visible()){
+                        beginMenu();
                         uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());jigsawModal.Draw(dt);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     }else if(started && puzzleModal.Visible()){
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());puzzleModal.Draw(dt);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     }else if(savePointOwner && savePointOwner->Active()){
-                        presenter.BeginFrame();savePointFrameElapsed=dt;uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());h.application_states->CombatComposition().States().Render(1u);});
+                        beginMenu();savePointFrameElapsed=dt;uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     }else if(h.world_map.View().visible){
-                        presenter.BeginFrame();uiFrames.Draw([&]{worldMap.Synchronize(h.world_map.View());worldMap.Draw(dt);});
+                        beginMenu();uiFrames.Draw([&]{worldMap.Synchronize(h.world_map.View());worldMap.Draw(dt);});
                         const bool mapCapture=o.test_world_map_destination>=0 && (!testWorldMapFrame || (h.world_map.View().flying && !testWorldMapFlightFrame));
                         if(mapCapture || capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         if(mapCapture){const bool flight=h.world_map.View().flying;Capture(presenter,o.logs/(flight?"world-map-flight.bmp":"world-map.bmp"));if(flight)testWorldMapFlightFrame=true;else testWorldMapFrame=true;}
@@ -3942,11 +4004,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         vulkanGameOver->Draw(presenter);
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     } else if(rmlHelpState && rmlHelpState->Active()){
-                        presenter.BeginFrame();uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
+                        beginMenu();uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         presenter.Present();
                     } else if(rmlQuest.Active()){
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     } else if(rmlStore.Page()==StorePage::trade || (shopFoundry && shopFoundry->Active())){
@@ -3962,7 +4024,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             }
                             systemBackground->PrepareEquipmentPreview(preview,gameElapsed);
                         }
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{
                             systemBackground->Draw(gameElapsed);
                             if(shopFoundry && shopFoundry->Active())h.application_states->CombatComposition().States().Render(1u);
@@ -3974,7 +4036,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         if(!systemBackground)systemBackground=std::make_unique<pal4::vulkan::VulkanSystemBackground>(h,*backend);
                         systemBackground->PrepareFrame();
                         systemBackground->PrepareEquipmentPreview(rmlSystemViews->EquipmentPreview(),gameElapsed);
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         presenter.Present();
@@ -4001,7 +4063,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             if(touchView){configureTouch();touchView->Sync(touchControls.Layout(),touchControls.Visual());}
 #endif
                             if(rmlPoetry && rmlPoetry->Visible()){ui.SyncSceneHud();ui.PrepareDialog();rmlPoetry->Draw(gameElapsed);}else
-                            ui.DrawDialog(gameElapsed);rmlStore.Draw(gameElapsed);rmlInn.Draw(gameElapsed);rmlCommon.Draw(gameElapsed);if(rmlCombatFactory && rmlCombatFactory->ChoiceVisible())rmlCombatFactory->DrawChoice(gameElapsed);if(h.story_choice.View().visible && h.story_choice.View().mode==pal4::portable::StoryChoiceMode::dialogue)storyChoicePage->Draw(gameElapsed);});}
+                            ui.DrawDialog(gameElapsed,hideFieldHud);rmlStore.Draw(gameElapsed);rmlInn.Draw(gameElapsed);rmlCommon.Draw(gameElapsed);if(rmlCombatFactory && rmlCombatFactory->ChoiceVisible())rmlCombatFactory->DrawChoice(gameElapsed);if(h.story_choice.View().visible && h.story_choice.View().mode==pal4::portable::StoryChoiceMode::dialogue)storyChoicePage->Draw(gameElapsed);});}
                             bool captureScene=capture || test_capture || captureOnTimeout;
                             captureScene=captureScene || (titleLoadInputDriver && !titleLoadInputDriver->Complete() && ChapterWorldReady(h));
 #if defined(_WIN32)
@@ -4009,7 +4071,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
                             if(captureScene)presenter.RequestCapture();
                         });
-                        else{DrawChapter(h,gameElapsed,presenter.RenderWidth(),presenter.RenderHeight());uiFrames.Draw([&]{ui.DrawDialog(gameElapsed);rmlStore.Draw(gameElapsed);});}}
+                        else{DrawChapter(h,gameElapsed,presenter.RenderWidth(),presenter.RenderHeight());uiFrames.Draw([&]{ui.DrawDialog(gameElapsed,hideFieldHud);rmlStore.Draw(gameElapsed);});}}
                 }
                 else if(pictureGallery){
                     if(!logoPresentation || !menu)throw std::logic_error("Logo presentation is unavailable");
@@ -4353,6 +4415,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     story_log<<"{\"event\":\"game_over_logo_presented\"}\n";story_log.flush();
                     running=false;
                 }
+#ifdef __ANDROID__
+                pal4::sdl_game::PublishSecondaryScreen(started ? &h : nullptr, secondaryActions);
+#endif
                 ++frames;
                 if(!started && menu)host.PresentedTitle(h.trace);
                 if(started && h.arena && h.application_states && h.application_states->CurrentStateId()==1u)

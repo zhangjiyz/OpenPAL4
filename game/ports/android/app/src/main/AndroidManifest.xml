@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <application android:label="PAL4 Android" android:allowBackup="false"
+    <application android:label="${pal4AppLabel}" android:allowBackup="false"
                  android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
                  android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <receiver android:name=".AndroidUpdateRestart" android:exported="false">
