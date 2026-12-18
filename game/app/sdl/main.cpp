@@ -288,8 +288,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
     try{
         testDisplay=host.SelectTestDisplay();
 #ifdef PAL4_IOS
-        // SDL2 creates the UIWindow without a scene. Attach it before showing it.
-        const Uint32 windowFlags=SDL_WINDOW_HIDDEN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_FULLSCREEN_DESKTOP;
+        // UIKit already fills the scene. SDL2's desktop fullscreen restore can
+        // overwrite the landscape view size with the cached portrait mode.
+        const Uint32 windowFlags=SDL_WINDOW_HIDDEN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_BORDERLESS;
 #else
         const Uint32 windowFlags=(o.hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN)|(o.fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0);
 #endif

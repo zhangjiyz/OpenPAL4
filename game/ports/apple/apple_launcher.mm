@@ -1,5 +1,6 @@
 #ifdef PAL4_IOS
 #import <UIKit/UIKit.h>
+#include <unistd.h>
 using Button = UIButton;
 using Label = UILabel;
 using View = UIView;
@@ -103,6 +104,24 @@ void StyleButton(Button *button, NSString *title, NSString *subtitle, bool focus
 #endif
 }
 enum Page { Home, Settings, Data, Saves, Guide, Reports, Update };
+#ifdef PAL4_IOS
+// Read the installed bundle. A signing tool may change these keys or the name.
+bool DocumentsShared() {
+    NSDictionary *info=NSBundle.mainBundle.infoDictionary;
+    return [info[@"UIFileSharingEnabled"] boolValue] && [info[@"LSSupportsOpeningDocumentsInPlace"] boolValue];
+}
+NSString *SharedFolderName() {
+    NSBundle *bundle=NSBundle.mainBundle;
+    return [bundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?:
+           [bundle objectForInfoDictionaryKey:@"CFBundleName"] ?: @"OpenPAL4";
+}
+bool IsTemporaryCopy(NSURL *url) {
+    NSFileManager *manager=NSFileManager.defaultManager;
+    NSURLRelationship relation;
+    return url.isFileURL && [manager getRelationship:&relation ofDirectoryAtURL:manager.temporaryDirectory
+                                       toItemAtURL:url error:nil] && relation==NSURLRelationshipContains;
+}
+#endif
 }
 #ifndef PAL4_IOS
 @interface PAL4Content : NSView
@@ -326,6 +345,10 @@ void SavePanelSettings() {
     _page=Home;_selection=0;
     _saves=_overwrite=_withSaves=NO;
     SetText(_message,_ready?@"游戏数据已就绪。":@"尚未导入完整的游戏数据和界面文件。");
+#ifdef PAL4_IOS
+    if (!_ready && !DocumentsShared())
+        _message.text=@"此安装包未完整开启文件共享。请点「导入游戏数据」，从「下载」中选择 .pal4data。";
+#endif
     [self refresh];
 }
 - (void)dialog:(Page)page title:(NSString *)title hint:(NSString *)hint {
@@ -334,9 +357,14 @@ void SavePanelSettings() {
 }
 - (void)pickData:(BOOL)saves {
     _saves=saves;_withSaves=_overwrite=NO;
+    NSString *dataHint=@"请选择自己制作的 .pal4data 文件。若只需要游戏资源，保持下方选项关闭。";
+#ifdef PAL4_IOS
+    dataHint=DocumentsShared() ?
+        [NSString stringWithFormat:@"从「下载」中选择 .pal4data，无需先移动文件。也可先回到启动器首页，再用「文件」把资源包放进「%@」文件夹，切回游戏自动导入。",SharedFolderName()] :
+        @"此安装包未完整开启文件共享。请直接从「下载」中选择 .pal4data。系统会先复制一份，请预留复制和解包空间。";
+#endif
     [self dialog:saves?Saves:Data title:saves?@"单独导入存档":@"导入游戏数据"
-        hint:saves?@"请选择制作器生成的 .pal4save 存档包。默认跳过已有槽位，不改动游戏资源。":
-                   @"请选择自己制作的 .pal4data 文件。若只需要游戏资源，保持下方选项关闭。"];
+        hint:saves?@"请选择制作器生成的 .pal4save 存档包。默认跳过已有槽位，不改动游戏资源。":dataHint];
 }
 - (void)pollPad {
     if(_busy && [_task isKindOfClass:NSURLSessionDownloadTask.class]){
@@ -438,7 +466,7 @@ void SavePanelSettings() {
     _picking=YES;
 #ifdef PAL4_IOS
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
+        initForOpeningContentTypes:@[UTTypeData] asCopy:(!saves && !DocumentsShared())];
     picker.delegate=self;
     [self presentViewController:picker animated:YES completion:nil];
 #else
@@ -457,7 +485,8 @@ void SavePanelSettings() {
     if (urls.count)[self importPackage:urls.firstObject];
 }
 - (void)checkSharedFolder:(NSNotification *)notification {
-    if (_ready || _busy || _picking || _page!=Home || self.presentedViewController) return;
+    if (!_locations.publish || _busy || _picking || _page!=Home || self.presentedViewController ||
+        self.started || (_ready && notification)) return;
     _saves=_withSaves=_overwrite=NO;
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *documents = [manager URLForDirectory:NSDocumentDirectory inDomain:NSUserDomainMask
@@ -467,6 +496,14 @@ void SavePanelSettings() {
     NSArray<NSURL *> *files = [manager contentsOfDirectoryAtURL:documents
         includingPropertiesForKeys:@[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey]
         options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    if (files && !files.count) {
+        // Give Files a visible document even before the first transfer.
+        NSURL *guide=[documents URLByAppendingPathComponent:@"OpenPAL4-导入说明.txt"];
+        NSString *text=@"将一个 .pal4data 文件放在本目录，无需解压。首次导入时打开游戏或切回启动器首页，自动导入会跳过存档。\n"
+                        @"也可以在启动器点「导入游戏数据」直接选择文件。确认导入成功后可删除传入的资源包。\n";
+        [[text dataUsingEncoding:NSUTF8StringEncoding] writeToURL:guide options:NSDataWritingWithoutOverwriting error:nil];
+    }
+    if (_ready) return;
     NSURL *candidate = nil;
     for (NSURL *file in files) {
         if (![file.pathExtension.lowercaseString isEqualToString:@"pal4data"]) continue;
@@ -474,7 +511,7 @@ void SavePanelSettings() {
         if (![file getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] || !regular.boolValue ||
             ![file getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:nil] || link.boolValue) continue;
         if (candidate) {
-            _message.text = @"OpenPAL4 文件夹中有多个 .pal4data 资源包，请手动选择一个。";
+            _message.text = @"共享文件夹中有多个 .pal4data 资源包，请手动选择一个。";
             return;
         }
         candidate = file;
@@ -489,7 +526,14 @@ void SavePanelSettings() {
 #endif
 - (void)importPackage:(NSURL *)url {
     if (_busy || self.started) return;
+#ifdef PAL4_IOS
+    // A provider URL or a transfer in Documents always belongs to the user.
+    const bool temporaryCopy=!_saves && !DocumentsShared() && IsTemporaryCopy(url);
+#endif
     if (![url.pathExtension.lowercaseString isEqualToString:_saves?@"pal4save":@"pal4data"]){
+#ifdef PAL4_IOS
+        if (temporaryCopy) unlink(url.fileSystemRepresentation);
+#endif
         SetText(_message,_saves?@"请选择 .pal4save 存档包。":@"请选择 .pal4data 资源包。");return;
     }
     _busy=YES;_percent=0;[self refresh];
@@ -532,6 +576,9 @@ void SavePanelSettings() {
                 }catch(const std::exception& e){failure=@(e.what()) ?: @"导入失败，请检查包文件。";}
             }];
             if(scoped)[url stopAccessingSecurityScopedResource];
+#ifdef PAL4_IOS
+            if (temporaryCopy) unlink(url.fileSystemRepresentation);
+#endif
             dispatch_async(dispatch_get_main_queue(), ^{
 #ifdef PAL4_IOS
                 UIApplication.sharedApplication.idleTimerDisabled=wasIdleTimerDisabled;

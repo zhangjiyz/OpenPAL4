@@ -1,6 +1,6 @@
 # Apple 启动器
 
-macOS 和 iOS 共用启动器、存档导入和游戏内悬浮菜单。版本和构建号在 [version.cmake](version.cmake) 中统一维护，当前对应上游标签 `android-v0.1.20-c21`。双击 Mac 应用或打开 iOS 应用进入启动器。Mac 命令行传入测试参数时跳过启动器。
+macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 macOS 上使用 RmlUi，在 iOS 上使用 UIKit 实现安卓版的布局和触控方式。版本和构建号在 [version.cmake](version.cmake) 中统一维护，当前对应上游标签 `android-v0.1.20-c21`。双击 Mac 应用或打开 iOS 应用进入启动器。Mac 命令行传入测试参数时跳过启动器。
 
 | 入口 | 操作 |
 | --- | --- |

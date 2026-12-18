@@ -2,9 +2,6 @@
 #include "core/session/party_debug_actions.h"
 #include <cstdio>
 namespace pal4::vulkan { std::uint32_t AndroidPresentedFrameCount() noexcept; }
-#ifdef PAL4_IOS
-#include "../ios/ios_window.h"
-#endif
 #include <RmlUi/Core.h>
 #include <algorithm>
 #include <cmath>
@@ -188,17 +185,8 @@ struct ApplePanel::Impl {
             context->SetDimensions({w,h});width=w;height=h;
         }
         float left=0,right=w,bottom=h;
-#ifdef PAL4_IOS
-        int ww,wh;SDL_GetWindowSize(window,&ww,&wh);
-        auto safe=IosTouchInsets(window);
-        if(ww>0 && wh>0){
-            left=safe.left*w/ww;right-=safe.right*w/ww;bottom-=safe.bottom*h/wh;
-        }
-        unit=std::min((right-left)/610.f,bottom/332.f);
-#else
         (void)window;
         unit=std::min({(right-left)/540.f,bottom/365.f,1.15f});
-#endif
         if(unit<=0)return;
         float s=unit,row=39*s,tab=32*s,col=138*s;
         float mid=std::clamp(appleSettings.height*h,row*.6f,bottom-row*.6f);
