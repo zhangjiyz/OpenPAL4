@@ -1,5 +1,5 @@
 #include "rmlui_combat_selectors.h"
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 #include "ports/android/combat_item_outside_touch.h"
 #endif
 #include "rmlui_combat_pages.h"
@@ -62,7 +62,7 @@ struct RmlCombatSelectors::Impl {
     Inventory& inventory;
     std::map<std::uint32_t,std::uint32_t> itemTypes;
     bool itemTypesLoaded{};
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     pal4::android::CombatItemOutsideTouch outsideTouch;
 #endif
     std::array<std::uint32_t,3> preferredItem{};
@@ -203,7 +203,7 @@ struct RmlCombatSelectors::Impl {
     }
 
     void Close() {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
         outsideTouch.Invalidate();
 #endif
         if(view) {
@@ -319,7 +319,7 @@ void RmlCombatSelectors::Close(){impl_->Close();}
 bool RmlCombatSelectors::SelectorVisible() const {
     return impl_->view && impl_->view->Presented();
 }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 bool RmlCombatSelectors::SelectorOutsideTouch(TouchPhase phase,float x,float y){
     auto& p=*impl_;
     if(phase==TouchPhase::cancel){p.outsideTouch.Reset();return false;}

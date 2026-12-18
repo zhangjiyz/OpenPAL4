@@ -115,7 +115,7 @@ LaunchOptions ParseLaunchOptions(int argc,char** argv,const PlayerHost& host){
         else if(arg=="--self-test")o.self_test=true;else if(arg=="--start-new-game")o.start=true;
         else if(arg=="--skip-movies")o.skip=true;else if(arg=="--test-seconds")o.test_seconds=std::stod(value());
         else if(arg=="--audio-backend")o.audio_backend=value();
-#ifndef PAL4_DESKTOP_LINUX
+#if !defined(PAL4_DESKTOP_LINUX) && !defined(PAL4_DESKTOP_MACOS) && !defined(PAL4_IOS)
         else if(arg=="--feedback-version")o.feedback_version=value();
 #endif
         else if(arg=="--test-combat-inputs")o.test_combat_inputs=true;
@@ -160,7 +160,7 @@ LaunchOptions ParseLaunchOptions(int argc,char** argv,const PlayerHost& host){
         else if(arg=="--test-world-reverse-cull")o.test_world_reverse_cull=true;
         else if(arg=="--test-open-system")o.test_open_system=true;
         else if(arg=="--test-system-flow"){o.test_open_system=true;o.test_system_flow=true;}
-#ifndef PAL4_DESKTOP_LINUX
+#if !defined(PAL4_DESKTOP_LINUX) && !defined(PAL4_DESKTOP_MACOS) && !defined(PAL4_IOS)
         else if(arg=="--test-system-back-input"){o.test_open_system=true;o.test_system_back_input=true;}
         else if(arg=="--test-scene-camera-sweep")o.test_scene_camera_sweep=true;
 #endif
@@ -272,7 +272,7 @@ LaunchOptions ParseLaunchOptions(int argc,char** argv,const PlayerHost& host){
         o.test_combat_inputs || o.test_position)))
         throw std::invalid_argument("--test-scene-trap-contact requires two routes and hidden private slot 0");
     const bool conflictingTitleInput=o.test_about_input || o.test_cast_input;
-#elif defined(PAL4_DESKTOP_LINUX)
+#elif defined(PAL4_DESKTOP_LINUX) || defined(PAL4_DESKTOP_MACOS)
     const bool conflictingTitleInput=!o.test_title_load.empty();
 #endif
 #if PAL4_SDL_DESKTOP_INPUT

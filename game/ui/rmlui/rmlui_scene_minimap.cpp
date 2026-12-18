@@ -299,7 +299,7 @@ std::array<float,4> RmlSceneMinimap::ToggleButtonRectangle() {
     const auto size=button.GetBox().GetSize(Rml::BoxArea::Border);
     return rmlui::UiViewport(dimensions.x,dimensions.y).ToSourceRectangle(offset.x,offset.y,size.x,size.y);
 }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 std::array<float,4> RmlSceneMinimap::TouchMapRectangle() {
     auto& p=*impl_;
     if(!MapVisible())return {};

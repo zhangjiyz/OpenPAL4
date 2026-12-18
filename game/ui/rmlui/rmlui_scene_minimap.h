@@ -18,7 +18,7 @@ public:
     bool MapVisible() const noexcept;
     bool Toggle();
     std::array<float,4> ToggleButtonRectangle();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     std::array<float,4> TouchMapRectangle();
 #endif
 

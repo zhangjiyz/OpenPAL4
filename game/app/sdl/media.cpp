@@ -73,7 +73,7 @@ void Media::StartMovie(std::string_view name){
         if(audio_)audio_->MuteForMovie(true);
         const bool direct=info->codec==1 && !info->encryption;
         std::vector<std::uint8_t> bytes;
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(PAL4_IOS)
         if(!direct)bytes=package.Read(member,512u*1024u*1024u);
 #endif
         movie_=OpenMoviePlayer(packagePath,member,direct,std::move(bytes),audio_backend_);

@@ -12,25 +12,27 @@ float Distance(TouchControlPoint a, TouchControlPoint b) {
 }
 }
 
-void TouchControls::Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable) {
+void TouchControls::Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable, TouchInsets insets) {
     if (width <= 0 || height <= 0) mode = TouchControlMode::pointer;
     fieldJumpAvailable_=mode==TouchControlMode::field && fieldJumpAvailable;
-    if (layout_.width == width && layout_.height == height && mode_ == mode) return;
+    if (layout_.width == width && layout_.height == height && mode_ == mode && insets_ == insets) return;
     Cancel();
+    insets_ = insets;
     mode_ = mode;
     const float scale = static_cast<float>(std::min(width, height));
-    const float buttonX = width - .245f * scale;
-    const float buttonY = height - .250f * scale;
+    const float right = width - insets.right, bottom = height - insets.bottom;
+    const float buttonX = right - .245f * scale;
+    const float buttonY = bottom - .250f * scale;
     const float pitch = .105f * scale;
     const float stickX = mode == TouchControlMode::combat ? .23f : .445f;
     layout_ = {width, height, .095f * scale, .045f * scale,
-               {stickX * scale, height - .225f * scale},
+               {insets.left + stickX * scale, bottom - .225f * scale},
                {{{buttonX, buttonY + pitch}, {buttonX + pitch, buttonY},
                  {buttonX - pitch, buttonY}, {buttonX, buttonY - pitch}}}};
     if(mode==TouchControlMode::field){
         layout_.buttonRadius=.052f*scale;
-        layout_.buttonCenters[0]={width-.16f*scale,height-.20f*scale};
-        layout_.buttonCenters[3]={width-.30f*scale,height-.20f*scale};
+        layout_.buttonCenters[0]={right-.16f*scale,bottom-.20f*scale};
+        layout_.buttonCenters[3]={right-.30f*scale,bottom-.20f*scale};
     }
 }
 
@@ -156,9 +158,11 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer) {
         const float scale = std::min(layout_.width, layout_.height);
         const auto origin = layout_.stickCenter;
         // Field input clears the minimap; combat input clears the party UI.
-        if (point.x >= (field ? .32f : .08f) * scale && point.x <= (field ? .80f : .44f) * scale &&
-            point.x < .45f * layout_.width && point.y >= layout_.height - .43f * scale &&
-            point.y <= layout_.height - .08f * scale) {
+        const float safeX = point.x - insets_.left;
+        const float bottom = layout_.height - insets_.bottom;
+        if (safeX >= (field ? .32f : .08f) * scale && safeX <= (field ? .80f : .44f) * scale &&
+            point.x < .45f * layout_.width && point.y >= bottom - .43f * scale &&
+            point.y <= bottom - .08f * scale) {
             if (!stick_) {
                 stick_ = finger;
                 stickOrigin_ = point;

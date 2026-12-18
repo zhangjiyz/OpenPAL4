@@ -676,15 +676,15 @@ void RmlChapterUi::DrawDialog(float elapsed) {
 }
 void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
 void RmlChapterUi::HudPointerMove(float x,float y
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     ,bool androidTouch
 #endif
 ) { views_.impl_->hud->PointerMove(x,y
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     ,androidTouch
 #endif
 ); }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 bool RmlChapterUi::HudPrefersTouchPointer(float x,float y) { return views_.impl_->hud->PrefersTouchPointer(x,y); }
 #endif
 bool RmlChapterUi::HudPointerDown() { return views_.impl_->hud->PointerDown(); }

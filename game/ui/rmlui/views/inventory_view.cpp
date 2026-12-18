@@ -285,7 +285,7 @@ template<class View> class InventoryPage final:public View,public std::enable_sh
         auto* e=context_.GetElementAtPoint({pixel[0],pixel[1]});
         for(;e;e=e->GetParentNode()) {
             if(e->GetOwnerDocument()!=&session_.Document(profile_.page))return {};
-            if(e->IsPseudoClassSet("disabled"))return {};auto name=e->GetAttribute<Rml::String>("data-name","");if(!name.empty())return name;
+            if(e->IsPseudoClassSet("disabled"))return {};auto name=e->template GetAttribute<Rml::String>("data-name","");if(!name.empty())return name;
         }return {};
     }
     int Category(const std::string& name)const {for(unsigned i=0;i<6;++i)if(name==profile_.categories[i])return int(i);return -1;}

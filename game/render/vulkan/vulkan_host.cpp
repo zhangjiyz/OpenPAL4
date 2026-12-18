@@ -188,6 +188,16 @@ SurfaceHost::SurfaceHost(std::span<const char* const> instanceExtensions, Create
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.pApplicationName="PAL4";
     app.apiVersion=policy.apiVersion;
     VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; instanceInfo.pApplicationInfo=&app;
+#if defined(__APPLE__) && !defined(PAL4_IOS)
+    // The Vulkan loader hides portability drivers such as MoltenVK by default.
+    std::vector<const char*> extensions(instanceExtensions.begin(), instanceExtensions.end());
+    if (std::none_of(extensions.begin(), extensions.end(), [](const char* name) {
+            return std::strcmp(name, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0;
+        }))
+        extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    instanceExtensions = extensions;
+    instanceInfo.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+#endif
     instanceInfo.enabledExtensionCount=static_cast<std::uint32_t>(instanceExtensions.size()); instanceInfo.ppEnabledExtensionNames=instanceExtensions.data();
     Check(vkCreateInstance(&instanceInfo, nullptr, &s.instance), "create instance");
     s.surface=createSurface(s.instance);
@@ -213,6 +223,14 @@ SurfaceHost::SurfaceHost(std::span<const char* const> instanceExtensions, Create
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; queueInfo.queueFamilyIndex=s.family; queueInfo.queueCount=1; queueInfo.pQueuePriorities=&priority;
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; deviceInfo.queueCreateInfoCount=1; deviceInfo.pQueueCreateInfos=&queueInfo;
     deviceInfo.enabledExtensionCount=static_cast<std::uint32_t>(deviceExtensions.size()); deviceInfo.ppEnabledExtensionNames=deviceExtensions.data();
+#ifdef __APPLE__
+    // VK_KHR_portability_subset must be enabled when advertised by the device.
+    constexpr std::array appleExtensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME, "VK_KHR_portability_subset"};
+    if (SupportsExtensions(s.physical, appleExtensions)) {
+        deviceInfo.enabledExtensionCount = static_cast<std::uint32_t>(appleExtensions.size());
+        deviceInfo.ppEnabledExtensionNames = appleExtensions.data();
+    }
+#endif
     Check(vkCreateDevice(s.physical, &deviceInfo, nullptr, &s.device), "create logical device"); vkGetDeviceQueue(s.device, s.family, 0, &s.queue);
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; poolInfo.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; poolInfo.queueFamilyIndex=s.family;
     Check(vkCreateCommandPool(s.device, &poolInfo, nullptr, &s.pool), "create command pool");
