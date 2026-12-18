@@ -1,4 +1,4 @@
-#include "player_host.h"
+#include "../apple/apple_player.h"
 #include <SDL.h>
 #include <iostream>
 #include <memory>
@@ -15,7 +15,7 @@ fs::path SdlPath(char* path) {
     return owner.get();
 }
 
-class MacPlayerHost final : public PlayerHost {
+class MacPlayerHost final : public ApplePlayerHost {
 public:
     bool AcceptArgument(std::string_view arg) const override { return arg == "--play"; }
 
@@ -38,19 +38,10 @@ public:
 int RunPlayerHost(int argc, char** argv, RunPlayer run) {
     MacPlayerHost host;
     try {
-        // The distributable app carries its own loader and MoltenVK driver.
-        // Make SDL use the same loader as the renderer, even with Homebrew installed.
-        const auto resources = SdlPath(SDL_GetBasePath());
-        const auto driver = resources / "vulkan/icd.d/MoltenVK_icd.json";
-        if (fs::is_regular_file(driver)) {
-            const auto loader = (resources / "../Frameworks/libvulkan.1.dylib").lexically_normal();
-            SDL_setenv("SDL_VULKAN_LIBRARY", loader.c_str(), 1);
-            SDL_setenv("VK_DRIVER_FILES", driver.c_str(), 1);
-        }
         // Keep explicit data paths, self-tests and automated routes non-interactive.
         const bool interactive = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--play");
         if (interactive && !PrepareMacResources(host.Defaults().saves)) return 0;
-        return run(argc, argv, host);
+        return interactive ? RunAppleGame(argc, argv, host, run) : run(argc, argv, host);
     } catch (const std::exception& error) {
         std::cerr << "OpenPAL4: " << error.what() << '\n';
         if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenPAL4", error.what(), nullptr);

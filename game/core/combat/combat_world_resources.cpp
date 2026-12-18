@@ -1,4 +1,5 @@
 #include "core/combat/combat_world_resources.h"
+#include "core/resources/game_path.h"
 #include "core/scene/arena_source.h"
 
 #include <algorithm>
@@ -99,9 +100,10 @@ void CombatWorldResources::Load(std::string_view area) {
 
     auto next = std::make_unique<State>();
     next->area = area;
-    const auto package_path = game_data_ / "PALWorld" / "CombatWorld" /
-        (std::string(area) + ".cpk");
-    if (!std::filesystem::exists(package_path))
+    // Match ArenaSource's lookup on case-sensitive volumes (M01 -> m01.cpk).
+    const auto package_path = ResolveOriginalPath(game_data_ / "PALWorld" / "CombatWorld" /
+        (std::string(area) + ".cpk"));
+    if (!std::filesystem::is_regular_file(package_path))
         throw std::runtime_error("cannot open original CombatWorld package: " +
                                  package_path.string());
     const auto directory = "gamedata\\PALWorld\\CombatWorld\\" +

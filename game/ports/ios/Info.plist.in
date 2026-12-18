@@ -6,8 +6,8 @@
     <key>CFBundleIdentifier</key><string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleName</key><string>OpenPAL4</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>${PAL4_APPLE_VERSION}</string>
+    <key>CFBundleVersion</key><string>${PAL4_APPLE_BUILD}</string>
     <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
     <key>CFBundleDisplayName</key><string>OpenPAL4</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -32,6 +32,8 @@
         </dict>
     </dict>
     <key>LSRequiresIPhoneOS</key><true/>
+    <key>UIFileSharingEnabled</key><true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key>
     <dict>

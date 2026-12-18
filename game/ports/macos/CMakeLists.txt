@@ -1,12 +1,18 @@
 cmake_minimum_required(VERSION 3.26)
-project(OpenPAL4 LANGUAGES C CXX OBJCXX)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+project(OpenPAL4 LANGUAGES C CXX OBJC OBJCXX)
+include(../apple/version.cmake)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "Use a macOS toolchain for the macOS player")
 endif()
-find_package(SDL2 CONFIG REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(MIXER REQUIRED IMPORTED_TARGET SDL2_mixer>=2.6)
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+if(NOT CMAKE_OSX_ARCHITECTURES)
+    set(CMAKE_OSX_ARCHITECTURES "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+endif()
+if(NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|x86_64)$")
+    message(FATAL_ERROR "Use a separate build directory per architecture (arm64 or x86_64)")
+endif()
+set(BUILD_TESTING OFF CACHE BOOL "Skip host tests for the standalone player")
+include(dependencies.cmake)
 
 set(PAL4_DESKTOP_MACOS ON)
 option(PAL4_MODERN_GAMEPAD "Camera-relative analog movement" ON)
@@ -25,15 +31,18 @@ add_executable(OpenPAL4 MACOSX_BUNDLE player_host.cpp resource_import.mm
     ../../core/launcher/data_import.cpp ../android/app/src/main/cpp/bink_decoder.cpp)
 set_source_files_properties(resource_import.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 pal4_add_sdl_vulkan_player(OpenPAL4)
-target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="macos-vulkan")
-target_link_libraries(OpenPAL4 PRIVATE PkgConfig::MIXER PkgConfig::FFMPEG
+target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="${PAL4_APPLE_VERSION}-c${PAL4_APPLE_BUILD}-macos-vulkan")
+add_dependencies(OpenPAL4 pal4_macos_ffmpeg_build)
+# Cocoa SDL2 looks up the statically linked entry point with dlsym.
+target_link_options(OpenPAL4 PRIVATE "LINKER:-u,_vkGetInstanceProcAddr" "LINKER:-exported_symbol,_vkGetInstanceProcAddr")
+target_link_libraries(OpenPAL4 PRIVATE SDL2_mixer::SDL2_mixer-static pal4_macos_ffmpeg
     "-framework AppKit" "-framework UniformTypeIdentifiers")
 set_target_properties(OpenPAL4 PROPERTIES
     OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.openpal4.macos"
     MACOSX_BUNDLE_BUNDLE_NAME "OpenPAL4"
-    MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1.0"
-    MACOSX_BUNDLE_BUNDLE_VERSION "3")
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PAL4_APPLE_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PAL4_APPLE_BUILD}")
 include(../apple/app_icon.cmake)
 pal4_add_app_icon(OpenPAL4)
 add_dependencies(OpenPAL4 pal4-vulkan-atomic-shaders)
@@ -43,3 +52,22 @@ foreach(shader atomic_basic.vert atomic_basic.frag combat_oldtv.frag scene_inver
     set_source_files_properties("${spv}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(OpenPAL4 PRIVATE "${spv}")
 endforeach()
+
+# Keep dependency notices next to the executable for local packaging.
+FetchContent_GetProperties(pal4_openal_soft)
+FetchContent_GetProperties(pal4_freetype)
+set(notices "${CMAKE_CURRENT_BINARY_DIR}/Licenses")
+configure_file(../../../LICENSE "${notices}/OpenPAL4.txt" COPYONLY)
+configure_file(../../../docs/THIRD_PARTY_NOTICES.md "${notices}/THIRD_PARTY_NOTICES.md" COPYONLY)
+configure_file("${pal4_macos_mvk_SOURCE_DIR}/LICENSE" "${notices}/MoltenVK.txt" COPYONLY)
+configure_file("${pal4_macos_sdl_SOURCE_DIR}/LICENSE.txt" "${notices}/SDL2.txt" COPYONLY)
+configure_file("${pal4_macos_mixer_SOURCE_DIR}/LICENSE.txt" "${notices}/SDL2_mixer.txt" COPYONLY)
+configure_file("${pal4_macos_mixer_SOURCE_DIR}/src/codecs/minimp3/LICENSE" "${notices}/minimp3.txt" COPYONLY)
+configure_file("${pal4_openal_soft_SOURCE_DIR}/COPYING" "${notices}/OpenAL-Soft.txt" COPYONLY)
+configure_file("${pal4_freetype_SOURCE_DIR}/docs/FTL.TXT" "${notices}/FreeType.txt" COPYONLY)
+configure_file(../../third_party/librw/LICENSE "${notices}/librw.txt" COPYONLY)
+configure_file(../../third_party/rmlui/LICENSE.txt "${notices}/RmlUi.txt" COPYONLY)
+configure_file(../../third_party/angelscript-2.38.0/LICENSE.html "${notices}/AngelScript.html" COPYONLY)
+configure_file(../../third_party/bcdec/LICENSE "${notices}/bcdec.txt" COPYONLY)
+configure_file(../../third_party/unicode-cp936/LICENSE.txt "${notices}/Unicode.txt" COPYONLY)
+configure_file(../../third_party/minilzo-2.09/COPYING "${notices}/miniLZO.txt" COPYONLY)

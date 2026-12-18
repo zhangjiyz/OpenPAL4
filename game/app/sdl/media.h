@@ -24,7 +24,7 @@ public:
     // must retire before this Media owner or a subsequent movie handoff.
     void EnsureAudioOutput();
     bool PlayingMovie() const;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     std::uint64_t MoviePlaybackId() const noexcept {return movie_ ? movie_playback_id_ : 0;}
 #endif
     bool MovieLoaded() const noexcept;
@@ -64,7 +64,7 @@ private:
     std::string audio_backend_;
     std::vector<MovieEvent> movie_events_;
     bool movie_started_{};
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     std::uint64_t movie_playback_id_{};
 #endif
     bool title_movie_{};

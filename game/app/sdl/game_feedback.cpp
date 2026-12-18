@@ -1,4 +1,7 @@
 #include "game_feedback.h"
+#ifdef __APPLE__
+#include "../../ports/apple/apple_player.h"
+#endif
 #include "core/base/diagnostic_snapshots.h"
 #include "lodepng.h"
 #include <algorithm>
@@ -183,6 +186,8 @@ bool GameFeedback::TakeCaptureRequest(){
     const bool capture=view_.TakeCaptureRequest();
 #ifdef __ANDROID__
     return (TakeAndroidFeedbackRequest() || capture) && !view_.IsOpen();
+#elif defined(__APPLE__)
+    return (TakeAppleFeedbackRequest() || capture) && !view_.IsOpen();
 #else
     return capture;
 #endif

@@ -341,7 +341,7 @@ LaunchOptions ParseLaunchOptions(int argc,char** argv,const PlayerHost& host){
        o.test_export_slot < -1 || o.test_export_slot>=100 ||
        (o.test_export_slot>=0 && (!o.hidden || o.save_root.empty() || o.test_stop_story<0 || o.test_export_slot==o.load_slot)) ||
        o.width<320 || o.height<240 || o.width>1920 || o.height>1200 ||
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
        (o.samples!=0 && o.samples!=2 && o.samples!=4) ||
 #else
        o.samples!=0 ||

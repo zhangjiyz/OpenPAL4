@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
 #include <atomic>
 #endif
 #include <cstring>
@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace pal4::vulkan {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
 namespace {
 std::atomic<std::uint32_t> androidPresentedFrames{};
 }
@@ -188,16 +188,6 @@ SurfaceHost::SurfaceHost(std::span<const char* const> instanceExtensions, Create
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.pApplicationName="PAL4";
     app.apiVersion=policy.apiVersion;
     VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; instanceInfo.pApplicationInfo=&app;
-#if defined(__APPLE__) && !defined(PAL4_IOS)
-    // The Vulkan loader hides portability drivers such as MoltenVK by default.
-    std::vector<const char*> extensions(instanceExtensions.begin(), instanceExtensions.end());
-    if (std::none_of(extensions.begin(), extensions.end(), [](const char* name) {
-            return std::strcmp(name, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0;
-        }))
-        extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-    instanceExtensions = extensions;
-    instanceInfo.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-#endif
     instanceInfo.enabledExtensionCount=static_cast<std::uint32_t>(instanceExtensions.size()); instanceInfo.ppEnabledExtensionNames=instanceExtensions.data();
     Check(vkCreateInstance(&instanceInfo, nullptr, &s.instance), "create instance");
     s.surface=createSurface(s.instance);
@@ -283,7 +273,7 @@ void SurfaceHost::SubmitAndPresent() {
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR}; present.waitSemaphoreCount=1; present.pWaitSemaphores=&finished;
     present.swapchainCount=1; present.pSwapchains=&s.swapchain; present.pImageIndices=&s.imageIndex;
     const auto result=vkQueuePresentKHR(s.queue, &present);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     if (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR)
         androidPresentedFrames.fetch_add(1, std::memory_order_relaxed);
 #endif

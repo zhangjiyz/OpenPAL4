@@ -4,6 +4,7 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # Leave selection of a signing team to the developer deploying to a device.
 set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO CACHE STRING "Enable signing in Xcode")
 project(OpenPAL4 LANGUAGES C CXX OBJC OBJCXX)
+include(../apple/version.cmake)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" OR NOT CMAKE_OSX_SYSROOT MATCHES "[iI][pP]hone[Oo][Ss]")
     message(FATAL_ERROR "Configure with -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos for a physical device")
 endif()
@@ -31,7 +32,7 @@ add_executable(OpenPAL4 MACOSX_BUNDLE player_host.mm
     ../android/app/src/main/cpp/bink_decoder.cpp
     ../android/app/src/main/cpp/android_vulkan_title_settings.cpp)
 pal4_add_sdl_vulkan_player(OpenPAL4)
-target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="ios-vulkan")
+target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="${PAL4_APPLE_VERSION}-c${PAL4_APPLE_BUILD}-ios-vulkan")
 set_source_files_properties(player_host.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_link_libraries(OpenPAL4 PRIVATE SDL2::SDL2main SDL2_mixer::SDL2_mixer-static
     pal4_ios_ffmpeg "-framework UniformTypeIdentifiers")
