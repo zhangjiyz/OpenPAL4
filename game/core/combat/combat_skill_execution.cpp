@@ -1148,9 +1148,22 @@ struct CombatSkillExecution::Impl final {
         }
     };
 
+    std::string EffectText(std::uint32_t field) const {
+        const auto data=owner.ReadSkillWord(field+4u),size=owner.ReadSkillWord(field+8u);
+        if(size>65536u || (size && !data))throw std::invalid_argument("invalid Combat skill effect text");
+        std::string out;out.reserve(size);
+        for(std::uint32_t i=0;i<size;++i)out.push_back(static_cast<char>(owner.ReadSkillByte(data+i)));
+        return out;
+    }
+
     void NotifySkillAdded(std::uint32_t actor,std::uint32_t skill,std::uint32_t context) {
         const auto receiver=ResolveActorAddress(actor).id;
-        if(actor_effects)actor_effects->MarkSkillChanged(receiver);
+        if(actor_effects){
+            // 52C5C0 -> 52E740: the actor owns this effect, not the casting task.
+            actor_effects->MarkSkillChanged(receiver);
+            actor_effects->ReplaceDynamicSkill(receiver,std::bit_cast<std::int32_t>(owner.ReadSkillWord(skill)),
+                                               EffectText(skill+68u),EffectText(skill+84u));
+        }
         const std::array payload{actor+716u,skill,context};
         (void)Dispatch("ae_add_skill",payload,1u);
         (void)SetCurrentStat(receiver,7u,CurrentStat(receiver,7u));
@@ -1245,6 +1258,7 @@ struct CombatSkillExecution::Impl final {
             const auto lease=std::find_if(p.skill_context_leases.begin(),p.skill_context_leases.end(),
                 [&](const auto& entry){return skill.context_kind==CombatSkillContextKind::combat_actor &&
                     entry.owner==actor && entry.skill==std::bit_cast<std::uint32_t>(skill.id) && entry.context==skill.context;});
+            if(p.actor_effects && !skill.tombstone)p.actor_effects->ReleaseDynamicSkill(actor,skill.id);
             const std::array values{p.ActorAddress(actor)+716u,skill.tombstone?0xffffffffu:std::bit_cast<std::uint32_t>(skill.id)};
             try {(void)p.Dispatch("ae_remove_skill",values,1u);}
             catch(...) {if(lease!=p.skill_context_leases.end())p.skill_context_leases.erase(lease);throw;}
@@ -1441,12 +1455,11 @@ struct CombatSkillExecution::Impl final {
     struct TargetEffect final:pal4::ICombatEffectHandleActionRuntime {
         Impl& p;std::uint32_t skill,target;bool snapshot;
         TargetEffect(Impl& owner,std::uint32_t s,std::uint32_t t,bool copy):p(owner),skill(s),target(t),snapshot(copy){}
-        std::string Text(std::uint32_t field){const auto data=p.owner.ReadSkillWord(field+4u),size=p.owner.ReadSkillWord(field+8u);if(size>65536u || (size && !data))throw std::invalid_argument("invalid Combat9132 effect text");std::string out;out.reserve(size);for(std::uint32_t i=0;i<size;++i)out.push_back(static_cast<char>(p.owner.ReadSkillByte(data+i)));return out;}
         void BuildHandle(std::uint32_t a,pal4::CombatEffectHandle& out,std::uint32_t first,std::uint32_t second)override{
             if(a!=target || first!=skill+100u || second!=skill+116u)throw std::invalid_argument("Combat9132 effect operands");
             if(snapshot){out={0u,0u};return;}
             const auto actor=p.ResolveActorAddress(a);if(!actor.id || !p.actor_effects)throw std::logic_error("Combat9132 target effect service not bound");
-            const auto resource=Text(first),hook=Text(second);const auto handle=p.actor_effects->CreateNamedForRegistered(actor.id,resource,hook);out={handle.id,handle.owner};
+            const auto resource=p.EffectText(first),hook=p.EffectText(second);const auto handle=p.actor_effects->CreateNamedForRegistered(actor.id,resource,hook);out={handle.id,handle.owner};
         }
         void ResetHandle(pal4::CombatEffectHandle& value)override{pal4::EffectSystemHandleWords h{value[0],value[1]};pal4::EffectHandle::ResetThunk(h);value={h.id,h.system};}
     };

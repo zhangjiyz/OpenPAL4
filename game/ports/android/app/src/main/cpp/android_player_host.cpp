@@ -1,4 +1,5 @@
 #include "player_host.h"
+#include "core/session/party_debug_actions.h"
 #include <SDL.h>
 #include <SDL_system.h>
 #include <android/log.h>
@@ -14,12 +15,9 @@
 namespace {
 std::atomic<std::uint64_t> visibleMovieId{};
 std::atomic<std::uint64_t> pendingMovieSkip{};
-// Android input never touches game objects. Consume one-shot bits on SDL's
-// game thread and retain only the lock bit between updates.
-std::atomic<unsigned> partyDebug{};
+pal4::portable::PartyDebugQueue partyDebug;
 std::atomic<bool> feedbackRequested{}, returnToTitleRequested{};
 std::atomic<bool> storyAutoAdvance{}, storyAutoSpeed{};
-constexpr unsigned lockHealth=8u;
 // An even nonzero generation indicates eligibility; the low bit means held.
 // A delayed input from an old view can never re-arm another story segment.
 std::atomic<std::uint64_t> storySpeedGate{}, nextStorySpeedToken{2};
@@ -66,10 +64,8 @@ extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeReques
 
 extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeDebugAction(
     JNIEnv*, jclass, jint action) {
-    if(action>=1 && action<=3)partyDebug.fetch_or(1u<<(action-1));
-    else if(action==4)partyDebug.fetch_or(lockHealth);
-    else if(action==5)partyDebug.fetch_and(~lockHealth);
-    else if(action==6)feedbackRequested.store(true);
+    if(action==6)feedbackRequested.store(true);
+    else partyDebug.Submit(action);
 }
 
 namespace pal4::sdl_game {
@@ -92,12 +88,12 @@ void SetAndroidFeedbackVisible(bool visible) {
     if(type)env->DeleteLocalRef(type);
     env->DeleteLocalRef(activity);
 }
-unsigned TakePartyDebugActions() noexcept {return partyDebug.fetch_and(lockHealth);}
+pal4::portable::PartyDebugActions TakePartyDebugActions() noexcept {return partyDebug.Take();}
 namespace {
 class AndroidPlayerHost final : public PlayerHost {
 public:
     ~AndroidPlayerHost() override {
-        partyDebug.store(0);
+        partyDebug.Reset();
         feedbackRequested.store(false);
         returnToTitleRequested.store(false);
         visibleMovieId.store(0);

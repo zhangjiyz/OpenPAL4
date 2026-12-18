@@ -37,7 +37,8 @@ public final class AndroidLauncherActivity extends Activity {
     private static final int PICK_USER_DATA = 42;
     private static final int UPDATE_NOTIFICATIONS = 43;
     private static final String DISPLAY_SETTINGS = "pal4_display_settings";
-    private static final String SHOW_FPS = "show_fps";
+    static final String SHOW_FPS = "show_fps";
+    static final String SHOW_FPS_GRAPH = "show_fps_graph";
     private static final String DEBUG_MENU = "debug_menu";
     private static final String SCENE_SAMPLES = "scene_samples";
     private static final String SAMPLE_MASK = "scene_sample_mask";
@@ -66,9 +67,11 @@ public final class AndroidLauncherActivity extends Activity {
 
     private void showDisplaySettings() {
         SharedPreferences prefs = displaySettings(this);
-        launcher.showDisplaySettings(showFps(this), debugMenuEnabled(this), sceneSamples(this),
+        launcher.showDisplaySettings(showFps(this), prefs.getBoolean(SHOW_FPS_GRAPH, false),
+            debugMenuEnabled(this), sceneSamples(this),
             prefs.getInt(SAMPLE_MASK, SceneSamples.UNKNOWN),
-            (fps, debug, samples) -> prefs.edit().putBoolean(SHOW_FPS, fps).putBoolean(DEBUG_MENU, debug)
+            (fps, graph, debug, samples) -> prefs.edit().putBoolean(SHOW_FPS, fps)
+                .putBoolean(SHOW_FPS_GRAPH, graph).putBoolean(DEBUG_MENU, debug)
                 .putInt(SCENE_SAMPLES, samples).apply());
     }
     private static final String DATA_GUIDE = "1. 将制作器放到自己安装的原版《仙剑奇侠传四》根目录（旁边有 gamedata）。\n"

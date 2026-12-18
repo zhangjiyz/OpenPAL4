@@ -53,6 +53,10 @@ public:
     [[nodiscard]] virtual std::uint32_t Race(CombatNumericActorHandle actor) = 0;
     [[nodiscard]] virtual bool HalfDamage(
         CombatNumericActorHandle actor) = 0;
+    [[nodiscard]] virtual std::int32_t AddAttackHealth(CombatNumericActorHandle /*source*/,
+        CombatNumericActorHandle target,std::int64_t delta){
+        return AddCurrentStat(target,7u,delta);
+    }
     [[nodiscard]] virtual std::int32_t AddCurrentStat(
         CombatNumericActorHandle actor, std::uint32_t stat,
         std::int64_t delta) = 0;

@@ -148,6 +148,7 @@ public:
     }
     std::int32_t AddStat(std::uint32_t actor, std::uint32_t stat,
                          std::int64_t delta) override {
+        if(stat==7u && actor!=kSourceToken)return actors.AddAttackHealth(source,Actor(actor),delta);
         return actors.AddCurrentStat(Actor(actor), stat, delta);
     }
     void TargetFallback(std::uint32_t target_actor,

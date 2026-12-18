@@ -5,6 +5,15 @@
 顶点并逐帧提交骨骼矩阵，旧 GLES 诊断路径可更新变形顶点。章节接线状态见
 [后端迁移](RENDER_BACKEND_MIGRATION.md)，不能以资源播放测试代表完整主线。
 
+PALObject 变体的反射材质按原版 `GameResourceManager::LoadEffectData`（0x6676B0）
+读取 `<模型>_<变体>.eff`，第二个字符串指定 MatFX.cpk 贴图，第七个字为反射系数。
+对带法线、预光和光照标志的刚体使用原环境贴图管线；不改写顶点预光，不将法线贴图、
+双重贴图或蒙皮模型当作纯反射材质。无配置时保留原材质。
+
+封神陵 JQV 的 26 个顶点都是黑色预光，须由材质管线加入环境光与反射。
+`pal4_original_actor_resource_tests <gamedata> --texture-filter` 检查 JQV1/2/3
+对应 `glossred.png` 的反射资源加载及各自系数 0.39、0.18、0.20；这是资源验证，不替代画面对照。
+
 2026-11-07 已按原 EXE `788A09..788A23` 修正三角形流半字顺序：序列化字段是
 `v1,v0,material,v2`，原版和 librw 解码后的三角形为 `v0,v1,v2`。此前 actor 读取器
 及独立法线审计都漏掉前两项交换；现均修正，开发用 Python 只读 DFF 工具也同步

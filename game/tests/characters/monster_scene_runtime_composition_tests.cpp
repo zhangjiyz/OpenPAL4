@@ -197,6 +197,12 @@ void OriginalM01ActorsAreAdoptedAndReleasedBeforeResources(const std::filesystem
     pursued.Encounter().AddName("history");
     Check(!pursued.Encounter().Names().empty(),"pursuit test owns a real history name");
     constexpr std::uint32_t target=0x900000u;
+    runtime->SetChaseDisabled(true);
+    runtime->SetChaseDisabled(true);
+    (void)pursued.EnterPursuit(target);
+    Check(!pursued.State().words[0x6e0/4] && !pursued.Encounter().Names().empty(),
+          "disabled chase rejects group recruitment without consuming history");
+    runtime->SetChaseDisabled(false);
     (void)pursued.EnterPursuit(target);
     Check(pursued.State().words[0x6e0/4]==1 && pursued.State().words[0x6e4/4]==target,
           "pursuit enters the shared state with the real target");
@@ -312,6 +318,8 @@ void OriginalM01ConstructionFailureReleasesPartialActors(const std::filesystem::
     try{runtime.SetPursuitStopped(true,-1);}catch(const std::invalid_argument&){rejected=true;}
     Check(rejected && !runtime.Failed(),"invalid pursuit control time does not mutate the scene");
     runtime.SetPursuitStopped(true,0);
+    runtime.SetChaseDisabled(true);
+    runtime.SetChaseDisabled(false);
     for(std::size_t i=0;i<runtime.ActorCount();++i)
         Check(runtime.Actor(i).State().words[0x704/4]==1,"stop visits every actual monster manager");
     runtime.SetPursuitStopped(false,0);

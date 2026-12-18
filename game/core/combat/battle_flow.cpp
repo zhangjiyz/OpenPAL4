@@ -258,5 +258,8 @@ CombatMagicActions& ChapterCombatBattleFlow::Magic(){if(impl_->closed || !impl_-
 CombatStuntActions& ChapterCombatBattleFlow::Stunt(){if(impl_->closed || !impl_->stunt)throw std::logic_error("Combat Stunt domain is closed");return *impl_->stunt;}
 CombatPropertyActions* ChapterCombatBattleFlow::Property() noexcept{return impl_->closed?nullptr:impl_->property.get();}
 void ChapterCombatBattleFlow::DrainSummons(){impl_->DrainSummons();}
+void ChapterCombatBattleFlow::BindPrepare(std::function<void(std::uint32_t)> callback){
+    impl_->outcome->BindPrepare(std::move(callback));
+}
 void ChapterCombatBattleFlow::Close(){impl_->Close();}
 }

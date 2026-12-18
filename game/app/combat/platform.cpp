@@ -8,6 +8,11 @@
 #include "render_hooks.h"
 #include "input.h"
 #include "core/combat/combat_scene_frame.h"
+#include "core/combat/encounter_entry.h"
+#include "core/combat/combat_stage_entry.h"
+#include "core/combat/combat_actor_start_motion.h"
+#include "core/characters/actor_manager_player_scene_transition.h"
+#include "core/characters/actor_manager_combat_actor_motion.h"
 #include "core/combat/combat_console_hint_events.h"
 #include "core/combat/combat_console_message_events.h"
 #include "core/base/preview_text_codec.h"
@@ -411,6 +416,7 @@ struct ChapterCombatPlatform::Impl {
                 staged->CreateBattle();
                 if(!staged_consumers)throw std::logic_error("Combat staged consumers are not bound");
                 auto* battle=staged->Battle();if(!battle)throw std::logic_error("Combat staged provider returned no live battle");
+                battle->BindPrepare([this](std::uint32_t token){PrepareEncounter(token);});
                 staged_consumers(*battle);
             },[this]{RollbackStagedRoster();});
             start_managers->BindStart(start,*tasks);start_managers_bound=true;
@@ -472,6 +478,23 @@ struct ChapterCombatPlatform::Impl {
            !in.scene.UsesFrameManager(in.ui_frame) || !in.scene.UsesSystemUi(in.system_ui))
             throw std::logic_error("Combat platform live services are unavailable or changed");
         actor_host.ValidateReady();
+    }
+    void PrepareEncounter(std::uint32_t token){
+        auto* stage=start.StageEntry();
+        if(!stage)throw std::logic_error("Combat prepare requires the active stage");
+        const auto type=prepare.ResolveStartType(token);
+        const auto groups=std::bit_cast<std::int32_t>(in.system.ReadWord(in.system.Token()+440u));
+        auto& motion=actor_start.Motion();
+        portable::PrepareEncounter(*stage,type,groups,[&](std::uint32_t actor){
+            const auto image=motion.ActorImage(actor);
+            if(type==1)(void)ActorManagerCombatActorMotion::StartAnimation(image,motion.MonsterRuntime());
+            else (void)ActorManagerPlayerSceneTransition::Begin(image,motion.PlayerRuntime());
+        },[&](std::int32_t count){
+            const auto text=in.database.game_strings.find(0x100u);
+            if(text==in.database.game_strings.end())return;
+            const auto notice=portable::EncounterNotice(text->second,count);
+            in.ui->ShowHint(in.ui->EnsureHint(1u),PreviewTextCodec::DecodeUtf8(notice),0.5f,0.2f,4.f,0u);
+        });
     }
     void RollbackStagedRoster() {
         if(input && input->Installed()) {

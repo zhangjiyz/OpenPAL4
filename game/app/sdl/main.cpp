@@ -151,7 +151,7 @@
 #include "core/session/android_party_debug.h"
 #include "story_auto_advance.h"
 namespace pal4::sdl_game {
-unsigned TakePartyDebugActions() noexcept;
+pal4::portable::PartyDebugActions TakePartyDebugActions() noexcept;
 bool StoryAutoAdvanceEnabled() noexcept;
 bool StoryAutoSpeedEnabled() noexcept;
 bool TakeReturnToTitleRequest() noexcept;
@@ -3874,8 +3874,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
                         if(vulkanLogoRequested)break;
 #ifdef __ANDROID__
-                        if(!step){const auto debug=pal4::sdl_game::TakePartyDebugActions();
-                        (void)pal4::portable::ApplyPartyDebug(h,debug&7u,(debug&8u)!=0,rmlCombatFactory.get());}
+                        if(!step)pal4::portable::ApplyPartyDebug(h,pal4::sdl_game::TakePartyDebugActions(),
+                                                               rmlCombatFactory.get());
 #endif
                         const auto stateBefore=h.application_states?h.application_states->CurrentStateId():0u;
                         chapter_frame=AdvanceChapterHost(h,stepPlan.seconds);

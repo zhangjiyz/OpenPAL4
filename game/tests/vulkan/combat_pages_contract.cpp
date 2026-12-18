@@ -1,4 +1,5 @@
 #include "../../render/vulkan/sdl_player_platform.h"
+#include "core/combat/encounter_entry.h"
 #include "../../ui/rmlui/views/original_atlas_reader.h"
 #include "../../ui/rmlui/views/session.h"
 #include "../../app/sdl/graphics_context.h"
@@ -42,6 +43,22 @@ struct Selection final:ICombatAttackSelection {
 }
 int main(int argc,char** argv) try {
     Check(argc==6,"usage: combat-pages-contract GAME_DATA VERT_SPV FRAG_SPV UI_ASSETS LOG");
+    {
+        struct Stage {
+            void VisitMonsters(const std::function<void(unsigned)>& visit){visit(1);}
+            void VisitPlayers(const std::function<void(unsigned)>& visit){visit(2);visit(3);}
+        } stage;
+        std::vector<unsigned> order;
+        const auto begin=[&](unsigned actor){order.push_back(actor);};
+        const auto notice=[&](int count){order.push_back(100+count);};
+        PrepareEncounter(stage,0,1,begin,notice);
+        Check(order.empty(),"ordinary encounter changed facing or posted hint");
+        PrepareEncounter(stage,1,1,begin,notice);
+        PrepareEncounter(stage,2,3,begin,notice);
+        PrepareEncounter(stage,0,2,begin,notice);
+        Check(order==std::vector<unsigned>{1,2,3,103,102},"encounter side or group count changed");
+        Check(EncounterNotice("groups: %d!",3)=="groups: 3!","incorrect encounter text");
+    }
     SDL_SetMainReady();Check(SDL_Init(SDL_INIT_VIDEO)==0,SDL_GetError());struct Quit{~Quit(){SDL_Quit();}} quit;
     auto graphics=CreateVulkanGraphicsContext("Combat pages contract",800,600,SDL_WINDOW_HIDDEN);
     ChapterHost chapter;chapter.game_data=argv[1];

@@ -83,7 +83,7 @@ struct CombatAttackActions::Impl final : INativeCombatTaskDomain,ICombatActionFa
     IQuickAttackStartRuntime,INormalAttackCreationRuntime,ICombatEndActionRuntime {
     struct Image {std::uint32_t vtable{};GomTaskContainerState container{};std::array<std::byte,40> tail{};};
     static_assert(sizeof(Image)==60 && std::is_trivially_copyable_v<Image>);
-    struct Parent {Image image;CombatActorRegistry::Lease source,target;std::vector<std::uint32_t> unlinked;bool prepared{},waiting{},transferred{};};
+    struct Parent {Image image;CombatActorRegistry::Lease source,target;std::vector<std::uint32_t> unlinked;bool prepared{},waiting{},transferred{},ai_flee{};};
     struct ChildImage {GomTaskBaseState base;std::array<std::byte,156> prefix{};GomTaskBaseState embedded;std::array<std::byte,16> tail{};};
     static_assert(sizeof(ChildImage)==292 && offsetof(ChildImage,embedded)==216 && std::is_trivially_copyable_v<ChildImage>);
     CombatActorRegistry& actors;CombatSkillSystemOwner& skills;CombatActorActionEvents& events;CombatSystemManagerEvents& manager;
@@ -853,18 +853,20 @@ void CombatAttackActions::DiscardRepeatFollowup(std::uint32_t task){
 }
 std::uint32_t CombatAttackActions::CreateAiFlee(std::uint32_t source){
     auto& p=*impl_;
-    if(p.actors.Kind(source)!=CombatActorKind::monster || !p.player_fled)
-        throw std::invalid_argument("AI Flee requires a monster and a bound result owner");
+    // 5607E0 checks capability 5, then calls 5675B0 for the acting character.
+    // Player AI uses the same entry point; the sequence handles the party split.
+    if(!p.player_fled)throw std::logic_error("AI Flee result owner is not bound");
     const auto task=CombatFleeActionFactory::Create(p.Address(source),p);
     if(!task)return 0u;
-    try{p.ParentAt(task).source=p.actors.Retain(source);return task;}catch(...){p.Cancel(task);throw;}
+    try{
+        auto& parent=p.ParentAt(task);
+        parent.source=p.actors.Retain(source);
+        parent.ai_flee=true;
+        return task;
+    }catch(...){p.Cancel(task);throw;}
 }
 bool CombatAttackActions::IsAiFlee(std::uint32_t task) const{
-    const auto& p=*impl_;
-    if(!p.Owns(task))return false;
-    const auto& parent=p.ParentAt(task);
-    if(parent.image.vtable!=FleeSequenceTask::kVtable && parent.image.vtable!=QuickFleeSequenceTask::kVtable)return false;
-    return p.actors.Kind(p.Identity(task))==CombatActorKind::monster;
+    return impl_->Owns(task) && impl_->ParentAt(task).ai_flee;
 }
 std::uint32_t CombatAttackActions::CreateAiAttack(std::uint32_t source,std::uint32_t target){
     auto& p=*impl_;const auto a=p.Address(source),b=p.Address(target);

@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 namespace pal4::portable {
+struct Texture;
 struct ActorDffTexture {
     // TextureStreamRead returned null for this original material; no GPU
     // texture exists, but the original name and mask remain validated.
@@ -19,5 +21,8 @@ struct ActorDffSource {
     // Original Skin plugin membership in geometry order. The draw palette also
     // contains entries for rigid frames, so it cannot answer this question.
     std::vector<bool> geometry_skinned;
+    // Optional per-variant .eff binding; never modify the diffuse texture.
+    std::shared_ptr<const Texture> environment;
+    float environment_coefficient{};
 };
 }

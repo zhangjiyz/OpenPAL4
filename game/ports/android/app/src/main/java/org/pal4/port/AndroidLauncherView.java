@@ -156,7 +156,7 @@ final class AndroidLauncherView extends ScrollView {
     }
 
     interface SaveDisplaySettings {
-        void save(boolean fps, boolean debug, int samples);
+        void save(boolean fps, boolean graph, boolean debug, int samples);
     }
 
     AlertDialog showUpdateDetails(AndroidUpdateClient.UpdateInfo update, Runnable onDownload) {
@@ -188,7 +188,7 @@ final class AndroidLauncherView extends ScrollView {
         return dialog;
     }
 
-    void showDisplaySettings(boolean showFps, boolean debugMenu, int samples, int mask, SaveDisplaySettings save) {
+    void showDisplaySettings(boolean showFps, boolean showGraph, boolean debugMenu, int samples, int mask, SaveDisplaySettings save) {
         Context context = getContext();
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column();
@@ -199,6 +199,11 @@ final class AndroidLauncherView extends ScrollView {
         fps.setChecked(showFps);
         fps.setMinHeight(dp(48));
         append(content, fps, 0);
+        CheckBox graph = new CheckBox(context);
+        graph.setText("显示帧率曲线");
+        graph.setChecked(showGraph);
+        graph.setMinHeight(dp(48));
+        append(content, graph, 0);
         CheckBox debug = new CheckBox(context);
         debug.setText("在悬浮箭头中启用调试功能");
         debug.setChecked(debugMenu);
@@ -226,7 +231,7 @@ final class AndroidLauncherView extends ScrollView {
             .setNegativeButton("取消", null)
             .setPositiveButton("确定", (dialog, which) -> {
                 View selected = choices.findViewById(choices.getCheckedRadioButtonId());
-                save.save(fps.isChecked(), debug.isChecked(), (Integer)selected.getTag());
+                save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), (Integer)selected.getTag());
             }).show();
     }
 

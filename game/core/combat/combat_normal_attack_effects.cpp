@@ -124,6 +124,9 @@ struct CombatNormalAttackEffects::Impl final : INormalAttackActorRuntime,
     std::int32_t Value7(std::uint32_t actor) override{return Current(Id(actor),7u);}
     bool HasProperty12(std::uint32_t actor) override{return skills.Property(Id(actor)).AllowsDamage(0);}
     std::int32_t FloatToInt(float value) override{return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(TruncateSkillFloat(value)));}
+    void AddAttackHealth(std::uint32_t attacker,std::uint32_t target,std::int32_t delta) override{
+        (void)skills.Property(Id(target)).AddAttackHealth(Id(attacker),delta);
+    }
     void AddValue7(std::uint32_t actor,std::int32_t value) override{Add(Id(actor),7u,value);}
     bool BlocksReflectedDamage(std::uint32_t actor) override{return actors.BlocksReflectedDamage(Id(actor));}
     void TransferScaledMetric(std::uint32_t a,std::uint32_t t,float factor) override{(void)ActorManagerActionEvents::TransferMetric8(a,t,factor,*this);}

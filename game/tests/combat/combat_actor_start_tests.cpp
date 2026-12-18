@@ -367,8 +367,27 @@ int main(int argc,char** argv){
                     ChapterCombatSystemOwner system_image;auto& memory=system_image.Memory();
                     const auto owner=memory.Allocate(80);AttackSelection selection;TargetVisuals visuals;
                     CombatAttackActions attacks(registry,skill_system,actions,scheduler,system_image,router,owner);
+                    test_stage = "player and monster AI flee routing";
+                    attacks.BindPlayerFled([](std::uint32_t){throw std::logic_error("unpublished AI flee produced a result");});
+                    const auto inactive=system_image.ReadByte(system_image.Token()+516u);
+                    for(const auto quick:{0u,1u}){
+                        system_image.WriteByte(system_image.Token()+516u,static_cast<std::uint8_t>(quick));
+                        for(const auto source_id:{actor,stage.Stage().front()}){
+                            const auto leases=registry.BorrowCount(source_id);
+                            const auto flee=attacks.CreateAiFlee(source_id);
+                            Check(flee && attacks.IsAiFlee(flee) && registry.BorrowCount(source_id)==leases+1,
+                                  "AI Flee must route a registered actor of either side through the Flee domain");
+                            attacks.DiscardRepeatFollowup(flee);
+                            Check(!attacks.IsAiFlee(flee) && registry.BorrowCount(source_id)==leases && !attacks.Queued(),
+                                  "unpublished AI Flee retained its task or actor");
+                        }
+                    }
+                    system_image.WriteByte(system_image.Token()+516u,inactive);
+                    attacks.UnbindPlayerFled();
                     CombatCommandSelection commands(memory,registry,router,selection);
+                    const auto subscriptions_without_target=router.SubscriptionCount();
                     CombatTargetCommandOwner target(memory,registry,stage,router,commands,visuals,owner,attacks.CommandRuntime(),state_queries);
+                    Check(router.SubscriptionCount()==subscriptions_without_target+6u,"target must bind start, commit and four stop events");
                     test_stage = "target command dispatch";
                     const auto foe=stage.Stage().front();commands.DispatchAttack(actor);
                     TestCombatJointEventOwner(memory,registry,router,actor,foe);
@@ -402,10 +421,9 @@ int main(int argc,char** argv){
                     (void)normal.Process(embedded);
                     Check(!hit.targets.empty(),"normal attack processor did not dispatch the real stage target");
                     (void)memory.Free(embedded);
-                    const auto subscriptions_before_close=router.SubscriptionCount();
                     test_stage = "target command close";
                     target.Close();target.Close();
-                    Check(router.SubscriptionCount()+2u==subscriptions_before_close,"target close retained stage-bound subscriptions");
+                    Check(router.SubscriptionCount()==subscriptions_without_target,"target close retained stage-bound subscriptions");
                     bool target_closed=false;try{target.ResetCommandState();}catch(const std::logic_error&){target_closed=true;}
                     Check(target_closed,"closed target owner accepted command reset");
                     scheduler.SetActionState(actor,1);(void)memory.Free(owner);

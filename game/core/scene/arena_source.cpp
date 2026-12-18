@@ -2,6 +2,7 @@
 #include "core/scene/arena_source.h"
 #include "core/characters/actor_dff_source.h"
 #include "core/resources/package.h"
+#include "core/resources/clump_environment.h"
 #include "core/resources/dff_collision.h"
 #include "core/effects/image_texture.h"
 #include "core/resources/texture_blocks.h"
@@ -147,6 +148,24 @@ struct ArenaSource::Impl {
         auto cached=std::make_shared<const Texture>(std::move(image));
         archive.textures.emplace(key,Original::CachedTexture{cached,bytes,++texture_cache_clock});
         ++texture_cache_insertions;return cached;
+    }
+    std::shared_ptr<const Texture> ReadReflection(const std::string& member){
+        if(!originals.contains("matfx.cpk")){
+            const auto path=ResolveOriginalPath(game_data/"matfx.cpk");
+            if(!std::filesystem::exists(path))return {};
+            originals.emplace("matfx.cpk",std::make_shared<Original>(path));
+        }
+        auto& archive=originals.at("matfx.cpk");
+        const auto mode=Original::TextureDecodeMode::fallback_auto;
+        if(auto cached=FindTexture(*archive,member,mode))return cached;
+        const auto data=archive->reader.ReadIfPresent(member);
+        if(!data)return {}; // LoadTexture2 leaves reflection disabled on a missing image.
+        Record(member,"matfx.cpk",data->size());
+        auto image=DecodeOriginalTexture(*data,member.ends_with(".dds"));
+        image.filter=TextureFilter::linear;
+        image.address=TextureAddress::repeat;
+        if(auto cached=RememberTexture(*archive,member,mode,std::move(image)))return cached;
+        return std::make_shared<const Texture>(std::move(image));
     }
     Impl(std::filesystem::path g,std::filesystem::path c,ArenaAssetReader d):game_data(std::move(g)),cache(std::move(c)),development(std::move(d)){}
 };
@@ -339,6 +358,28 @@ Actor ArenaSource::ReadOriginalActorResource(std::string_view directory,std::str
             });}
         catch(const std::exception& e){throw std::runtime_error(std::string(directory)+std::string(model)+".dff: "+e.what());}
         auto [package,prefix]=OriginalDirectory(directory);
+        // VK's environment path requires a rigid, lit, prelit clump with normals.
+        // Keep other material pipelines on their existing path.
+        if(package=="palobject.cpk" && has_replacement &&
+           std::ranges::none_of(actor.dff_source->geometry_skinned,[](bool skin){return skin;}) &&
+           std::ranges::all_of(actor.render_bindings->geometry_flags,[](auto flags){return (flags&0x38u)==0x38u;})){
+            const auto name=std::string(model)+"_"+std::string(variant)+".eff";
+            try{
+                if(const auto config=ReadObjectMember(directory,name)){
+                    const auto env=ReadClumpEnvironment(*config,true);
+                    if(env && env->coefficient>0.f){
+                        if(auto map=impl_->ReadReflection(env->member)){
+                            auto bound=std::make_shared<ActorDffSource>(*actor.dff_source);
+                            bound->environment=std::move(map);
+                            bound->environment_coefficient=env->coefficient;
+                            actor.dff_source=std::move(bound);
+                        }
+                    }
+                }
+            }catch(const std::exception& e){
+                throw std::runtime_error(std::string(directory)+name+": "+e.what());
+            }
+        }
         impl_->RememberActorDff(package,prefix,model,actor.dff_source);
         // ReadOriginalActor already parsed this DFF's own HAnim mapping.
         hierarchy=actor.dff_source->hierarchy;

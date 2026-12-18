@@ -401,7 +401,7 @@ struct RmlCombatFactory::Impl {
 
     std::unique_ptr<portable::IChapterDamageFeedback> scene_damage;
     std::unique_ptr<Encounter> current;
-    bool debugPartyHealthLock{};
+    bool debugPartyHealthLock{},debugOneHitKill{};
     Impl(portable::ChapterHost& h,RmlChapterUi& u,Media& m,SdlPlayerPlatform& v,SDL_Window* w,
          std::string a,portable::UiReader read,std::optional<std::uint32_t> s)
         :host(h),ui(u),media(m),vulkan(v),window(w),assets(std::move(a)),reader(std::move(read)),
@@ -643,15 +643,15 @@ void RmlCombatFactory::TestLockPartyHealth(std::int32_t value){
         start.Registry().Player(actor).LockCurrentHealthForTest(value);
 }
 
-bool RmlCombatFactory::ApplyPartyDebug(unsigned flags,bool lock_hp){
+bool RmlCombatFactory::ApplyPartyDebug(unsigned flags,bool lock_hp,bool one_hit_kill){
     flags&=7u;
     if(!impl_->current || !impl_->current->application)return false;
     auto* live=impl_->current->application->Platform().LiveBattle();
     if(!live){
-        impl_->debugPartyHealthLock=false;
+        impl_->debugPartyHealthLock=false;impl_->debugOneHitKill=false;
         return false;
     }
-    if(flags==0u && !lock_hp && !impl_->debugPartyHealthLock)return true;
+    if(flags==0u && !lock_hp && !impl_->debugPartyHealthLock && !one_hit_kill && !impl_->debugOneHitKill)return true;
     auto& roster=impl_->current->application->Platform().Start().Roster();
     for(const auto& entry:roster.Players()){
         auto& model=*entry.model;
@@ -659,9 +659,10 @@ bool RmlCombatFactory::ApplyPartyDebug(unsigned flags,bool lock_hp){
         if((flags&2u)!=0u)(void)model.AddCurrentStat(8u,100);
         if((flags&4u)!=0u)(void)model.AddCurrentStat(9u,100);
         const auto maximum=std::max(0,model.Stat(0u));
+        model.SetDebugOneHitKill(one_hit_kill);
         model.SetDebugHealthFloor(lock_hp?std::min(100,maximum):0);
     }
-    impl_->debugPartyHealthLock=lock_hp;
+    impl_->debugPartyHealthLock=lock_hp;impl_->debugOneHitKill=one_hit_kill;
     return true;
 }
 

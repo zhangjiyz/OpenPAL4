@@ -110,7 +110,8 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
     }
 
     bool Interactive() const {
-        return host.scene_ui.hud_visible && host.players.Prepared() && bool(host.arena) &&
+        return (!host.application_states || host.application_states->CurrentStateId()!=3u) &&
+               host.scene_ui.hud_visible && host.players.Prepared() && bool(host.arena) &&
                host.controller.Initialized() && host.controller.State().enabled && !host.console.Active() &&
                !(host.dialog && host.dialog->Visible()) && !(host.tutorial && host.tutorial->Visible());
     }

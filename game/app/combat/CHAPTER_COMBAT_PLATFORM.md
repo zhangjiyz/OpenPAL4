@@ -135,3 +135,40 @@ using the live owner. This contract is separate from ordinary encounter acceptan
 `host_services_tests.cpp` covers the real shared queue, activity
 advance/deletion, camera setup, console subscription reset and event payload.
 This focused service contract is separate from ordinary encounter acceptance.
+
+### Skill-owned attachments
+
+Original 0x52C5C0 calls 0x52E740 before dispatching `ae_add_skill`. The live
+Combat route replaces the actor's handle keyed by Skill ID, using the resource
+and hook at Skill +68/+84. This is independent of both the stunt's casting
+task and callback 9132's +100/+116 target effect. 0x52C610 calls 0x52E8E0
+before `ae_remove_skill`; the actor releases the matching handle, not other
+actors' copies. No new timer or forced replay is needed.
+
+For 五灵归宗, Stunt 5522 invokes Skill 7421 and installs permanent Skill 7445
+(`H_TM05.3`, `hook_ef_pos`). The headless
+`pal4_combat_skill_execution_contract <gamedata>` uses the original database,
+model and effect package to check creation, 600 playback ticks at 60 Hz and
+removal through 17093 (9135). This checks lifetime, not screen composition.
+
+### Debug one-hit kills
+
+The optional third argument to `ApplyPartyDebug` sets a transient flag on
+each live Combat player, off by default. Physical hits and numeric skill/magic
+damage (including splash) carry the attacker into `AddAttackHealth`. After
+damage shields and conversions, only a living monster losing HP to a flagged
+player receives a zero-HP write through the existing health/event path.
+Misses, fend-off bookkeeping, recoil, healing, resource costs, scripted HP
+writes and encounter results are not overridden. The original-data
+`pal4_combat_property_chain_contract <gamedata>` covers the toggle, party and
+monster direction, scripted writes, blocking, conversion and death state.
+
+### AI Flee ownership
+
+Original 0x5607E0 checks command capability 5 and forwards the acting character
+to 0x5675B0. This includes AI-controlled players. Classify the resulting task
+by its creation path, not actor kind, so AI naming, publication and cancellation
+all use the Flee domain. Manual Flee remains separate. The existing sequence
+selects the player/monster branch and resolves success or failure normally.
+`pal4_combat_actor_start_contract <gamedata>` exercises both sides and both
+normal/quick tasks, including release of unpublished actor leases.

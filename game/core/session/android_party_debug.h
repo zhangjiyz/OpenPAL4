@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/session/game_session.h"
+#include "core/session/party_debug_actions.h"
+#include "core/inventory/inventory.h"
 
 #include <algorithm>
 #include <bit>
@@ -49,12 +51,15 @@ namespace pal4::portable {
 }
 
 template <class CombatOwner>
-[[nodiscard]] bool ApplyPartyDebug(ChapterHost& host, unsigned flags,
-                                   bool lockHp, CombatOwner* combatOwner) {
-    flags &= 7u;
-    if (combatOwner && combatOwner->ApplyPartyDebug(flags, lockHp))
-        return true;
-    return ApplyPartyDebugScene(host, flags, lockHp);
+void ApplyPartyDebug(ChapterHost& host, const PartyDebugActions& actions, CombatOwner* combatOwner) {
+    if (host.monster_scene_runtime)
+        host.monster_scene_runtime->SetChaseDisabled(actions.no_chase);
+    // The same inventory is authoritative in the field and in combat.
+    if (actions.money && host.inventory && host.players.Prepared())
+        host.inventory->AdjustMoney(actions.money);
+    if (combatOwner && combatOwner->ApplyPartyDebug(actions.stats, actions.lock_health, actions.one_hit_kill))
+        return;
+    (void)ApplyPartyDebugScene(host, actions.stats, actions.lock_health);
 }
 
 }  // namespace pal4::portable

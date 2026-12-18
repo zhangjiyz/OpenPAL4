@@ -44,6 +44,8 @@ public:
     [[nodiscard]] bool HasLearnedStunt(std::uint32_t id) const;
     void InsertLearnedStunt(std::uint32_t id);
     std::int32_t SetHealthState(std::uint32_t value);
+    void SetDebugOneHitKill(bool enabled) noexcept;
+    [[nodiscard]] bool DebugOneHitKill() const noexcept;
     void SetDebugHealthFloor(std::int32_t value);
     [[nodiscard]] std::uint32_t CurrentPropertyWord(std::uint32_t index) const;
     void SetCurrentPropertyWord(std::uint32_t index,std::uint32_t bits);

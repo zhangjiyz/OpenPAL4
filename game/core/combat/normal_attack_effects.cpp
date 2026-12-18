@@ -21,7 +21,7 @@ std::uint8_t ApplyDamage(const std::uint32_t task,
     if (runtime.HasProperty12(target)) {
         const auto primary = runtime.FloatToInt(damage.target);
         if (primary) {
-            runtime.AddValue7(target, primary);
+            runtime.AddAttackHealth(attacker,target,primary);
             if (runtime.Value7(target) > 0 &&
                 !runtime.BlocksReflectedDamage(attacker)) {
                 runtime.AddValue7(attacker,

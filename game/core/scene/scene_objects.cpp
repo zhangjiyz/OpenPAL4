@@ -1310,11 +1310,11 @@ bool SceneObjects::ApplySavedState(std::string_view name,std::uint32_t type,
         if(s.objects[index].resource)s.objects[index].resource->SetRoot(s.states[index].position,s.states[index].rotation,s.states[index].scale,false);
         s.SyncMovement(index);s.Refresh();return true;
     }
-    if(type==7){
-        s.states[index].uses=static_cast<std::uint32_t>(integer("researchNum",1));
-        // Arena creation already registered the map's initial pickups. A saved
-        // visibility change must also update world, movement and atomic owners,
-        // just as completing the pickup fade does during play.
+    if(type==0 || type==7){
+        if(type==7)s.states[index].uses=static_cast<std::uint32_t>(integer("researchNum",1));
+        // Arena creation registered the map's initial visibility. Restore the
+        // world and collision bindings too: initially hidden normal objects
+        // (e.g. M17's socketed orbs) have no clump in the world yet.
         if(!visible && state.world_attached){
             s.RemoveAnimatedObject(Impl::world,object);
         }else{
@@ -1338,16 +1338,14 @@ bool SceneObjects::ApplySavedState(std::string_view name,std::uint32_t type,
         }
         s.Refresh();return true;
     }
-    Require(type==0 || type==8,"saved GOB type has no portable state application");
+    Require(type==8,"saved GOB type has no portable state application");
     // Cold restore runs before ActivateInitialEffects. Retain the saved
     // visibility in the real GOB and let that same production activation pass
     // create supported playback. Unsupported assets stay explicitly pending,
     // with initial_effect_issue in the report, just as on normal scene entry.
     // 59CC30 virtual+156 resolves to59CA40; it is NOT a base-only callback.
-    if(type==8){
-        Require(!s.objects[index].effect,"effect snapshot requires cold scene construction");
-        s.states[index].visible=visible;s.objects[index].initial_effect_pending=visible!=0;
-    }else s.SetObjectState(object,visible);
+    Require(!s.objects[index].effect,"effect snapshot requires cold scene construction");
+    s.states[index].visible=visible;s.objects[index].initial_effect_pending=visible!=0;
     s.Refresh();return true;
 }
 std::vector<NativeArenaCacheChild> SceneObjects::CaptureSaveChildren() const {

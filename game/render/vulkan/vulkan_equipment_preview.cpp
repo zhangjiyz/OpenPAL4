@@ -11,6 +11,7 @@
 #include "core/effects/scene_render_queue.h"
 #include "core/resources/game_path.h"
 #include "core/resources/package.h"
+#include "core/resources/clump_environment.h"
 #include "core/scene/world.h"
 #include <cmath>
 #include <bit>
@@ -62,41 +63,15 @@ struct VulkanEquipmentPreview::Impl {
         const auto name="model\\_ui_flower\\_ui_flower_"+flower.dff_source->textures.front().name+".eff";
         const auto bytes=ReadUiMember(host,name);
         if(!bytes)return;
-        std::size_t offset{};
-        const auto word=[&] {
-            if(bytes->size()-offset<4)throw std::runtime_error("truncated flower material configuration");
-            std::uint32_t value{};
-            for(unsigned i=0;i<4;++i)value|=std::uint32_t((*bytes)[offset++])<<(8*i);
-            return value;
-        };
-        std::array<std::uint32_t,8> flags{};
-        for(auto& item:flags)item=word();
-        const auto text=[&] {
-            const auto length=word();
-            if(!length)return std::string{};
-            if(length>bytes->size()-offset || (*bytes)[offset+length-1]!=0)
-                throw std::runtime_error("invalid flower material texture name");
-            std::string value(reinterpret_cast<const char*>(bytes->data()+offset),length-1);
-            offset+=length;
-            if(value.find('\0')!=value.npos)throw std::runtime_error("invalid flower material texture name");
-            return value;
-        };
-        const auto other_map=text();
-        const auto environment=text();
-        const auto alternate=text();
-        if(offset!=bytes->size() || flags[0] || flags[2] || flags[3] || !other_map.empty() || !alternate.empty())
-            throw std::runtime_error("unsupported flower material pipeline combination");
-        if(!flags[4])return;
-        constexpr std::string_view prefix="gamedata\\MatFX\\";
-        if(!environment.starts_with(prefix) || environment.size()==prefix.size())
-            throw std::runtime_error("invalid original flower environment path");
-        const auto member=std::string_view(environment).substr(prefix.size());
+        const auto config=ReadClumpEnvironment(*bytes);
+        if(!config)return;
+        const auto& member=config->member;
         std::ifstream stream(ResolveOriginalPath(std::filesystem::path(host.game_data)/"matfx.cpk"),std::ios::binary);
         if(!stream)throw std::runtime_error("cannot open original MatFX archive");
         PackageReader archive(stream);
         const auto map=archive.Read(member);
         flower_renderer->SetEnvironmentMap(DecodeOriginalTexture(map,member.ends_with(".dds")),
-            std::bit_cast<float>(flags[6]),false);
+            config->coefficient,false);
     }
     void BuildShared(){
         RequireIdle();Retire();if(!visible){shared_dirty=false;return;}

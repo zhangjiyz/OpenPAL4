@@ -2,6 +2,13 @@
 #include "core/combat/combat_property_chain.h"
 #include "core/combat/combat_actor_effect_owner.h"
 #include "core/effects/effect_playback.h"
+#include "core/combat/combat_model_binding.h"
+#include "core/effects/effect_document.h"
+#include "core/resources/package.h"
+#include "core/resources/game_path.h"
+#include "core/effects/native_effect_sound.h"
+#include "core/effects/render_device.h"
+#include <fstream>
 #include "core/objects/object_memory.h"
 
 #include "core/combat/combat_monster_model.h"
@@ -252,6 +259,77 @@ int main(int argc,char** argv) {
                 }
                 actors.Unregister(recipient);
                 actors.Unregister(source);
+            }
+            {
+                // 5522 -> 7421 -> 7445 owns a separate, persistent actor effect.
+                struct Lifecycle final:ICombatModelLifecycle {
+                    bool CombatInactive() const override{return false;}
+                    void InitializeFrame(Actor&,ActorPlayback&) override{}
+                    void DisableCamera(Actor&,ActorPlayback&) override{}
+                    void Deactivate(Actor&,ActorPlayback&,std::uint32_t) override{}
+                } lifecycle;
+                struct Random final:ParticleRandom {
+                    unsigned Time() override{return 1;}
+                    void Seed(unsigned) override{}
+                    int Next15() override{return 12345;}
+                } rng;
+                struct MutedSound final:INativeEffectSound {
+                    std::uint32_t Play(std::string_view,bool,bool,const std::array<float,3>&,float,float) override{return 0;}
+                    bool Exists(std::uint32_t) override{return false;}
+                    bool Playing(std::uint32_t) override{return false;}
+                    bool Stop(std::uint32_t) override{return false;}
+                    bool SetPosition(std::uint32_t,const std::array<float,3>&) override{return false;}
+                } sound;
+                std::ifstream file(ResolveOriginalPath(game_data/"effect.cpk"),std::ios::binary);
+                PackageReader package(file);
+                const EffectMemberReader read=[&](std::string_view name){return package.ReadIfPresent(name);};
+                EffectDocuments documents(read);EffectTextures live_textures(read);
+                EffectPlayback live([&](std::string_view name){return ReadEffectPlan(*documents.Load(name));},
+                                    live_textures,rng,particles,objects,&sound);
+                RenderCamera camera;camera.eye={0.f,40.f,-400.f};
+                live.SetSceneCamera(camera);
+                CombatModelPool pool(std::make_shared<ArenaSource>(game_data),lifecycle);
+                CombatActorRegistry actors;StatEvents stats;
+                CombatMonsterModel caster(combat,2501,0u);
+                (void)caster.BindStats(stats);
+                const auto source=actors.Register(caster);
+                caster.BindModel(actors,source,pool);caster.ModelBinding().Refresh();
+                {
+                    ObjectMemory memory;
+                    CombatActorEffectOwner effects(actors,live,router,memory);
+                    (void)effects.Setup(source,memory.Allocate(4096));
+                    CombatSkillExecution execution(skill_system,actors,router,random);
+                    execution.BindActorEffects(effects);
+                    EffectPlayback::Handle aura{};
+                    const auto observer=router.Subscribe(router.Key("ae_attach_effect"),2u,[&](auto token){
+                        const auto event=effects.AttachPayload(token);
+                        Check(event.actor==source && !live.Contains(aura),"duplicate skill attachment");
+                        aura={event.id,event.group};
+                    });
+                    try {
+                        execution.ProcessSkill(7421,source,source,source);
+                        Check(HasSkill(caster.Skills(),7445,source) && live.Name(aura)=="H_TM05.3",
+                              "7421 did not install the 7445 attachment");
+                        for(unsigned frame=0;frame<600;++frame)live.Advance(1.f/60.f);
+                        Check(live.Contains(aura),"7445 attachment expired after cast");
+                        execution.ProcessSkill(17093,source,source,source);
+                        Check(!live.Contains(aura),"9135 removed 7445 but left its attachment");
+                    }catch(...){
+                        (void)router.Unsubscribe(observer);
+                        execution.CleanupActorSkills(source);execution.UnbindActorEffects(effects);
+                        live.Clear();throw;
+                    }
+                    execution.ProcessSkill(7421,source,source,source);
+                    Check(live.Contains(aura),"missing attachment before roster retirement");
+                    effects.ClearOwnedEffects();
+                    effects.RetireAll();
+                    Check(!live.Contains(aura),"retired actor retained its attachment");
+                    Check(router.Unsubscribe(observer),"attachment observer retirement");
+                    execution.CleanupActorSkills(source);execution.UnbindActorEffects(effects);
+                    live.Clear();
+                }
+                caster.ModelBinding().Detach();actors.Unregister(source);
+                std::cout<<"7421: persistent 7445 attachment and 17093 removal passed\n";
             }
             random=saved;
             std::cout<<"3040: all five poisons and healthy target passed; 9135: four caster lists passed\n";

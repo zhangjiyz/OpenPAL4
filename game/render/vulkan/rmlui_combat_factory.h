@@ -42,9 +42,9 @@ public:
     void TestSetMonsterHealth(std::int32_t hp);
     void TestRestoreLivingPlayerHealth();
     void TestLockPartyHealth(std::int32_t value);
-    // Applies Android debug-menu resource pulses to the live Combat party.
+    // Applies debug resource pulses and live attack/health toggles to the Combat party.
     // Returns false when no Combat application currently owns the party.
-    bool ApplyPartyDebug(unsigned flags,bool lock_hp);
+    bool ApplyPartyDebug(unsigned flags,bool lock_hp,bool one_hit_kill=false);
     std::optional<std::array<float,2>> AttackButtonCenter() const;
     bool ChoiceVisible() const;
     bool ChoiceKey(std::uint32_t);

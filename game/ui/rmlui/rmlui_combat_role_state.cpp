@@ -243,7 +243,13 @@ void RmlCombatRoleState::Impl::Subscribe(){
             case 2u:pal4::CombatRoleStateWindow::OnRoleDisplayEvent(owner,event_token,*this);break;
             case 3u:pal4::CombatRoleStateWindow::RefreshSubstitutionButtons(owner,*this);break;
             case 4u:pal4::CombatRoleStateWindow::DisableSubstitutionButtons(owner,*this);break;
-            case 5u:(void)pal4::CombatRoleStateWindow::UpdateAllCharacterImages(owner,*this);break;
+            case 5u:
+                // VK keeps +892 in this view, not in the skill owner. A single
+                // action can change permanent/timed icons on every party member.
+                // Invalidate once at action end, never per frame or only on ready.
+                for(const auto actor:start.StageEntry()->PlayerStage())dirty[actor]=true;
+                (void)pal4::CombatRoleStateWindow::UpdateAllCharacterImages(owner,*this);
+                break;
             case 6u:case 7u:(void)pal4::CombatRoleStateWindow::OnCharacterImageEvent(owner,event_token,*this);break;
             case 8u:(void)pal4::CombatRoleStateWindow::RefreshCombatantVisibility(owner,*this);break;
             default:throw std::logic_error("unknown Role event");
