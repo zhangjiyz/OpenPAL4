@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/game/hud_layout.h"
 
 #include "ui/game/dialog_assets.h"
 #include <memory>
@@ -12,6 +13,7 @@ class RmlSceneHudMovement final {
 public:
     RmlSceneHudMovement(portable::ChapterHost&, Rml::Context&, const std::string&, portable::UiReader);
     ~RmlSceneHudMovement();
+    HudCorner SyncLayout(HudLayoutMode);
     void Sync();
     void Draw(float elapsed);
     void Hide();

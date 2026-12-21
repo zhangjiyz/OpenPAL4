@@ -349,7 +349,8 @@ Actor ArenaSource::ReadOriginalActorResource(std::string_view directory,std::str
                 if(auto cached=impl_->RememberTexture(*texture_archive,replacement_key,Impl::Original::TextureDecodeMode::exact_png,
                     std::move(decoded)))return *cached;
                 return decoded;
-            },false,nullptr,{},ActorDffGeometryPolicy::strict,[&](std::string_view name){
+            },false,nullptr,{},source_package=="palobject.cpk" ? ActorDffGeometryPolicy::scene_object :
+                                                ActorDffGeometryPolicy::strict,[&](std::string_view name){
                 // Shipped PALActor 495 names this nonexistent material image;
                 // RW accepts the null texture and retains the original material.
                 // Decode failures and every other missing texture remain errors.

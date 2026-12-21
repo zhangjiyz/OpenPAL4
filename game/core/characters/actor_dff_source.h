@@ -24,5 +24,6 @@ struct ActorDffSource {
     // Optional per-variant .eff binding; never modify the diffuse texture.
     std::shared_ptr<const Texture> environment;
     float environment_coefficient{};
+    bool scene_object{};
 };
 }

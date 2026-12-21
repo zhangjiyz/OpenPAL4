@@ -389,11 +389,18 @@ int main(int argc,char** argv){
                     CombatTargetCommandOwner target(memory,registry,stage,router,commands,visuals,owner,attacks.CommandRuntime(),state_queries);
                     Check(router.SubscriptionCount()==subscriptions_without_target+6u,"target must bind start, commit and four stop events");
                     test_stage = "target command dispatch";
+                    Check(!target.CanCycleTarget(),"closed picker accepted target cycling");
                     const auto foe=stage.Stage().front();commands.DispatchAttack(actor);
                     TestCombatJointEventOwner(memory,registry,router,actor,foe);
                     Check(target.Active() && target.CurrentTarget()==foe && visuals.selected==foe,"real stage target selection");
+                    Check(target.CanCycleTarget(),"second monster not available for target cycling");
+                    target.Select(stage.Stage().back());
+                    Check(target.CanCycleTarget() && visuals.selected==stage.Stage().back() && !attacks.Queued(),
+                          "changing target should only move the selection");
+                    target.Select(foe);
                     test_stage = "target command confirm";
                     target.Confirm();
+                    Check(!target.CanCycleTarget(),"confirmed target still accepted cycling");
                     Check(!target.Active() && !visuals.selected && attacks.Queued()==1 && attacks.OwnedChild(actor)!=0,
                         "57C4B0 did not retain two distinct real Attack tasks");
                     Check(scheduler.ActionState(actor)==2 && system_image.ReadWord(system_image.Token()+508)==2,

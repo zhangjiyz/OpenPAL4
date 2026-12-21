@@ -103,6 +103,7 @@ Actor ReadOriginalActor(std::span<const std::uint8_t> bytes,const std::function<
     // RW texture stream loading walks geometry materials before Atomics;
     // dictionary cache hits retain the first texture sampler (refCount > 1).
     auto original=std::make_shared<ActorDffSource>();original->bytes.assign(bytes.begin(),bytes.end());original->hierarchy=hierarchy;
+    original->scene_object=geometry_policy==ActorDffGeometryPolicy::scene_object;
     original->geometry_skinned.reserve(geometries.size());
     for(const auto& geometry:geometries){
         original->geometry_skinned.push_back(geometry.skin.has_value());

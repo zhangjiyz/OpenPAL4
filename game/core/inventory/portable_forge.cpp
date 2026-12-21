@@ -81,10 +81,15 @@ ForgeEvaluation PortableForge::Evaluate(std::uint32_t id,ForgeOrigin origin,
             // Original foundry selects one equipment instance, not a quantity.
             if(needs_equipment || item.quantity!=1)return result(ForgeStatus::invalid_material);
             needs_equipment=true;
-            if(!selected)return result(ForgeStatus::material_selection_required);
+            if(!selected){
+                const auto available=std::ranges::any_of(instances,[&](const auto& instance){
+                    return instance.definition==item.id && equipment_.CanUseForgeMaterial(instance.sequence);
+                });
+                return result(available?ForgeStatus::material_selection_required:ForgeStatus::missing_material);
+            }
             const auto found=std::find_if(instances.begin(),instances.end(),[&](const auto& x){return x.sequence==*selected;});
             if(found==instances.end() || found->definition!=item.id)return result(ForgeStatus::invalid_material);
-            if(equipment_.IsEquipped(*selected))return result(ForgeStatus::material_equipped_unsupported);
+            if(!equipment_.CanUseForgeMaterial(*selected))return result(ForgeStatus::material_owner_unavailable);
         } else {
             if(!inventory_.HasDefinition(item.id))return result(ForgeStatus::invalid_material);
             if(inventory_.Count(item.id)<item.quantity)return result(ForgeStatus::missing_material);
@@ -104,8 +109,10 @@ ForgeResult PortableForge::Craft(std::uint32_t id,ForgeOrigin origin,
             if(!material.equipment)inventory_.Remove(material.id,static_cast<std::int32_t>(material.quantity));
         const auto created=equipment_.Acquire(evaluation.recipe->product);
         if(!created)throw std::runtime_error("foundry product acquisition failed");
-        if(selected && !equipment_.RemoveUnequipped(*selected))throw std::runtime_error("foundry material instance changed");
         if(evaluation.fee)inventory_.AdjustMoney(-static_cast<std::int32_t>(evaluation.fee));
+        // Commit the slot mutation last so no later failure can strand a worn sequence.
+        if(selected && !equipment_.ConsumeForgeMaterial(*selected,created))
+            throw std::runtime_error("foundry material instance changed");
         return {ForgeStatus::ready,created};
     } catch(...) {
         equipment_.Stock().RestoreSaveState(before_equipment);

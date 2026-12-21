@@ -1,4 +1,6 @@
 #include "ui/rmlui/host/host_runtime.h"
+#include "mobile_font.h"
+#include "../mobile_ui.h"
 #include "../views/custom_font_catalog.h"
 #include "../views/original_font_source.h"
 #include "../views/font_effects.h"
@@ -34,6 +36,7 @@ struct HostRuntime::Impl {
     std::string root;System system;Rml::Context* context{};bool initialized{};
     // RmlUi borrows font bytes until Shutdown, including partial-start failures.
     std::vector<std::vector<std::uint8_t>> font_bytes;
+    std::unique_ptr<Rml::FontEngineInterface> mobile_font;
     std::unique_ptr<Rml::FontEffectInstancer> gradient_instancer;
     std::unique_ptr<Rml::ElementInstancer> state_image_instancer;
     static std::string AssetRoot(const std::string& assets){
@@ -48,6 +51,10 @@ struct HostRuntime::Impl {
         if(root.back()!='/')root+='/';
         try{
             Rml::SetSystemInterface(&system);Rml::SetRenderInterface(&renderer);
+            if(MobileUiEnabled()){
+                mobile_font=detail::CreateMobileFontEngine();
+                Rml::SetFontEngineInterface(mobile_font.get());
+            }
             initialized=Rml::Initialise();if(!initialized)throw std::runtime_error("RmlUi initialization failed");
             state_image_instancer=detail::CreateStateImageInstancer();
             Rml::Factory::RegisterElementInstancer("pal4-state-image",state_image_instancer.get());
@@ -93,7 +100,7 @@ struct HostRuntime::Impl {
             }
             context=Rml::CreateContext("pal4-game-ui",{800,600});if(!context)throw std::runtime_error("RmlUi context creation failed");
             active_host=true;
-        }catch(...){if(initialized)Rml::Shutdown();Rml::SetRenderInterface(nullptr);Rml::SetSystemInterface(nullptr);throw;}
+        }catch(...){if(initialized)Rml::Shutdown();if(mobile_font)Rml::SetFontEngineInterface(nullptr);Rml::SetRenderInterface(nullptr);Rml::SetSystemInterface(nullptr);throw;}
     }
     ~Impl(){const auto removed=Rml::RemoveContext("pal4-game-ui");context=nullptr;Rml::Shutdown();system.Clear();font_bytes.clear();Rml::SetRenderInterface(nullptr);Rml::SetSystemInterface(nullptr);active_host=false;
         std::clog << "RmlUi host retirement: context_removed=" << removed << " source_font_buffers=" << font_bytes.size() << " active_host=" << active_host << '\n';}

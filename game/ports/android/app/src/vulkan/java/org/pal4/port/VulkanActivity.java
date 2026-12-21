@@ -30,6 +30,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -61,6 +62,48 @@ public final class VulkanActivity extends SDLActivity {
     private boolean allowMenu, feedbackVisible, librariesLoaded;
     private static final String STORY_AUTO_ADVANCE = "story_auto_advance";
     private static final String STORY_AUTO_SPEED = "story_auto_speed";
+    private static native void nativeSetMobileUi(boolean enabled);
+    private static native void nativeSurfaceSize(int width, int height);
+
+    @Override
+    protected SDLSurface createSDLSurface(android.content.Context context) {
+        nativeSurfaceSize(0, 0);
+        return new SDLSurface(context) {
+            @Override
+            protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+                super.onSizeChanged(w, h, oldW, oldH);
+                nativeSurfaceSize(w, h);
+            }
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                // SDL normalizes MotionEvent using the last buffer size. During
+                // immersive/inset changes that buffer can lag behind the view.
+                if (getWidth() <= 0 || getHeight() <= 0) return true;
+                mWidth = getWidth();
+                mHeight = getHeight();
+                return super.onTouch(view, event);
+            }
+        };
+    }
+    static native void nativeCombatTilt(long session, int direction);
+    private CombatTiltSensor combatTilt;
+    private long combatTiltSession;
+
+    // The game thread sends transitions only. Sensor callbacks and registration
+    // share the UI thread, including pause/focus-loss cancellation.
+    public void updateCombatTiltFromNative(long session) {
+        runOnUiThread(() -> {
+            combatTiltSession = session;
+            syncCombatTilt();
+        });
+    }
+
+    private void syncCombatTilt() {
+        if (combatTilt != null) combatTilt.select(movieActivityResumed && hasWindowFocus()
+            && !isFinishing() && !isDestroyed() ? combatTiltSession : 0);
+    }
+
     private static native void nativeSetStoryAutoAdvance(boolean enabled);
     private static native void nativeSetStoryAutoSpeed(boolean enabled);
     private static final String DEBUG_EXPANDED = "debug.expanded";
@@ -74,6 +117,26 @@ public final class VulkanActivity extends SDLActivity {
     private long displayedMovieId;
     private boolean movieActivityResumed;
     private FrameRateOverlay fpsView;
+    // RmlUi provides viewport fractions, not Android density-independent pixels.
+    private float hudWidth, hudHeight;
+
+    public void reserveHudCornerFromNative(float width, float height) {
+        runOnUiThread(() -> {
+            hudWidth = width;
+            hudHeight = height;
+            positionFps();
+        });
+    }
+
+    private void positionFps() {
+        if (fpsView != null && fpsView.getParent() instanceof View) {
+            View parent = (View) fpsView.getParent();
+            float right = hudWidth * parent.getWidth() + dp(6);
+            fpsView.setTranslationX(hudWidth > 0 ? Math.max(0, right - fpsView.getLeft()) : 0);
+        }
+        if (debugMenu != null) debugMenu.position();
+    }
+
     private boolean showFps, showGraph;
     private boolean fpsSampling;
     private static native int nativePresentedFrameCount();
@@ -158,6 +221,7 @@ public final class VulkanActivity extends SDLActivity {
     protected void onResume() {
         super.onResume();
         movieActivityResumed = true;
+        syncCombatTilt();
         showFps = AndroidLauncherActivity.showFps(this);
         showGraph = AndroidLauncherActivity.displaySettings(this)
             .getBoolean(AndroidLauncherActivity.SHOW_FPS_GRAPH, false);
@@ -177,6 +241,7 @@ public final class VulkanActivity extends SDLActivity {
     @Override
     protected void onPause() {
         movieActivityResumed = false;
+        syncCombatTilt();
         if (returnToTitleDialog != null) returnToTitleDialog.dismiss();
         syncMovieSkipVisibility();
         syncFpsVisibility();
@@ -192,10 +257,12 @@ public final class VulkanActivity extends SDLActivity {
         if (!visible) {
             fpsView.removeCallbacks(sampleFps);
             fpsView.setVisibility(View.GONE);
+            positionFps();
             return;
         }
         if (fpsView == null) {
             fpsView = new FrameRateOverlay(this);
+            fpsView.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> positionFps());
             fpsView.configure(showFps, showGraph);
             final FrameLayout.LayoutParams lp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
@@ -219,6 +286,7 @@ public final class VulkanActivity extends SDLActivity {
         }
         fpsView.reset(nativePresentedFrameCount(), SystemClock.elapsedRealtime());
         fpsView.setVisibility(View.VISIBLE);
+        positionFps();
         fpsView.postDelayed(sampleFps, FrameRateHistory.SAMPLE_MS);
     }
 
@@ -480,6 +548,15 @@ public final class VulkanActivity extends SDLActivity {
         private void position() {
             float x = getPaddingLeft() + xFraction * travelX();
             float y = getPaddingTop() + yFraction * travelY();
+            // Apply a temporary offset without overwriting the saved drag position.
+            if (hudWidth > 0 && x < hudWidth * getWidth() + dp(6)) {
+                y = Math.min(getPaddingTop() + travelY(), Math.max(y, hudHeight * getHeight() + dp(6)));
+            }
+            if (hudWidth > 0 && fpsView != null && fpsView.getVisibility() == VISIBLE &&
+                    x + arrow.getWidth() > fpsView.getX() && x < fpsView.getX() + fpsView.getWidth() &&
+                    y + arrow.getHeight() > fpsView.getY()) {
+                y = Math.min(getPaddingTop() + travelY(), Math.max(y, fpsView.getBottom() + dp(6)));
+            }
             arrow.setX(x);
             arrow.setY(y);
             boolean opensRight = xFraction <= .5f;
@@ -495,7 +572,7 @@ public final class VulkanActivity extends SDLActivity {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path chevron = new Path();
             private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            private float startX, startY, originX, originY;
+            private float startX, startY, originX, originY, displayedY;
             private boolean dragging, canceled;
 
             Arrow() {
@@ -532,6 +609,7 @@ public final class VulkanActivity extends SDLActivity {
                     startY = event.getRawY();
                     originX = xFraction;
                     originY = yFraction;
+                    displayedY = (getY() - DebugMenu.this.getPaddingTop()) / Math.max(1, travelY());
                     dragging = canceled = false;
                 } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
                     canceled = true;
@@ -545,7 +623,7 @@ public final class VulkanActivity extends SDLActivity {
                     if (dx * dx + dy * dy > slop * slop) dragging = true;
                     if (dragging) {
                         xFraction = Math.min(1f, Math.max(0f, originX + dx / Math.max(1, travelX())));
-                        yFraction = Math.min(1f, Math.max(0f, originY + dy / Math.max(1, travelY())));
+                        yFraction = Math.min(1f, Math.max(0f, displayedY + dy / Math.max(1, travelY())));
                         position();
                         if (action == MotionEvent.ACTION_UP) {
                             prefs.edit().putFloat(MENU_X, xFraction).putFloat(MENU_Y, yFraction).apply();
@@ -830,6 +908,7 @@ public final class VulkanActivity extends SDLActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        syncCombatTilt();
         syncMovieSkipVisibility();
         syncFpsVisibility();
         if (hasFocus) scheduleImmersive();
@@ -889,6 +968,9 @@ public final class VulkanActivity extends SDLActivity {
         super.loadLibraries();
         // Synchronize before SDL starts its game thread, without affecting parity runs.
         SharedPreferences prefs = AndroidLauncherActivity.displaySettings(this);
+        nativeSetMobileUi(allowMenu && prefs.getBoolean(AndroidLauncherActivity.MOBILE_UI, true));
+        if (allowMenu && prefs.getBoolean(AndroidLauncherActivity.COMBAT_TILT, true))
+            combatTilt = new CombatTiltSensor(this);
         nativeSetStoryAutoAdvance(allowMenu && prefs.getBoolean(STORY_AUTO_ADVANCE, false));
         nativeSetStoryAutoSpeed(allowMenu && prefs.getBoolean(STORY_AUTO_SPEED, false));
         librariesLoaded = true;

@@ -1,6 +1,6 @@
 {
   "scope": "Shared runtime, VK renderer, Android, Windows VK, Linux VK, Switch, related tools and tests",
-  "source_head": "3d627af57cbcc57d8a5025f348ae1e3a166dc567",
+  "source_head": "8223ded64b4407323a9ee00cdf2bb76874e30c7a",
   "working_files": false,
   "license_selected": true,
   "project_license": "GPL-3.0-or-later",
@@ -44,9 +44,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "a281cbac324cad222baf521d62c0c837f180e5b70ac522fb89a54f46e87f8d68",
-      "bytes": 3544,
-      "generated": true
+      "sha256": "1e2e6a2ff84de6e158686b097d5438ed444a461885bef700efa549ed941c4289",
+      "bytes": 3544
     },
     {
       "path": "assets/rmlui/layouts/CastWindow.rml",
@@ -180,8 +179,8 @@
     },
     {
       "path": "assets/rmlui/layouts/SmithWindow.rml",
-      "sha256": "4a4f25ec41208803c7c6e54851e81a127755c29fbd55f4e358d57bd223d7842a",
-      "bytes": 6004
+      "sha256": "ee4dd44471a0fed1705db540a27daa651edb41041f081bff630393c258e72302",
+      "bytes": 6762
     },
     {
       "path": "assets/rmlui/layouts/SystemSetting.rml",
@@ -1896,8 +1895,8 @@
     },
     {
       "path": "docs/runtime/PLAYER_EQUIPMENT.md",
-      "sha256": "0c94dbcd11244e045699ed56f0ce2445d38dced0ae6dfde35cfbe7290a6d9739",
-      "bytes": 2839
+      "sha256": "5c3a8af2c15965cc2f7be8f00380a6c3551803abb39b6117776be4c92b214931",
+      "bytes": 3393
     },
     {
       "path": "docs/runtime/PLAYER_FREE_MOVEMENT.md",
@@ -2441,8 +2440,8 @@
     },
     {
       "path": "game/app/combat/combat_pointer_dispatch.h",
-      "sha256": "771341dd514f3b77fd44a6309e25c6b7ded5e73847710465ae2071b0056bbb96",
-      "bytes": 4711
+      "sha256": "32b8e711fd76e2c36b1a5b040315aba996ecd022ea0cbc928aac028803d7063f",
+      "bytes": 4758
     },
     {
       "path": "game/app/combat/combat_pointer_geometry.h",
@@ -2886,8 +2885,8 @@
     },
     {
       "path": "game/app/sdl/main.cpp",
-      "sha256": "167a54332215babc5a4bbce6d4e16a7a3226b9d571e41cb4a874139b181974ef",
-      "bytes": 361896
+      "sha256": "1fff7204c5787d1d7e26f7e20195b96edfb58149597a58135658dd537b1bdacf",
+      "bytes": 364156
     },
     {
       "path": "game/app/sdl/mainline_input_plan.cpp",
@@ -2936,13 +2935,13 @@
     },
     {
       "path": "game/app/sdl/player_host.h",
-      "sha256": "114a69f67ea26984ceeec63a1180f1b79fd5414ad8af9aa450b4ed39bfd4da47",
-      "bytes": 2126
+      "sha256": "e64489c53c035818f5a5357ee7989b6447bf31295f3a54cd3f80ba2731f0f524",
+      "bytes": 2227
     },
     {
       "path": "game/app/sdl/pointer_viewport.h",
-      "sha256": "5cae063874d2f3e7b59df15883d158ae9f1ed5f9271c2f761040659b4843bdb4",
-      "bytes": 527
+      "sha256": "8ee7e4e08e87151498dd20f87fbc65cbaa9880691fd00a67a15ce8bf331d8a5f",
+      "bytes": 725
     },
     {
       "path": "game/app/sdl/role_ui.cpp",
@@ -3011,13 +3010,13 @@
     },
     {
       "path": "game/app/sdl/touch_controls.cpp",
-      "sha256": "f44e639e2fc161b01ea5ec759e54a5a9c5919ad48de6278e61157f1e61b7e49a",
-      "bytes": 8248
+      "sha256": "36014d4f0980e9539d1441d607aca836b33d12f924ca3edc19b8e1ff1a681a54",
+      "bytes": 9608
     },
     {
       "path": "game/app/sdl/touch_controls.h",
-      "sha256": "66826ed23c94c0e4fbe16aa97c55441c3cd8ca35e033f4b63067ed88fa61a6ea",
-      "bytes": 1993
+      "sha256": "12d6c76c857d52e8616df510d2259637d1cea93a50a26d633c6f7a4963765489",
+      "bytes": 2232
     },
     {
       "path": "game/app/sdl/ui_frame_service.h",
@@ -3076,8 +3075,8 @@
     },
     {
       "path": "game/app/sdl/vulkan_player_platform.cmake",
-      "sha256": "7b741b2e218cabc125382fb399941e15770cbfd2a92646f408de4fe19f8b4b71",
-      "bytes": 9932
+      "sha256": "f745c024951378354caf4e0716f4b1763afbe8b1a3f73319ada4099ad2eac4a1",
+      "bytes": 9977
     },
     {
       "path": "game/app/sdl/vulkan_title_settings_platform.h",
@@ -4656,8 +4655,8 @@
     },
     {
       "path": "game/core/characters/actor_dff_source.h",
-      "sha256": "4d85a873bcedb03b2d8ef08d3b47aacb8cd151c6f7c977d2e868727eac33ace8",
-      "bytes": 1187
+      "sha256": "86e6a4c52ed2b39cd86c53b0d401b7dfb6911389b7ef314b9fe3a064f6d2d0c7",
+      "bytes": 1212
     },
     {
       "path": "game/core/characters/actor_direction_tasks.cpp",
@@ -7931,13 +7930,13 @@
     },
     {
       "path": "game/core/characters/original_actor.cpp",
-      "sha256": "32c4842c0de6d69012bd3b64848f3a2380853810c8b1d962d6cf637ce4e8f51e",
-      "bytes": 20865
+      "sha256": "88343e185c9b9ecc725b4c5f7d09c48f176e4b300a5e8a84f4ceae868d0e101e",
+      "bytes": 20947
     },
     {
       "path": "game/core/characters/original_actor.h",
-      "sha256": "39016f600bf507cb6e72c844f1af89b8d287f3642ce1b0437727a647ffe6bd70",
-      "bytes": 1850
+      "sha256": "cca2703acff2fd08703a86e3ca41ba6a74108e630ac3b8a6a9b22c17d51d593a",
+      "bytes": 1957
     },
     {
       "path": "game/core/characters/original_animation.cpp",
@@ -8386,18 +8385,18 @@
     },
     {
       "path": "game/core/characters/player_equipment.cpp",
-      "sha256": "21b688237068bfc79df3c90e88360bf43542ae3c97530d0fbc8274ff587f0fae",
-      "bytes": 37789
+      "sha256": "7000723dd4af237aa53e91a59185847e46728d775a3463544842b137f48d57a7",
+      "bytes": 39690
     },
     {
       "path": "game/core/characters/player_equipment.h",
-      "sha256": "d088cab469b9958a3fd5f4e22685c3d4b0e78b767711c86e10480cd15649e89b",
-      "bytes": 4740
+      "sha256": "c1f624c60520e90f4b2ab86aa667b6556f64b3587fdeeb8b8eafcdaa67bb5660",
+      "bytes": 4969
     },
     {
       "path": "game/core/characters/player_free_movement.cpp",
-      "sha256": "929fd09b6e73b694be1171caae7a8424eb46d91e00382c1e440196a9059c0c97",
-      "bytes": 18359
+      "sha256": "a3ffa6eba3734ad6f6344c9548e8efe5002f02b63411c1a1da02f646aae4a3e3",
+      "bytes": 18520
     },
     {
       "path": "game/core/characters/player_free_movement.h",
@@ -11981,13 +11980,13 @@
     },
     {
       "path": "game/core/combat/combat_target_command_owner.cpp",
-      "sha256": "21e95183dd5c0d2c874d395aa6193a327139bfdcb3f737ff42c33c1f4bd99e40",
-      "bytes": 14030
+      "sha256": "b88e33f25de09a3186327333d03bacf01d09533955c74d4b8b6b952d58f20a15",
+      "bytes": 14455
     },
     {
       "path": "game/core/combat/combat_target_command_owner.h",
-      "sha256": "a3365c4f3879754ddcda20e009d0145043c694fe08c19cae4dda24844b40b549",
-      "bytes": 2021
+      "sha256": "727ca53b923eb5dd5fcc11e62fae8ef460f6e983dd574f332e0c15ada5c1e62a",
+      "bytes": 2068
     },
     {
       "path": "game/core/combat/combat_target_event_handler.cpp",
@@ -18666,13 +18665,13 @@
     },
     {
       "path": "game/core/inventory/portable_forge.cpp",
-      "sha256": "038e1b04ad4dfe340ad4d4de755cb1c57fa6890145c5f7feecb94f944ade8b19",
-      "bytes": 6765
+      "sha256": "1d9da947ebb7f7db5c1a070492577bbfb09c845a35cb5cec5f713dae209d0ff0",
+      "bytes": 7182
     },
     {
       "path": "game/core/inventory/portable_forge.h",
-      "sha256": "731c6b3e4cf90af6c22aa4d11a7167c07af8391c429505060279412deea72246",
-      "bytes": 1675
+      "sha256": "4b74eb407dca75e15e039ff90de57ea290992f4369e12972cdd255d60f0bbb35",
+      "bytes": 1672
     },
     {
       "path": "game/core/inventory/portable_strengthening.cpp",
@@ -22771,8 +22770,8 @@
     },
     {
       "path": "game/core/scene/arena_source.cpp",
-      "sha256": "2099697a838bca7c0b3781bf9fad3ab6064fda8fec8ab4604f9417227033bb3b",
-      "bytes": 39067
+      "sha256": "1b3eb83fd6ac92960d0d5dee0c7c9d7107e18dd62c94a8b3553014402fdd0174",
+      "bytes": 39188
     },
     {
       "path": "game/core/scene/arena_source.h",
@@ -30916,8 +30915,8 @@
     },
     {
       "path": "game/core/session/game_session.cpp",
-      "sha256": "6b83185bdb5101b76cfcbb2c11ea7f3805648309c9fdd9923a495d47ba78b85b",
-      "bytes": 187566
+      "sha256": "425c351810cfb3a6fb6f5fc2c9753cfaec06b0b1235e32246bbaea890f4c3ea9",
+      "bytes": 187864
     },
     {
       "path": "game/core/session/game_session.h",
@@ -31206,13 +31205,13 @@
     },
     {
       "path": "game/core/session/modern_gamepad.cpp",
-      "sha256": "900835660f040caef33e831c330faf17aea98046e837a93f9519c186923f628d",
-      "bytes": 2632
+      "sha256": "3c7e1591408a7a1d8044374ecccbbf91c6e4c99fdefe5a20ad955bb70d847fc1",
+      "bytes": 3030
     },
     {
       "path": "game/core/session/modern_gamepad.h",
-      "sha256": "ede8bfeb68b0a8322c83c118b2dfe89c46fa61656dbbad8ef60adeceb8b64256",
-      "bytes": 651
+      "sha256": "dc87cd5abd25f0e46ad52e4409b42066279a6ffd82e42da6e2f5dd56f04fbaf3",
+      "bytes": 863
     },
     {
       "path": "game/core/session/modern_gamepad_input.cpp",
@@ -33066,8 +33065,8 @@
     },
     {
       "path": "game/ports/android/README.md",
-      "sha256": "03b3d335c656d7fae34448f60310b3b773275283a0c079a14bbd1b9fe7b4f832",
-      "bytes": 12575
+      "sha256": "33bee0a2dd7716a210c50bc2367b94718d8e54d117afe76d4175173b79a5902e",
+      "bytes": 15208
     },
     {
       "path": "game/ports/android/adb-device.psm1",
@@ -33083,6 +33082,11 @@
       "path": "game/ports/android/android-emulator.ps1",
       "sha256": "a3da49fb89e804fbeafca6746df61734a0c971b79eb94ae1387897ff14af35e2",
       "bytes": 8493
+    },
+    {
+      "path": "game/ports/android/android_surface_size.h",
+      "sha256": "a5894157c8d3e9de03f6c7cf8c19be1b3aec0694d08c318133cf94b3732839b0",
+      "bytes": 738
     },
     {
       "path": "game/ports/android/app/build.gradle",
@@ -33151,8 +33155,8 @@
     },
     {
       "path": "game/ports/android/app/src/main/cpp/android_player_host.cpp",
-      "sha256": "d0e82c423d049e15496c442b93767322d55c6c5cde7598cb736ab4f0b0793509",
-      "bytes": 7818
+      "sha256": "9fbdc3a5ab66e29b4f6542986a1d1f6ed1ffbdbe4e8389677c672ae45d47c5d1",
+      "bytes": 10421
     },
     {
       "path": "game/ports/android/app/src/main/cpp/android_vulkan_title_settings.cpp",
@@ -33201,8 +33205,8 @@
     },
     {
       "path": "game/ports/android/app/src/main/cpp/sdl_vulkan_host.cpp",
-      "sha256": "e07190058f0106eaaf04e97697e9d2cbb5c765d163f22da859f7437237b4581c",
-      "bytes": 2828
+      "sha256": "9e9ad58b36c626cd56272f195914dedf92430f3d28aae9c194b750a28e855ba1",
+      "bytes": 3097
     },
     {
       "path": "game/ports/android/app/src/main/cpp/skin_draw_capture.h",
@@ -33226,13 +33230,13 @@
     },
     {
       "path": "game/ports/android/app/src/main/java/org/pal4/port/AndroidLauncherActivity.java",
-      "sha256": "8876b695668a607929b208445dd5567fbafcec46bc51f010024254cad6b022c3",
-      "bytes": 30192
+      "sha256": "dd96807312dcb3c4a8fe5e3623a2cddcd3d8d8a7ea79d676bb1742ba19844add",
+      "bytes": 30452
     },
     {
       "path": "game/ports/android/app/src/main/java/org/pal4/port/AndroidLauncherView.java",
-      "sha256": "24024160e6d8df7eac97ced111266ada538fbaf38e5d38da70445f39c6d78569",
-      "bytes": 14577
+      "sha256": "044126dc9c49367a3f65618603efb33293b5b896028d175e4e0ee2a5df1c364b",
+      "bytes": 15381
     },
     {
       "path": "game/ports/android/app/src/main/java/org/pal4/port/AndroidUpdateClient.java",
@@ -33310,6 +33314,16 @@
       "bytes": 111
     },
     {
+      "path": "game/ports/android/app/src/vulkan/java/org/pal4/port/CombatTiltGesture.java",
+      "sha256": "9c3d237bffca11d37c8616bd5e3dc0c84ddd281e79444e0db8f112ac8e36bfb7",
+      "bytes": 2210
+    },
+    {
+      "path": "game/ports/android/app/src/vulkan/java/org/pal4/port/CombatTiltSensor.java",
+      "sha256": "7cda911cb66e86ffeae371f930a9ce5be65966367215c7e0d04f9010fd7d5569",
+      "bytes": 2285
+    },
+    {
       "path": "game/ports/android/app/src/vulkan/java/org/pal4/port/FrameRateHistory.java",
       "sha256": "51df4b4a99a6b94bcd016d245ae920e16533241d9a15b256d52c7aa9c7f8e5af",
       "bytes": 883
@@ -33321,8 +33335,8 @@
     },
     {
       "path": "game/ports/android/app/src/vulkan/java/org/pal4/port/VulkanActivity.java",
-      "sha256": "289477f9f9f1e8f83a7f3fceef9377df65472eea4a168fe0fd09aca453076b68",
-      "bytes": 41971
+      "sha256": "f6e024142655cf6749728005ce57a957c9b621be232449ce0dd4062b29dd8b18",
+      "bytes": 45617
     },
     {
       "path": "game/ports/android/app/src/vulkan/offline-debug-manifest.xml",
@@ -33348,6 +33362,11 @@
       "path": "game/ports/android/combat_item_outside_touch.h",
       "sha256": "d665c0af8407c7b99b33b0a0ab57564ff88ca109e996e733d9c23ccb743c4cd1",
       "bytes": 1219
+    },
+    {
+      "path": "game/ports/android/combat_tilt_mailbox.h",
+      "sha256": "8c448350b31db462b74d9557fc48ab76fa86f38b619024a4de380680628a1d47",
+      "bytes": 1227
     },
     {
       "path": "game/ports/android/deploy-arena-cache.ps1",
@@ -33380,6 +33399,11 @@
       "bytes": 5873
     },
     {
+      "path": "game/ports/android/tests/CombatTiltGestureContract.java",
+      "sha256": "7eb77c51291a93fd490ad51a9064cf5d79ed5c050558decc31af0a9752063af1",
+      "bytes": 2133
+    },
+    {
       "path": "game/ports/android/tests/FrameRateHistoryContract.java",
       "sha256": "0e04dff95fe2832f932effcb282a5789a8525f8a10abeaf4f0da50551b773dc1",
       "bytes": 852
@@ -33403,6 +33427,11 @@
       "path": "game/ports/android/tests/combat_item_outside_touch_tests.cpp",
       "sha256": "6d6dc597ec9b43fab6f0baede5587458a490a5bae64632dcfb20097dcdda5703",
       "bytes": 968
+    },
+    {
+      "path": "game/ports/android/tests/combat_tilt_mailbox_tests.cpp",
+      "sha256": "c9fee5322ad75bafd1fea7aa50df201cb66da7cd5d583e3f1b4da7828429b7f6",
+      "bytes": 737
     },
     {
       "path": "game/ports/android/tests/movie_mixer_contract.cpp",
@@ -34331,8 +34360,8 @@
     },
     {
       "path": "game/render/librw/native_actor_resource.cpp",
-      "sha256": "d170c90a61bf5a0a526b3a108c75868fe8967a282328dfc3103869cb91cc9826",
-      "bytes": 83317
+      "sha256": "bb58db7018d291d79c7cbb0cca0c264209dc9c99c30ce3169083a6a991706be3",
+      "bytes": 84421
     },
     {
       "path": "game/render/librw/native_actor_resource.h",
@@ -34575,6 +34604,11 @@
       "bytes": 1494
     },
     {
+      "path": "game/render/vulkan/PALOBJECT_AMBIENT.md",
+      "sha256": "d966466eca28b42cc3b2d98fd659e000ad094064a61ed5078b35ac1fe5e574da",
+      "bytes": 1744
+    },
+    {
       "path": "game/render/vulkan/PLAYER_INTEGRATION.md",
       "sha256": "62c92cf1c464cf11bfc12397fd12201f5e30b8d00e345380370bafcf4be3f295",
       "bytes": 16209
@@ -34588,6 +34622,11 @@
       "path": "game/render/vulkan/Q04C_PATCH_CONTROL.md",
       "sha256": "829f31a5ebf1e8dbdb1a271e20efe28306987a985309ce6c685c178f20e76029",
       "bytes": 1459
+    },
+    {
+      "path": "game/render/vulkan/atomic_ambient.h",
+      "sha256": "89c925e01ce9c428045486a58da001388c066dcb5a8edbaa2ce6f05ae4292847",
+      "bytes": 1762
     },
     {
       "path": "game/render/vulkan/atomic_basic.frag",
@@ -34626,8 +34665,8 @@
     },
     {
       "path": "game/render/vulkan/atomic_submission.cpp",
-      "sha256": "6e93dd9ddb51270756f383590d3c0511371cfd6bb0c968b6837eae713ae7c607",
-      "bytes": 13906
+      "sha256": "b7806c96183aef4dfa0b225c798f17cd08482196168e2ca1e76657e8e1a59fea",
+      "bytes": 13951
     },
     {
       "path": "game/render/vulkan/atomic_submission.h",
@@ -34683,11 +34722,6 @@
       "path": "game/render/vulkan/graphics_context_vulkan.cpp",
       "sha256": "db484ae15598249c9c83033d3f7f85172eb9809a4827ccd9c872143cab5535c1",
       "bytes": 1483
-    },
-    {
-      "path": "game/render/vulkan/item_preview_light.h",
-      "sha256": "62ee6a74ce75da6667da61b244eb5107a82937338e5d5e36e3fcb6127f39a40b",
-      "bytes": 1303
     },
     {
       "path": "game/render/vulkan/item_preview_pose.h",
@@ -34856,13 +34890,13 @@
     },
     {
       "path": "game/render/vulkan/rmlui_combat_factory.cpp",
-      "sha256": "c2464fe72151b136c05c529cccc8db64dd4e0a57b91f6b5412931ea708cc56d6",
-      "bytes": 43853
+      "sha256": "ce3685abb9e66c576a1a68359dfaac22d46cc2f7059e6a32ae7e4f5a0043701a",
+      "bytes": 44474
     },
     {
       "path": "game/render/vulkan/rmlui_combat_factory.h",
-      "sha256": "7bc2b9cfb8f40615b434a002d0f5e9a6894a814a067b3cfbaf602c1f0da5bcfa",
-      "bytes": 2352
+      "sha256": "5059d35d5de79a565b2a4343c5a429cac61912a5ef7e28ebb9f98ca64645c24b",
+      "bytes": 2385
     },
     {
       "path": "game/render/vulkan/rmlui_frame_service.h",
@@ -34936,13 +34970,13 @@
     },
     {
       "path": "game/render/vulkan/sdl_vulkan_surface.cpp",
-      "sha256": "53d3664fcc216f0da02fa24350b9f9542673a45aad1be0742d0ba81821e48541",
-      "bytes": 2373
+      "sha256": "5c533f3daa1068f04dfa820b4b2b3470e73f910826ddc17cb60dbb68bf989d6b",
+      "bytes": 2512
     },
     {
       "path": "game/render/vulkan/sdl_vulkan_surface.h",
-      "sha256": "bdc6e934faa41d11102351129e5a06e057e41522bb045810807ea524a045a520",
-      "bytes": 329
+      "sha256": "df6da54818ec981d4607e8d0a6de16bef8ba1bf9dcc0c0c9f5aa5c0b66fdba94",
+      "bytes": 415
     },
     {
       "path": "game/render/vulkan/shadow_texture.comp",
@@ -35031,8 +35065,8 @@
     },
     {
       "path": "game/render/vulkan/vulkan_equipment_preview.cpp",
-      "sha256": "9b5376e2af92ffcd354e7baa3edaa212e2d3d840c7678d211fa7c8b52337ed78",
-      "bytes": 9795
+      "sha256": "0ea63df391e68688e01943da865a9478f188b8effc328b6c27b9bfe2e42ce201",
+      "bytes": 9788
     },
     {
       "path": "game/render/vulkan/vulkan_equipment_preview.h",
@@ -35061,8 +35095,8 @@
     },
     {
       "path": "game/render/vulkan/vulkan_host.cpp",
-      "sha256": "361b6243ac4f7ad9f6f60e623b9c4593145dbc57f044e48590e2d49d41736607",
-      "bytes": 22509
+      "sha256": "96a04bdf258d9a9c55b0aef6d0360c637a339c789f33769d19070c593cffe1d0",
+      "bytes": 22549
     },
     {
       "path": "game/render/vulkan/vulkan_host.h",
@@ -35181,8 +35215,8 @@
     },
     {
       "path": "game/render/vulkan/vulkan_surface_host.h",
-      "sha256": "3e435b370a98dd195c17eafdaeaefa76c4169c954b34370d73d834f180672b71",
-      "bytes": 2338
+      "sha256": "9b33e86c9a24f7dd29ee0aab320e3da0fa2dc9fa945ea4ad259d558487e00da6",
+      "bytes": 3515
     },
     {
       "path": "game/render/vulkan/vulkan_system_background.cpp",
@@ -37266,8 +37300,8 @@
     },
     {
       "path": "game/tests/combat/combat_actor_start_tests.cpp",
-      "sha256": "dcc09f2cfdc80975571f7ff9a94bc761b97252c81189af32c59fba0428a99ee6",
-      "bytes": 37669
+      "sha256": "72c1025d95d311bc4fc88d3f45ee431bd90ed2198811780945ae98c86e0374a3",
+      "bytes": 38247
     },
     {
       "path": "game/tests/combat/combat_actor_state_queries_tests.cpp",
@@ -44646,8 +44680,8 @@
     },
     {
       "path": "game/tests/gameplay/modern_gamepad_tests.cpp",
-      "sha256": "25e7822857b364555d94ba53b82f76c8411f4d0e79f6d7c86add69c48570c38d",
-      "bytes": 3304
+      "sha256": "ac88db116058053914dd81b8f817f780e67735247c089de66d6045e4a3d71372",
+      "bytes": 5613
     },
     {
       "path": "game/tests/gameplay/movement_tests.cpp",
@@ -45101,8 +45135,8 @@
     },
     {
       "path": "game/tests/inventory/portable_trade_tests.cpp",
-      "sha256": "7fa0a15e75606e8489c1ba58572a633437ae66e4ac01302cd1d0bf6cd382a8c9",
-      "bytes": 14837
+      "sha256": "1f352022cfd1f12cb14eb2f4704630e6e7a62167516a9aa30659a0d70c041c5d",
+      "bytes": 17936
     },
     {
       "path": "game/tests/inventory/shop_ui_actions_tests.cpp",
@@ -47231,8 +47265,8 @@
     },
     {
       "path": "game/tests/rmlui/font_effects_tests.cpp",
-      "sha256": "8093502fb97803d260147c82852d9c8eadb511bd5f53a502d3d7a13240b30edc",
-      "bytes": 2472
+      "sha256": "1b380a6aa281c01574a9404c1469b9b7ea8691bc2123e2f557dbac7ba7614de5",
+      "bytes": 4442
     },
     {
       "path": "game/tests/rmlui/image_format_tests.cpp",
@@ -47248,6 +47282,11 @@
       "path": "game/tests/rmlui/menu_views_tests.cpp",
       "sha256": "4f3d26e5f9773c8e350275c0b2a80800fd94ba61e87d6550ebb6607f2eaa1666",
       "bytes": 26638
+    },
+    {
+      "path": "game/tests/rmlui/mobile_scroll_controls_tests.cpp",
+      "sha256": "f4e2e67eefbf8caa29bfc01872c6b83bbfa61c563b3d94b7022d3bae4b77c916",
+      "bytes": 1786
     },
     {
       "path": "game/tests/rmlui/native_authored_text_tests.cpp",
@@ -48110,6 +48149,11 @@
       "bytes": 2853
     },
     {
+      "path": "game/tests/routes/q03_revisit_31300.json",
+      "sha256": "9bc52ade10ec58e38295c7c065b656e26c342750e0bfdbf8a00ca74ecddebe96",
+      "bytes": 1226
+    },
+    {
       "path": "game/tests/routes/quiz_success_input_driver.h",
       "sha256": "79c8c5708184ab2f251fd6c8b288fc81377f87dd5a8b573ff410029e599a7027",
       "bytes": 6641
@@ -48633,6 +48677,11 @@
       "path": "game/tests/routes/vk_story_fixtures/q03_revisit_xn03_exit.txt",
       "sha256": "af4d4322d726860c309d8ab915a212a9bf34ef5210862da93678dc242c691cb7",
       "bytes": 90
+    },
+    {
+      "path": "game/tests/routes/vk_story_fixtures/q03_revisit_xn04_31300.txt",
+      "sha256": "3a24271ed7f58b3dadbbcecbbc326c1f39f03639900b37e45495c4267d65c647",
+      "bytes": 226
     },
     {
       "path": "game/tests/routes/vk_story_fixtures/qingluan_cave_waypoints.txt",
@@ -54646,8 +54695,8 @@
     },
     {
       "path": "game/tests/ui/touch_controls_tests.cpp",
-      "sha256": "08475fc9496987b55a20f49a3bd90f15481f8935663df863666d9a410f4d3566",
-      "bytes": 4669
+      "sha256": "8e30a7fec826e6c24d2a33fd74c703c3d398d1c642aa113ab4b0cc8f2131a424",
+      "bytes": 7172
     },
     {
       "path": "game/tests/ui/tutorial_flow_tests.cpp",
@@ -54671,8 +54720,8 @@
     },
     {
       "path": "game/tests/vulkan/actor_draw_test.cpp",
-      "sha256": "04c3c89c9c33b5d4d15199c3adedf3e90f7a858a7990b5e9da83b582f453a8da",
-      "bytes": 16886
+      "sha256": "3955fff0a72bb3510f5163e5b62a2382a1c02e179202f98f97c38fcfcbd61b2f",
+      "bytes": 19950
     },
     {
       "path": "game/tests/vulkan/atomic_clip_visibility_test.cpp",
@@ -54711,8 +54760,8 @@
     },
     {
       "path": "game/tests/vulkan/combat_pages_contract.cpp",
-      "sha256": "7f4e265ab6cb9a1f9106d2df06ee621243b67163dcce56dbfff6689a1b537bd3",
-      "bytes": 17071
+      "sha256": "49e161ccf8deba28e2669fd4fd1c20f734a179ce1f55af1f40ac395f379bcb84",
+      "bytes": 18681
     },
     {
       "path": "game/tests/vulkan/combat_render_resource_audit.cpp",
@@ -54831,8 +54880,8 @@
     },
     {
       "path": "game/tests/vulkan/player_contracts.cmake",
-      "sha256": "d16c1b4820923b91211ba417c5016014e0e70e1fb0aa0d81b051058422ca0a2d",
-      "bytes": 9915
+      "sha256": "4a9edf20dca2ec324753e72eb46ce9aa163e81216360bf5c7886692502147870",
+      "bytes": 10917
     },
     {
       "path": "game/tests/vulkan/player_options_tests.cpp",
@@ -54871,8 +54920,8 @@
     },
     {
       "path": "game/tests/vulkan/sdl_vulkan_host_test.cpp",
-      "sha256": "851d0775e1dc931c3729c0f58bff919a6620e15d8504f436591e07ebf804090f",
-      "bytes": 2909
+      "sha256": "011b8e5ba5f26e2edef622b8c0374febb121877e1b0c65ac6abc51d83a0a9142",
+      "bytes": 3944
     },
     {
       "path": "game/tests/vulkan/shadow_projection_draw_test.cpp",
@@ -54886,8 +54935,8 @@
     },
     {
       "path": "game/tests/vulkan/store_item_details_tests.cpp",
-      "sha256": "8490f637124b8683302d0e7be5e612e78eee90add544b243ace33ccf53b98cb1",
-      "bytes": 10150
+      "sha256": "eacebe2c58b8d0d0213de899f6e2986dbd2b5f432f4d3c99c984cba82c78468b",
+      "bytes": 10930
     },
     {
       "path": "game/tests/vulkan/story_choice_contract.cpp",
@@ -54908,6 +54957,11 @@
       "path": "game/tests/vulkan/texture_process_test.cpp",
       "sha256": "e25c3a6923955c2494687da68c596e4eb21af2a11b2a1b6754539359c7991059",
       "bytes": 6513
+    },
+    {
+      "path": "game/tests/vulkan/touch_hud_contract.cpp",
+      "sha256": "c9eab0468832c9ce0d6cee82a34bf17bedfaf6dcd47a76c70a74ec90b3cfbb70",
+      "bytes": 15741
     },
     {
       "path": "game/tests/vulkan/vulkan_host_test_util.h",
@@ -60790,6 +60844,11 @@
       "bytes": 2188
     },
     {
+      "path": "game/ui/game/hud_layout.h",
+      "sha256": "a19016500e8baa8f99041952fd06ac87ef3214a9ffdb0fab253d96ea700a9a53",
+      "bytes": 354
+    },
+    {
       "path": "game/ui/game/introduction_page.cpp",
       "sha256": "be416ff896b2a500c8b2e4b324356163058fd18dc0104477eaec9c48ca93401d",
       "bytes": 10046
@@ -62166,8 +62225,8 @@
     },
     {
       "path": "game/ui/game/pal_rectangle_drawer.h",
-      "sha256": "49c5f811b28df5068261a7f5591980cf3afc0fe06f594f8315f40246068e24d4",
-      "bytes": 2472
+      "sha256": "4f37d87fadf3bc9e257e1c207b18d7c17376a2f202f6cf1520235147661a35ee",
+      "bytes": 2465
     },
     {
       "path": "game/ui/game/pal_test_window.cpp",
@@ -62513,6 +62572,11 @@
       "path": "game/ui/game/quantity_spinner.h",
       "sha256": "63132623e0f45e332f8049c83ecba9f7debb13a8b3a577c5d1dd6c31deaf4b29",
       "bytes": 1937
+    },
+    {
+      "path": "game/ui/game/rectangle_vertex.h",
+      "sha256": "252806f84804ca57bdfb5dfdd02be576136871ddabc8b1b0eb4a98047534d371",
+      "bytes": 330
     },
     {
       "path": "game/ui/game/repeat_game_window.cpp",
@@ -63156,8 +63220,8 @@
     },
     {
       "path": "game/ui/game/touch_controls_layout.h",
-      "sha256": "b4486c4ebb3adf48912b41347b68ee4322b74f0eced5480e8b334ba1d1e6d593",
-      "bytes": 716
+      "sha256": "d7bbe4cdd4dbceea3eff9d9963d1b42dcd0c3f85bd09cba5a917a33458d2abde",
+      "bytes": 679
     },
     {
       "path": "game/ui/game/tutorial.cpp",
@@ -63716,8 +63780,8 @@
     },
     {
       "path": "game/ui/rmlui/CMakeLists.txt",
-      "sha256": "85f6baa80a9f5056893b3e4dc60a60fd7cf18f0b4e544d7b2540ab7d921a4a1a",
-      "bytes": 26115
+      "sha256": "e229a6e322a4e556cc4a713d73ce13ea840cfb3edb59ebba69af4752b69e7bef",
+      "bytes": 26324
     },
     {
       "path": "game/ui/rmlui/equipment_display_text.h",
@@ -63756,13 +63820,23 @@
     },
     {
       "path": "game/ui/rmlui/host/host_runtime.cpp",
-      "sha256": "c51f16bddb24c502982a35725c60f49e90f6f4fd73008544029008330596dc02",
-      "bytes": 6865
+      "sha256": "5136dd09b87d431147b626c4e25f472ed903e29a496c8c8131736ab396e06d0b",
+      "bytes": 7202
     },
     {
       "path": "game/ui/rmlui/host/host_runtime.h",
       "sha256": "562bbc296839ab0f1124976c6aab852909d54a3c4dc862d2dc4c75455566dd39",
       "bytes": 960
+    },
+    {
+      "path": "game/ui/rmlui/host/mobile_font.cpp",
+      "sha256": "a566e57744366ef92893adfcb255f46c8bfa5e007456df165a506740268333d2",
+      "bytes": 3962
+    },
+    {
+      "path": "game/ui/rmlui/host/mobile_font.h",
+      "sha256": "ffc9d4365ad904695bb43ac16ddb44dbb85653647cdc168e15f9f6e332e70684",
+      "bytes": 280
     },
     {
       "path": "game/ui/rmlui/host/texture_source.cpp",
@@ -63800,6 +63874,21 @@
       "bytes": 1460
     },
     {
+      "path": "game/ui/rmlui/mobile_touch.cpp",
+      "sha256": "f88d40c2859eec64217c65a73d0585f0827ce0491d53bbb26913741ee67f4135",
+      "bytes": 5199
+    },
+    {
+      "path": "game/ui/rmlui/mobile_touch.h",
+      "sha256": "226ff507d65c50a54d106cd1ceb902fc1d9abc01a3dae54d31470b59057987b1",
+      "bytes": 441
+    },
+    {
+      "path": "game/ui/rmlui/mobile_ui.h",
+      "sha256": "add478122ca15e690581c42241d600d38a4bf41d56ef528932f948731ecdcc69",
+      "bytes": 520
+    },
+    {
       "path": "game/ui/rmlui/property_action_navigation.h",
       "sha256": "6ca387f2b1d643644dae3e19f3409c261eccf98bc71a4593df9b3a22a708b3b4",
       "bytes": 396
@@ -63821,8 +63910,8 @@
     },
     {
       "path": "game/ui/rmlui/rmlui_combat_action_factory.cpp",
-      "sha256": "7a35f3dce21f0494ad76606dcfa1dbd76a30aca546ded199457a5a21a5def803",
-      "bytes": 10612
+      "sha256": "8d09e9d6d91829a4d16cc607e9bfb8d9ed2133ccbf30e4cfe62216cdc36cb865",
+      "bytes": 11177
     },
     {
       "path": "game/ui/rmlui/rmlui_combat_action_factory.h",
@@ -63931,13 +64020,13 @@
     },
     {
       "path": "game/ui/rmlui/rmlui_combat_pages.cpp",
-      "sha256": "a07f5021784249df036f9e1be603488c9fc1d7830ac45acbdb94e79ee0de165e",
-      "bytes": 4651
+      "sha256": "9cfb928c9c29e11382147f0a8ac0a374fb89f23e452c22a2433a8bdc81d1882d",
+      "bytes": 6354
     },
     {
       "path": "game/ui/rmlui/rmlui_combat_pages.h",
-      "sha256": "4c9c356c303f3a3e13a321dac12aa0197d4d153fa766e313a53784732b9160b2",
-      "bytes": 1709
+      "sha256": "2fd0f3e47d717ba0cc5b6a8bba2a9e04676ad7dddb200ad74d667754b90a2070",
+      "bytes": 1934
     },
     {
       "path": "game/ui/rmlui/rmlui_combat_role_state.cpp",
@@ -64021,13 +64110,13 @@
     },
     {
       "path": "game/ui/rmlui/rmlui_forge.cpp",
-      "sha256": "0480883aae6e80805cfa138003693fd16201e4d659767a68b8b3cc55cd8b679b",
-      "bytes": 32075
+      "sha256": "93146c4765daafc331bae7aed5be41a24e1eb56b43a5e746e2428ea3ff1d3b3a",
+      "bytes": 34002
     },
     {
       "path": "game/ui/rmlui/rmlui_forge.h",
-      "sha256": "8fe0b7943efa837dff114ffc40111578ea3621aa14b9c82a6fcf34e1da62e3e5",
-      "bytes": 2853
+      "sha256": "2e024a1f4720bc62117431d4c59a0adcf09c241fc8c386457c02005ddf35792b",
+      "bytes": 2897
     },
     {
       "path": "game/ui/rmlui/rmlui_inn_selector.cpp",
@@ -64071,13 +64160,13 @@
     },
     {
       "path": "game/ui/rmlui/rmlui_player_views.cpp",
-      "sha256": "9e240ea805bf07129688ad2717f2c133530bd245e95a0c18ffb54507496838cf",
-      "bytes": 36281
+      "sha256": "7c55e78d6909449fc536e92b3052a63ca9696f06ae3959eeddb7e5e2039ed19f",
+      "bytes": 36387
     },
     {
       "path": "game/ui/rmlui/rmlui_player_views.h",
-      "sha256": "1237d11b21dfb139eb6b7d4b9b9f510af1ae757114e27e35247823f830477170",
-      "bytes": 6753
+      "sha256": "549c23277e7724b7f67369d9bb2a914ecf1419e7619aaf583854be8b16ab472f",
+      "bytes": 6829
     },
     {
       "path": "game/ui/rmlui/rmlui_property_browser.cpp",
@@ -64131,23 +64220,23 @@
     },
     {
       "path": "game/ui/rmlui/rmlui_scene_hud_movement.cpp",
-      "sha256": "223d4aeac7199972f90480d6e6fafee5f5ac1e1811d17b651c2c818d688f436a",
-      "bytes": 25366
+      "sha256": "eb3b389c4a669875b56e75967482ae8675c47463ea7fb6c495499199b921c0ce",
+      "bytes": 25330
     },
     {
       "path": "game/ui/rmlui/rmlui_scene_hud_movement.h",
-      "sha256": "920dfd8f025173fbda795241f8ff2d7a78a95cb9a058650ed6a7588a8d66158c",
-      "bytes": 1210
+      "sha256": "645a10a6a9e3ff5fe0b508ed6ad8fcb9de9848cdf77b3128bca4f3c400c52eea",
+      "bytes": 1283
     },
     {
       "path": "game/ui/rmlui/rmlui_scene_minimap.cpp",
-      "sha256": "c6411167be81276b4a6f67890a2fbba881d09c01cf7c56cc1b5c87530e67e10f",
-      "bytes": 14283
+      "sha256": "bf91f132a19b1c82c4297d90ff6ec89bf94d2eeaa4314f0fd520bd6122f0dba7",
+      "bytes": 18205
     },
     {
       "path": "game/ui/rmlui/rmlui_scene_minimap.h",
-      "sha256": "cfdc72d04bbde6baedb66b121777f740c6d4a1e8e09e3f02934d379a905039a9",
-      "bytes": 644
+      "sha256": "3892ae0a3edd7b90cd196dffc9f668d630c62fa81af26e92e67eb9807642a21e",
+      "bytes": 732
     },
     {
       "path": "game/ui/rmlui/rmlui_store_presentation.cpp",
@@ -64191,13 +64280,13 @@
     },
     {
       "path": "game/ui/rmlui/rmlui_touch_controls.cpp",
-      "sha256": "7319248c7acdf84526a801e9034bd0eee29a75d076705a85f55c7e0b336db1f2",
-      "bytes": 5347
+      "sha256": "eefcd595d59e3bd76d3f296c41d81a62de42b79e0c8ad8cde5decb3586550756",
+      "bytes": 8112
     },
     {
       "path": "game/ui/rmlui/rmlui_touch_controls.h",
-      "sha256": "f76db02adc3928852c3a67d2f6b12667c4b0cd2e221e157999f559ea9b2c08e5",
-      "bytes": 1029
+      "sha256": "171304a5b58c7102df1e7d42a6e949310a57dccf61827788be69ab26515641c3",
+      "bytes": 997
     },
     {
       "path": "game/ui/rmlui/views/bitmap_text.cpp",
@@ -64216,8 +64305,8 @@
     },
     {
       "path": "game/ui/rmlui/views/control_list_viewport.cpp",
-      "sha256": "185bab8b94d3a7cf224fabba3b648c63d6771d326428bf607e13498a2dbfdcd9",
-      "bytes": 21806
+      "sha256": "d36c7101b41f61809956d813d77caa3542fa27c00117f27875e9c20bb1c0c92a",
+      "bytes": 23257
     },
     {
       "path": "game/ui/rmlui/views/control_list_viewport.h",
@@ -64226,8 +64315,8 @@
     },
     {
       "path": "game/ui/rmlui/views/control_page_view.cpp",
-      "sha256": "4872a2e9cf902b9895c523a91049f6158f5f26c00ba84735c110e4252b0f6eab",
-      "bytes": 57318
+      "sha256": "0268d18133bf6d63c6b9b8e07640a0509d2b805603540bff3162096e3554b7e6",
+      "bytes": 57812
     },
     {
       "path": "game/ui/rmlui/views/control_page_view.h",
@@ -64301,8 +64390,8 @@
     },
     {
       "path": "game/ui/rmlui/views/inventory_view.cpp",
-      "sha256": "d75a7cc1688e754f5d704d2a9818e53aeafb7d8eceb72fe07c3a9a39006ca1b7",
-      "bytes": 34355
+      "sha256": "d8903c88e63b61145ccd168ae59220f9be68985ab737058090a4661c1b1bc2d1",
+      "bytes": 34479
     },
     {
       "path": "game/ui/rmlui/views/inventory_view.h",
@@ -64333,6 +64422,11 @@
       "path": "game/ui/rmlui/views/menu_views.h",
       "sha256": "6aa176f04234fe14bc3cc1aa0858bcc18fdd12b087e7629589f0645ffe9da44e",
       "bytes": 857
+    },
+    {
+      "path": "game/ui/rmlui/views/mobile_scroll_controls.h",
+      "sha256": "6bdaf93eb033fd55a3bdc5c99c722acd058afa39b4db9492c3f89e9286fd75e5",
+      "bytes": 2306
     },
     {
       "path": "game/ui/rmlui/views/numbered_row.cpp",
@@ -64421,8 +64515,8 @@
     },
     {
       "path": "game/ui/rmlui/views/rich_text_viewport.cpp",
-      "sha256": "8c572fc55f0ae8d6ed9cdbfb5cc6be91c800b0d3cdf23c43938f6a846ac176cf",
-      "bytes": 15585
+      "sha256": "66b1a1057998133bf7236d943c66f311f5e21d51a3f40414902e6eab68dde31c",
+      "bytes": 15592
     },
     {
       "path": "game/ui/rmlui/views/rich_text_viewport.h",
@@ -64476,8 +64570,8 @@
     },
     {
       "path": "game/ui/rmlui/views/slot_list_view.cpp",
-      "sha256": "c2403da1eb8f75165e409d24a9f8035b852e8716ddb5db4dce4d6cfc7b88bc7d",
-      "bytes": 18990
+      "sha256": "3214255e8592d2cfe0efc1d0da3f282fc6a40f8c20c2884c13ba0859c332df92",
+      "bytes": 19132
     },
     {
       "path": "game/ui/rmlui/views/slot_list_view.h",
@@ -64516,13 +64610,13 @@
     },
     {
       "path": "game/ui/rmlui/views/system_options_panel.cpp",
-      "sha256": "68684c07d04e2262e4687e889d1e5d9fb91ebd75bfeb1fa4a886e5b337d40277",
-      "bytes": 5908
+      "sha256": "4636dad83d1d0586458df39154a4be349ccce00a5290a2a63997899f734dbf5a",
+      "bytes": 6732
     },
     {
       "path": "game/ui/rmlui/views/system_options_panel.h",
-      "sha256": "1b3457200d51fecfdb61a62225c72e7f96404279b3866acb67a37bcf1e4240ac",
-      "bytes": 1267
+      "sha256": "c1093f949440798f6d6f31c3ed34117a8040d977e5b66bab4d55cb55a46346c9",
+      "bytes": 1324
     },
     {
       "path": "game/ui/rmlui/views/system_overlay_view.cpp",

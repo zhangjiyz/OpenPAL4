@@ -5,7 +5,7 @@
 #include "ui/rmlui/views/numbered_row.h"
 #include "ui/rmlui/views/original_image.h"
 #include "ui/game/tutorial_assets.h"
-#include "ui/game/scrollbar_geometry.h"
+#include "mobile_scroll_controls.h"
 #include <RmlUi/Core.h>
 #include <tinyxml.h>
 #include <lodepng.h>
@@ -49,7 +49,7 @@ class SlotList final:public portable::SlotListView,public std::enable_shared_fro
     struct Bar{float up,down,track,thumb,top;};
     Bar Geometry(){const float up=skin_.at("UpButtonNormalImage").logical_height,down=skin_.at("DownButtonNormalImage").logical_height;
         const float track=list_height_-2-up-down;const auto& image=skin_.at("ThumbNormalImage");
-        const float thumb=OriginalScrollbarThumbLength(track,32*image.logical_height/image.logical_width);
+        const float thumb=detail::ScrollThumbLength(track,32*image.logical_height/image.logical_width);
         return {up,down,track,thumb,up+(Maximum()>0?(track-thumb)*state_.scroll/Maximum():0)};}
     std::string Img(const portable::UiImage& image,float x,float y,float w,float h){return "<img src=\""+OriginalImageUri(image)+"\" style=\""+Box(x,y,w,h)+"pointer-events:none;\"/>";}
     const portable::UiImage& ButtonImage(const char* name,int part){return skin_.at(std::string(name)+(bar_down_&&pressed_==part?"PushedImage":hot_==part?"HighlightImage":"NormalImage"));}
@@ -165,10 +165,11 @@ public:
         if(!presented_)return;if(!std::isfinite(x)||!std::isfinite(y))throw std::invalid_argument("invalid load pointer");
         pointer_x_=x;pointer_y_=y;Build();const auto origin=Origin();const float px=x-origin[0],py=y-origin[1];
         if(drag_){const auto g=Geometry();if(g.track>g.thumb)SetScroll((py-g.up-drag_offset_)/(g.track-g.thumb)*Maximum());}
-        else if(px>=state_.area[2]&&px<state_.area[3]&&py>=state_.area[0]&&py<state_.area[1]&&!rows_.empty()){
+        if(MobileUiEnabled() && bar_down_){Build();return;}
+        if(!drag_&&px>=state_.area[2]&&px<state_.area[3]&&py>=state_.area[0]&&py<state_.area[1]&&!rows_.empty()){
             const int row=int((py-state_.area[0]+state_.scroll)/state_.row_height);if(row>=0&&row<int(rows_.size())&&row!=state_.hover)SetHover(row,false);
         }
-        int hot{};if(px>=list_width_-32&&px<list_width_&&py>=0&&py<list_height_-2){const auto g=Geometry();hot=py<g.up?1:py>=list_height_-2-g.down?2:py>=g.top&&py<g.top+g.thumb?3:4;}
+        int hot{};if(px>=list_width_-32&&px<list_width_&&py>=0&&py<list_height_-2){const auto g=Geometry();hot=py<g.up?1:py>=list_height_-2-g.down?2:detail::ScrollThumbHit(py,g.top,g.thumb)?3:4;}
         if(hot!=hot_){hot_=hot;dirty_=true;}
         Build();const auto size=context_.GetDimensions();const auto pixel=UiViewport(size.x,size.y).ToPixels(x,y);
         context_.Update();context_.ProcessMouseMove(int(pixel[0]),int(pixel[1]),0);Events();
@@ -176,13 +177,13 @@ public:
     void PointerDown() override{const auto keep=weak_from_this().lock();if(!presented_||down_)return;down_=true;const auto origin=Origin();const float x=pointer_x_-origin[0],y=pointer_y_-origin[1];
         if(x>=list_width_-32&&x<list_width_&&y>=0&&y<list_height_-2){bar_down_=true;pressed_=hot_;dirty_=true;const auto g=Geometry();
             if(y<g.up)Scroll(-std::max(1.f,state_.page_size/10));else if(y>=list_height_-2-g.down)Scroll(std::max(1.f,state_.page_size/10));
-            else if(y>=g.top&&y<g.top+g.thumb){drag_=true;drag_offset_=y-g.top;}else Scroll(y<g.top?-state_.page_size:state_.page_size);return;}
+            else if(detail::ScrollThumbHit(y,g.top,g.thumb)){drag_=true;drag_offset_=y-g.top;}else Scroll(y<g.top?-state_.page_size:state_.page_size);return;}
         if(x>=state_.area[2]&&x<state_.area[3]&&y>=state_.area[0]&&y<state_.area[1]){
             const auto row=state_.row_height>0?int((y-state_.area[0]+state_.scroll)/state_.row_height):-1;
             selected_row_=row>=0&&row<int(rows_.size())?row:-1;
         }
         context_.ProcessMouseButtonDown(0,0);Events();}
-    void PointerUp() override{const auto keep=weak_from_this().lock();if(presented_&&opened_&&detail::DisabledFeedbackButton(context_,session_,page_,pointer_x_,pointer_y_))Feedback(SoundEvent::ClickDenied);if(!down_)return;down_=false;drag_=false;if(bar_down_){bar_down_=false;pressed_=0;dirty_=true;return;}context_.ProcessMouseButtonUp(0,0);Events();}
+    void PointerUp() override{const auto keep=weak_from_this().lock();if(MobileUiEnabled() && bar_down_){PointerCancel();return;}if(presented_&&opened_&&detail::DisabledFeedbackButton(context_,session_,page_,pointer_x_,pointer_y_))Feedback(SoundEvent::ClickDenied);if(!down_)return;down_=false;drag_=false;if(bar_down_){bar_down_=false;pressed_=0;dirty_=true;return;}context_.ProcessMouseButtonUp(0,0);Events();}
     void PointerCancel() override{if(hot_||pressed_){hot_=pressed_=0;dirty_=true;}if(!down_)return;down_=false;drag_=false;if(bar_down_){bar_down_=false;return;}session_.SetPageVisible(page_,false);context_.ProcessMouseButtonUp(0,0);session_.DrainEvents();session_.SetPageVisible(page_,embedded_||presented_);}
     void Scroll(float delta) override{
         SetScroll(state_.scroll+delta);

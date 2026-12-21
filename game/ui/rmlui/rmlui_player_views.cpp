@@ -678,6 +678,7 @@ void RmlChapterUi::DrawDialog(float elapsed) {
     SyncSceneHud();
     if ((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) views_.impl_->hud->Draw(elapsed);
 }
+HudCorner RmlChapterUi::SyncHudLayout(HudLayoutMode mode) { return views_.impl_->hud->SyncLayout(mode); }
 void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
 void RmlChapterUi::HudPointerMove(float x,float y
 #if defined(__ANDROID__) || defined(PAL4_IOS)

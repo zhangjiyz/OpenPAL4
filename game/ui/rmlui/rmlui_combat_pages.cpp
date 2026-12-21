@@ -2,6 +2,7 @@
 #include "ui/rmlui/views/control_page_view.h"
 #include "core/combat/combat_command_selection.h"
 #include "core/combat/combat_actor_registry.h"
+#include "core/combat/combat_monster_model.h"
 #include <stdexcept>
 #include <utility>
 
@@ -44,7 +45,39 @@ portable::ControlPageView& RmlCombatPages::View(Page page){return *pages_[Index(
 std::shared_ptr<portable::ControlPageView> RmlCombatPages::RetainView(Page page){return pages_[Index(page)];}
 void RmlCombatPages::SetVisible(Page page,bool visible){
     const auto i=Index(page);if(visible && !inputs_[i])throw std::logic_error("Combat page requires a real input owner");
+    if(page==Page::main && !visible && monsterInfoRecord_){
+        pages_[i]->SetVisible("PanelMonsterInfo",false);
+        monsterInfoRecord_.reset();
+    }
     if(!visible && captured_==i)PointerCancel();pages_[i]->SetPresented(visible);
+}
+void RmlCombatPages::ShowMonsterInfo(const portable::CombatActorRegistry& actors,std::uint32_t target){
+    auto& view=View(Page::main);
+    constexpr auto panel="PanelMonsterInfo",edit="EditMonsterInfo";
+    const auto* monster=view.Presented() && !modal_ && target && actors.Contains(target) &&
+        actors.Kind(target)==portable::CombatActorKind::monster ? &actors.Monster(target) : nullptr;
+    if(monster && monsterInfoRecord_==monster->Id())return;
+    // MA_DESC is the original record +1032, already decoded by the database reader.
+    const auto* field=monster?monster->BaseProperties().Find("MA_DESC"):nullptr;
+    const auto* text=field?std::get_if<std::string>(field):nullptr;
+    if(!text || text->empty()){
+        if(monsterInfoRecord_)view.SetVisible(panel,false);
+        monsterInfoRecord_.reset();
+        return;
+    }
+    view.SetTextWrapping(edit,false);
+    view.SetText(edit,*text);
+    // Same 5dp text allowance and original frame insets as UpdateDialogLayout.
+    const auto extent=view.TextExtent(edit);
+    const auto inner=view.Rectangle(edit),outer=view.Rectangle(panel);
+    const std::array size{extent[0]+5.f,extent[1]+5.f};
+    view.SetSize(edit,size);
+    view.SetSize(panel,{size[0]+outer[2]-inner[2],size[1]+outer[3]-inner[3]});
+    // The rich text view enables mouse input when rebuilt; override it last.
+    view.SetInputBlocker(edit,false);
+    view.SetInputBlocker(panel,false);
+    view.SetVisible(panel,true);
+    monsterInfoRecord_=monster->Id();
 }
 void RmlCombatPages::SetModal(std::shared_ptr<portable::ControlPageView> modal){
     if(modal_==modal)return;

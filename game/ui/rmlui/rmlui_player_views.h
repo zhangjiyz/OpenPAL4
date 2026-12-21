@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/game/hud_layout.h"
 
 #include "ui/game/dialog_assets.h"
 #include "ui/game/menu_view.h"
@@ -138,6 +139,7 @@ public:
     void PrepareDialog();
     void PreloadDialogue();
     void DrawDialog(float elapsed);
+    HudCorner SyncHudLayout(HudLayoutMode);
     void SyncSceneHud();
     void HudPointerMove(float x, float y
 #if defined(__ANDROID__) || defined(PAL4_IOS)

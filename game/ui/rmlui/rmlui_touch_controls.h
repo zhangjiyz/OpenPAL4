@@ -18,9 +18,8 @@ public:
 private:
     Rml::Context& context_;
     Rml::ElementDocument* document_{};
-    Rml::Element* stick_{};
-    Rml::Element* ring_{};
-    Rml::Element* knob_{};
+    class StickCanvas;
+    StickCanvas* stick_{};
     Rml::Element* buttons_[4]{};
     TouchControlsLayout lastLayout_;
     TouchControlsVisual lastVisual_;

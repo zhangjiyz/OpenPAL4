@@ -11,7 +11,7 @@
 #include "ui/rmlui/views/font_metrics.h"
 #include "ui/rmlui/views/rich_text_viewport.h"
 #include "ui/rmlui/views/original_image.h"
-#include "ui/game/scrollbar_geometry.h"
+#include "mobile_scroll_controls.h"
 #include <RmlUi/Core.h>
 #include <tinyxml.h>
 #include <algorithm>
@@ -202,7 +202,7 @@ template<class View> class InventoryPage final:public View,public std::enable_sh
         const auto up=Skin("olxVertScrollbarxUpButtonNormalImage").logical_height;
         const auto down=Skin("olxVertScrollbarxDownButtonNormalImage").logical_height;
         const auto& thumb=Skin("olxVertScrollbarxThumbNormalImage");
-        const float track=height_-2-up-down,length=OriginalScrollbarThumbLength(track,32*thumb.logical_height/thumb.logical_width);
+        const float track=height_-2-up-down,length=detail::ScrollThumbLength(track,32*thumb.logical_height/thumb.logical_width);
         return {up,down,track,length,up+(state_.maximum>0?(track-length)*state_.scroll/state_.maximum:0)};
     }
     void Build() {
@@ -358,7 +358,8 @@ public:
         context_.ProcessMouseMove(int(pixel[0]),int(pixel[1]),0);session_.DrainEvents();
         const auto r=Rectangle(profile_.list);const float px=x-r[0],py=y-r[1];
         if(drag_){const auto g=Geometry();if(g.track>g.thumb)SetScroll((py-g.up-drag_offset_)/(g.track-g.thumb)*state_.maximum);}
-        int bar{};if(px>=width_-32&&px<width_&&py>=0&&py<height_-2){const auto g=Geometry();bar=py<g.up?1:py>=height_-2-g.down?2:py>=g.top&&py<g.top+g.thumb?3:4;}
+        int bar{};if(px>=width_-32&&px<width_&&py>=0&&py<height_-2){const auto g=Geometry();bar=py<g.up?1:py>=height_-2-g.down?2:detail::ScrollThumbHit(py,g.top,g.thumb)?3:4;}
+        if(MobileUiEnabled() && bar_down_)return;
         if(bar!=hot_bar_){hot_bar_=bar;dirty_=true;}
         const auto hit=Hit();precise_hover_=precise_.contains(hit)?hit:std::string{};PreciseVisuals();const auto category=Category(hit);
         if(category>=0)Emit(portable::InventoryPointerEvent::Kind::category_hover,category);
@@ -378,6 +379,7 @@ public:
     }
     void PointerUp()override {
         const auto keep=this->weak_from_this().lock();
+        if(MobileUiEnabled() && bar_down_){PointerCancel();return;}
         if(Presented()&&state_.document_open){if(!precise_.empty())PrepareHit();if(detail::DisabledFeedbackButton(context_,session_,profile_.page,x_,y_))Feedback(SoundEvent::ClickDenied);}
         const auto pending=std::exchange(pending_release_revision_,{});const auto epoch=release_revision_;
         const auto release=down_?pressed_control_:(Presented()?Hit():std::string{});std::exception_ptr error;bool list_release_sent{};

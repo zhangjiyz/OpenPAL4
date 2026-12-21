@@ -598,10 +598,22 @@ bool RmlCombatFactory::DispatchTargetPointer(const SDL_Event& event){
     if(!actor)return false;
     targets.Select(*actor);targets.Confirm();return true;
 }
+#ifdef __ANDROID__
+bool RmlCombatFactory::CanCycleTarget() const {
+    auto* p=impl_->current.get();
+    if(!p || !p->application || impl_->targetPointerPressed || p->choice.Visible() ||
+       p->selectors.SelectorVisible() || p->pages.View(Page::action).Presented() ||
+       p->pages.View(Page::ending).Presented())return false;
+    auto* live=p->application->Platform().LiveBattle();
+    return live && live->Battle().Targets().CanCycleTarget();
+}
+#endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
 bool RmlCombatFactory::CanUseTouchCommands() const {
     auto* p=impl_->current.get();
-    if(!p || !p->application || p->choice.Visible())return false;
+    // The action page stays presented behind the modal. Its floating stick
+    // and command buttons must not capture the selector's rows or scrollbar.
+    if(!p || !p->application || p->choice.Visible() || p->selectors.SelectorVisible())return false;
     auto* live=p->application->Platform().LiveBattle();
     return live && (p->pages.View(Page::action).Presented() || live->Battle().Targets().Active());
 }

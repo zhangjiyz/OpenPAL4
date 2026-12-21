@@ -1,4 +1,7 @@
 #include "player_host.h"
+#include "ui/rmlui/mobile_ui.h"
+#include "../../../../combat_tilt_mailbox.h"
+#include "../../../../android_surface_size.h"
 #include "core/session/party_debug_actions.h"
 #include <SDL.h>
 #include <SDL_system.h>
@@ -16,6 +19,7 @@ namespace {
 std::atomic<std::uint64_t> visibleMovieId{};
 std::atomic<std::uint64_t> pendingMovieSkip{};
 pal4::portable::PartyDebugQueue partyDebug;
+pal4::android::CombatTiltMailbox combatTilt;
 std::atomic<bool> feedbackRequested{}, returnToTitleRequested{};
 std::atomic<bool> storyAutoAdvance{}, storyAutoSpeed{};
 // An even nonzero generation indicates eligibility; the low bit means held.
@@ -30,6 +34,21 @@ std::uint32_t AndroidPresentedFrameCount() noexcept;
 extern "C" JNIEXPORT jint JNICALL Java_org_pal4_port_VulkanActivity_nativePresentedFrameCount(
     JNIEnv*, jclass) {
     return std::bit_cast<jint>(pal4::vulkan::AndroidPresentedFrameCount());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeSurfaceSize(
+    JNIEnv*, jclass, jint width, jint height) {
+    pal4::android::surfaceSize.Set(width,height);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeSetMobileUi(
+    JNIEnv*, jclass, jboolean enabled) {
+    pal4::rmlui::SetMobileUiEnabled(enabled==JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeCombatTilt(
+    JNIEnv*, jclass, jlong session, jint direction) {
+    combatTilt.Submit(static_cast<std::uint64_t>(session), direction);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeRequestMovieSkip(
@@ -91,8 +110,10 @@ void SetAndroidFeedbackVisible(bool visible) {
 pal4::portable::PartyDebugActions TakePartyDebugActions() noexcept {return partyDebug.Take();}
 namespace {
 class AndroidPlayerHost final : public PlayerHost {
+    float hudWidth_{},hudHeight_{};
 public:
     ~AndroidPlayerHost() override {
+        combatTilt.SetActive(false);
         partyDebug.Reset();
         feedbackRequested.store(false);
         returnToTitleRequested.store(false);
@@ -134,6 +155,43 @@ public:
         }
         if(type)env->DeleteLocalRef(type);
         env->DeleteLocalRef(activity);
+    }
+    void ReserveHudCorner(float width,float height) override {
+        if(width==hudWidth_ && height==hudHeight_)return;
+        auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+        if(!env)return;
+        auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+        if(!activity)return;
+        auto type=env->GetObjectClass(activity);
+        auto method=type?env->GetMethodID(type,"reserveHudCornerFromNative","(FF)V"):nullptr;
+        if(method)env->CallVoidMethod(activity,method,width,height);
+        if(env->ExceptionCheck()){
+            env->ExceptionClear();
+            __android_log_print(ANDROID_LOG_WARN,"PAL4","Unable to reserve HUD corner");
+        }
+        hudWidth_=width;
+        hudHeight_=height;
+        if(type)env->DeleteLocalRef(type);
+        env->DeleteLocalRef(activity);
+    }
+    int PollCombatTilt(bool selecting) override {
+        const auto session=combatTilt.SetActive(selecting);
+        if(!session)return combatTilt.Take();
+        // Only cross into the activity on eligibility changes, never per sample.
+        auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+        if(!env)return 0;
+        auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+        if(!activity)return 0;
+        auto type=env->GetObjectClass(activity);
+        auto method=type?env->GetMethodID(type,"updateCombatTiltFromNative","(J)V"):nullptr;
+        if(method)env->CallVoidMethod(activity,method,static_cast<jlong>(*session));
+        if(env->ExceptionCheck()){
+            env->ExceptionClear();
+            __android_log_print(ANDROID_LOG_WARN,"PAL4","Unable to change combat tilt sensor state");
+        }
+        if(type)env->DeleteLocalRef(type);
+        env->DeleteLocalRef(activity);
+        return 0;
     }
     void PresentStorySpeed(bool available) override {
         if((storySpeedGate.load()!=0)==available)return;

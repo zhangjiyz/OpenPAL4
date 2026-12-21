@@ -2480,14 +2480,17 @@ ChapterFrame AdvanceChapterScene(ChapterHost& session,float step){
     }
         {
         profile::Scope stage("game.player_tasks");
+        // ScriptPlayerTurn registers with the script executor, not WorldState.
+        // Q03/XN04 waits for a facing change *before* calling giArenaReady.
+        // Only run with a bound arena; keep simulation and visuals gated below.
+        if(session.arena && session.arena_ready){
+            profile::Scope child("game.player_turns");
+            if(session.player_turns && session.game)for(const auto& completion:session.player_turns->Advance(step)){
+                if(!session.game->Complete(completion.token,completion.error))throw std::logic_error("turn completion lost its script wait");
+                session.trace<<"turn completed context="<<completion.token.context<<" sequence="<<completion.token.sequence<<std::endl;
+            }
+        }
         if(world_ready){
-        {
-        profile::Scope child("game.player_turns");
-        if(session.player_turns && session.game)for(const auto& completion:session.player_turns->Advance(step)){
-            if(!session.game->Complete(completion.token,completion.error))throw std::logic_error("turn completion lost its script wait");
-            session.trace<<"turn completed context="<<completion.token.context<<" sequence="<<completion.token.sequence<<std::endl;
-        }
-        }
         {
         profile::Scope child("game.player_actions");
         if(session.player_actions && session.game)for(const auto& completion:session.player_actions->Advance(step)) {

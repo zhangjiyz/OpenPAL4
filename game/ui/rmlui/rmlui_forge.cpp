@@ -6,6 +6,7 @@
 #include "core/inventory/equipment_inventory.h"
 #include "core/inventory/inventory.h"
 #include "equipment_display_text.h"
+#include "equipment_level.h"
 #include "recipe_product_cells.h"
 #include "media/audio/sound.h"
 #include <algorithm>
@@ -27,9 +28,9 @@ std::string StatusText(ForgeStatus status) {
     case ForgeStatus::missing_material: return "材料不足。";
     case ForgeStatus::product_limit: return "物品数量已达上限。";
     case ForgeStatus::missing_product: return "找不到铸造物品。";
-    case ForgeStatus::material_selection_required: return "请选择装备材料。";
+    case ForgeStatus::material_selection_required: return "请在左侧选择装备材料。";
     case ForgeStatus::invalid_material: return "所选装备不能作为材料。";
-    case ForgeStatus::material_equipped_unsupported: return "暂不支持使用已装备的材料。";
+    case ForgeStatus::material_owner_unavailable: return "穿戴该装备的队员不在队中。";
     }
     return "无法铸造。";
 }
@@ -81,7 +82,7 @@ struct RmlForgePresentation::Impl {
     std::vector<portable::StrengthenRecipe> strengthenRecipes;
     std::vector<portable::EnchantRecipe> enchantRecipes;
     ForgePresentationCallbacks callbacks;
-    std::shared_ptr<portable::ControlPageView> page;
+    std::shared_ptr<portable::ControlPageView> page,shopFrame;
     std::shared_ptr<portable::PromptView> confirmation,result;
     portable::ForgeOrigin origin{portable::ForgeOrigin::system};
     std::vector<const portable::ForgeRecipe*> recipes;
@@ -90,7 +91,7 @@ struct RmlForgePresentation::Impl {
     std::optional<std::uint32_t> enchantOldSkill;
     std::optional<bool> lastEnabled;
     Modal modal{Modal::none};
-    bool active{},dirty{},closePending{},dispatching{},materialFocus{};
+    bool active{},dirty{},closePending{},recipesDirty{},materialsDirty{},materialFocus{};
     std::string message;
     std::uint64_t order{};
 
@@ -99,6 +100,7 @@ struct RmlForgePresentation::Impl {
          portable::PortableEnchantment& enchant,ForgePresentationCallbacks ports)
         :forge(owner),strengthening(strength),enchantment(enchant),callbacks(std::move(ports)),
          page(rmlui::CreateControlPageView(context,root,reader,"SmithWindow")),
+         shopFrame(rmlui::CreateControlPageView(context,root,reader,"frameToolbar")),
          confirmation(rmlui::CreatePromptView(context,root,reader,portable::PromptKind::common,[this]{return ++order;})),
          result(rmlui::CreatePromptView(context,std::move(root),std::move(reader),portable::PromptKind::common,[this]{return ++order;})) {
         if(!callbacks.products || !callbacks.material_choices || !callbacks.material_name || !callbacks.material_count || !callbacks.foundry_enabled || !callbacks.closed || !callbacks.strengthen_choices || !callbacks.strengthen_sound || !callbacks.enchant_choices)
@@ -109,6 +111,11 @@ struct RmlForgePresentation::Impl {
         result->SetVisible(portable::PromptControl::yes,false);
         result->SetVisible(portable::PromptControl::no,false);
         result->SetVisible(portable::PromptControl::ok,true);
+        // The system menu already owns its toolbar. A shop has no such parent.
+        shopFrame->BindInput([this](const portable::ControlPointerEvent& event){
+            if(active && modal==Modal::none && event.kind==portable::ControlPointerEvent::Kind::activate
+                && event.control=="btnClose")closePending=true;
+        });
         page->BindInput([this](const portable::ControlPointerEvent& event){
             if(!active || modal!=Modal::none || !callbacks.foundry_enabled(origin) || event.kind!=portable::ControlPointerEvent::Kind::activate)return;
             if(event.control=="ButtonFound") SetMode(Mode::foundry);
@@ -166,6 +173,7 @@ struct RmlForgePresentation::Impl {
         return selectedMaterial && *selectedMaterial<materials.size()?std::optional<std::uint32_t>{materials[*selectedMaterial].sequence}:std::nullopt;
     }
     void RefreshRecipes() {
+        recipesDirty=true;
         if(mode==Mode::enchantment) {
             const auto old=EnchantRecipe()?std::optional<std::uint32_t>{EnchantRecipe()->id}:std::nullopt;
             enchantRecipes=enchantment.LearnedRecipes();selectedRecipe.reset();
@@ -190,6 +198,7 @@ struct RmlForgePresentation::Impl {
         RefreshMaterials();
     }
     void RefreshMaterials() {
+        materialsDirty=true;
         materials.clear();selectedMaterial.reset();
         if(mode==Mode::enchantment) {
             if(const auto* recipe=EnchantRecipe())materials=callbacks.enchant_choices(*recipe);
@@ -238,6 +247,8 @@ struct RmlForgePresentation::Impl {
         const auto evaluation=forge.Evaluate(recipe->id,origin,Sequence());
         if(evaluation.status!=ForgeStatus::ready){message=StatusText(evaluation.status);modal=Modal::result;dirty=true;return;}
         message="确定铸造「"+recipe->name+"」吗？";
+        if(Sequence() && materials[*selectedMaterial].equipped)
+            message+="\n将替换身上的「"+materials[*selectedMaterial].name+"」。";
         if(evaluation.fee)message+="\n费用："+std::to_string(evaluation.fee);
         modal=Modal::confirm;dirty=true;
     }
@@ -279,73 +290,81 @@ struct RmlForgePresentation::Impl {
         const auto* recipe=Recipe();
         if(!recipe){modal=Modal::none;dirty=true;return;}
         const auto outcome=forge.Craft(recipe->id,origin,Sequence());
+        if(outcome.status==ForgeStatus::ready)callbacks.strengthen_sound(true);
         message=outcome.status==ForgeStatus::ready?"铸造完成。":StatusText(outcome.status);
         modal=Modal::result;RefreshRecipes();dirty=true;
     }
+    void Hide() {
+        closePending=false;active=false;modal=Modal::none;
+        page->PointerCancel();page->SetPresented(false);
+        if(shopFrame->Presented()){shopFrame->PointerCancel();shopFrame->SetPresented(false);}
+        confirmation->SetPresented(false);result->SetPresented(false);
+    }
     void Sync() {
-        if(closePending){closePending=false;active=false;modal=Modal::none;page->PointerCancel();page->SetPresented(false);
-            confirmation->SetPresented(false);result->SetPresented(false);callbacks.closed(origin);return;}
+        if(closePending){Hide();callbacks.closed(origin);return;}
         if(!active)return;
         const bool enabled=callbacks.foundry_enabled(origin);
         if(!lastEnabled || *lastEnabled!=enabled){lastEnabled=enabled;dirty=true;}
         if(!dirty)return;
         dirty=false;
-        std::vector<portable::ControlListRow> rows;
-        const auto requirementRow=[&](const auto& recipe,auto requirement){
-            portable::ControlListRow row;row.key=recipe.id;row.text=recipe.name;
-            row.cells={{recipe.id,recipe.name},{recipe.id,std::to_string(requirement)}};
-            rows.push_back(std::move(row));
-        };
-        if(mode==Mode::enchantment) {
-            for(const auto& recipe:enchantRecipes)requirementRow(recipe,recipe.required_magic);
-        } else if(mode==Mode::strengthening) {
-            for(const auto& recipe:strengthenRecipes)requirementRow(recipe,recipe.required_potential);
-        } else for(const auto* recipe:recipes){
-            portable::ControlListRow row;row.key=recipe->id;row.text=recipe->name;
-            row.cells.push_back({recipe->id,recipe->name});
-            rmlui::AppendRecipeProductCells(row,*callbacks.products,recipe->product);
-            rows.push_back(std::move(row));
+        // Replacing rows cancels pointer capture and resets the viewport.
+        // A selection or dialog change alone does not invalidate the data.
+        if(recipesDirty){
+            recipesDirty=false;
+            std::vector<portable::ControlListRow> rows;
+            const auto requirementRow=[&](const auto& recipe,auto requirement){
+                portable::ControlListRow row;row.key=recipe.id;row.text=recipe.name;
+                row.cells={{recipe.id,recipe.name},{recipe.id,std::to_string(requirement)}};
+                rows.push_back(std::move(row));
+            };
+            if(mode==Mode::enchantment) {
+                for(const auto& recipe:enchantRecipes)requirementRow(recipe,recipe.required_magic);
+            } else if(mode==Mode::strengthening) {
+                for(const auto& recipe:strengthenRecipes)requirementRow(recipe,recipe.required_potential);
+            } else for(const auto* recipe:recipes){
+                portable::ControlListRow row;row.key=recipe->id;row.text=recipe->name;
+                row.cells.push_back({recipe->id,recipe->name});
+                rmlui::AppendRecipeProductCells(row,*callbacks.products,recipe->product);
+                rows.push_back(std::move(row));
+            }
+            page->SetListRows("ListPrescription",rows);
         }
-        page->SetListRows("ListPrescription",rows);
-        page->SetListSelected("ListPrescription",selectedRecipe?static_cast<int>(*selectedRecipe):-1);
-        rows.clear();
-        for(const auto& material:materials){portable::ControlListRow row;row.key=material.sequence;row.text=material.name;row.cells.push_back({material.sequence,material.name});rows.push_back(std::move(row));}
-        page->SetListRows("ListEquipment",rows);
-        page->SetListSelected("ListEquipment",selectedMaterial?static_cast<int>(*selectedMaterial):-1);
-        std::string description,details;
+        if(materialsDirty){
+            materialsDirty=false;
+            std::vector<portable::ControlListRow> rows;
+            for(const auto& material:materials){
+                portable::ControlListRow row;row.key=material.sequence;
+                row.text=material.name+(material.equipped?"（已装备）":"");
+                row.cells.push_back({material.sequence,row.text});
+                row.cells.push_back({material.sequence,material.level});
+                rows.push_back(std::move(row));
+            }
+            page->SetListRows("ListEquipment",rows);
+        }
+        const auto select=[this](const char* list, std::optional<std::size_t> index){
+            page->SetListSelected(list,index?static_cast<int>(*index):-1);
+            if(index)page->ScrollListRow(list,static_cast<unsigned>(*index),false);
+        };
+        select("ListPrescription",selectedRecipe);
+        select("ListEquipment",selectedMaterial);
+        std::string description,details,equipmentDetails;
         if(mode==Mode::enchantment) {
             if(const auto* recipe=EnchantRecipe()){
                 description=recipe->description;
                 for(const auto& m:recipe->materials){if(!details.empty())details+='\n';details+=callbacks.material_name(m.id)+" ×"+std::to_string(m.quantity)+"（持有 "+std::to_string(callbacks.material_count(m.id))+"）";}
                 details+="\n需要灵蕴："+std::to_string(recipe->required_magic);
-                if(const auto sequence=Sequence()){
-                    const auto eval=enchantment.Evaluate(recipe->id,*sequence,origin);
-                    details+="\n当前灵蕴："+std::to_string(eval.current_magic);
-                    if(eval.fee)details+="\n费用："+std::to_string(eval.fee);
-                    const auto state=EnchantStatusText(eval.status);if(!state.empty())details+="\n"+state;
-                } else details+="\n请选择未穿戴的装备。";
             }
         } else if(mode==Mode::strengthening) {
             if(const auto* recipe=StrengthRecipe()){
                 description=recipe->description;
                 for(const auto& m:recipe->materials){if(!details.empty())details+='\n';details+=callbacks.material_name(m.id)+" ×"+std::to_string(m.quantity)+"（持有 "+std::to_string(callbacks.material_count(m.id))+"）";}
                 details+="\n需要潜力："+std::to_string(recipe->required_potential);
-                if(const auto sequence=Sequence()){
-                    const auto eval=strengthening.Evaluate(recipe->id,*sequence,origin);
-                    details+="\n当前潜力："+std::to_string(eval.current_potential);
-                    if(eval.status==portable::StrengthenStatus::ready)
-                        details+="\n成功率："+std::to_string(eval.chance)+"%";
-                    if(eval.fee)details+="\n费用："+std::to_string(eval.fee);
-                    const auto state=StrengthStatusText(eval.status);if(!state.empty())details+="\n"+state;
-                } else details+="\n请选择未穿戴的装备。";
             }
         } else if(const auto* recipe=Recipe()){
             description=recipe->description;
             for(const auto& m:recipe->materials){if(!details.empty())details+='\n';details+=callbacks.material_name(m.id)+" ×"+std::to_string(m.quantity);
-                if(!m.equipment)details+="（持有 "+std::to_string(callbacks.material_count(m.id))+"）";}
-            const auto evaluation=forge.Evaluate(recipe->id,origin,Sequence());
-            if(evaluation.fee)details+="\n费用："+std::to_string(evaluation.fee);
-            const auto state=StatusText(evaluation.status);if(!state.empty())details+="\n"+state;
+                if(m.equipment)details+="（可用 "+std::to_string(materials.size())+"）";
+                else details+="（持有 "+std::to_string(callbacks.material_count(m.id))+"）";}
         }
         page->SetEnabled("ListPrescription",enabled);
         page->SetEnabled("ListEquipment",enabled);
@@ -353,16 +372,30 @@ struct RmlForgePresentation::Impl {
         page->SetText("EditPrescriptionInfo",description);
         page->SetText("EditPrescriptionAttr",details);
         page->SetText("EditEquipmentInfo",selectedMaterial && *selectedMaterial<materials.size()?materials[*selectedMaterial].name:std::string{});
-        std::string equipmentDetails;
+        if(mode==Mode::foundry)if(const auto* recipe=Recipe()){
+            const auto evaluation=forge.Evaluate(recipe->id,origin,Sequence());
+            equipmentDetails=StatusText(evaluation.status);
+            if(evaluation.fee){
+                if(!equipmentDetails.empty())equipmentDetails+='\n';
+                equipmentDetails+="费用："+std::to_string(evaluation.fee);
+            }
+        }
+        if(((mode==Mode::strengthening && StrengthRecipe()) || (mode==Mode::enchantment && EnchantRecipe())) && !Sequence())
+            equipmentDetails="请选择未穿戴的装备。";
         if(mode==Mode::strengthening)if(const auto* recipe=StrengthRecipe())if(const auto sequence=Sequence()){
             const auto evaluation=strengthening.Evaluate(recipe->id,*sequence,origin);
             equipmentDetails="当前潜力："+std::to_string(evaluation.current_potential);
             if(evaluation.status==portable::StrengthenStatus::ready)
-                equipmentDetails+="\n预计剩余潜力："+std::to_string(evaluation.result_potential);
+                equipmentDetails+="\n预计剩余潜力："+std::to_string(evaluation.result_potential)
+                    +"\n成功率："+std::to_string(evaluation.chance)+"%";
+            else equipmentDetails+="\n"+StrengthStatusText(evaluation.status);
+            if(evaluation.fee)equipmentDetails+="\n费用："+std::to_string(evaluation.fee);
         }
         if(mode==Mode::enchantment)if(const auto* recipe=EnchantRecipe())if(const auto sequence=Sequence()){
             const auto evaluation=enchantment.Evaluate(recipe->id,*sequence,origin);
             equipmentDetails="当前灵蕴："+std::to_string(evaluation.current_magic);
+            if(evaluation.fee)equipmentDetails+="\n费用："+std::to_string(evaluation.fee);
+            if(evaluation.status!=portable::EnchantStatus::ready)equipmentDetails+="\n"+EnchantStatusText(evaluation.status);
             if(evaluation.current_skill)equipmentDetails+="\n已有技能编号："+std::to_string(evaluation.current_skill);
         }
         page->SetText("EditEquipmentAttr",equipmentDetails);
@@ -370,6 +403,12 @@ struct RmlForgePresentation::Impl {
         page->SetVisible("anniu1",hasRecipe);page->SetEnabled("anniu1",enabled && hasRecipe);page->SetText("anniu1",mode==Mode::enchantment?"注灵":mode==Mode::strengthening?"锻冶":"铸造");
         if(modal==Modal::confirm || modal==Modal::confirm_replace){confirmation->SetText(message);portable::LayoutGamePrompt(*confirmation);confirmation->SetPresented(true);}else confirmation->SetPresented(false);
         if(modal==Modal::result){result->SetText(message);portable::LayoutGamePrompt(*result);result->SetPresented(true);}else result->SetPresented(false);
+    }
+    template<typename Dispatch> void Pointer(Dispatch dispatch){
+        if(!active)return;
+        if(auto* prompt=Prompt()){dispatch(*prompt);return;}
+        if(shopFrame->Presented())dispatch(*shopFrame);
+        dispatch(*page);
     }
     portable::PromptView* Prompt()const {return modal==Modal::confirm || modal==Modal::confirm_replace?confirmation.get():modal==Modal::result?result.get():nullptr;}
 };
@@ -387,21 +426,28 @@ void RmlForgePresentation::Open(portable::ForgeOrigin origin) {
     p.lastEnabled.reset();
     p.modal=Impl::Modal::none;
     p.materialFocus=false;
+    if(origin==portable::ForgeOrigin::shop)p.shopFrame->SetPresented(true);
     p.page->SetPresented(true);
     p.page->SetVisible("ImgDisusedMask",false);
     p.page->SetEnabled("ButtonSmithery",true);
     p.page->SetEnabled("ButtonAddMagic",true);
     // SmithWindow paints its own headings. Reserve their band for drawing
     // and hit testing instead of placing the first item over the labels.
-    p.page->SetListColumn("ListEquipment","",.9f,true);
+    const std::array<portable::ControlListColumn,2> columns{{{"",.50f,{}},{"",.39f,{}}}};
+    p.page->SetListColumns("ListEquipment",columns,true);
     p.ApplyModeVisuals();
     p.RefreshRecipes();
 }
-void RmlForgePresentation::Close(){auto& p=*impl_;p.closePending=false;p.active=false;p.modal=Impl::Modal::none;p.page->PointerCancel();p.page->SetPresented(false);p.confirmation->SetPresented(false);p.result->SetPresented(false);}
+void RmlForgePresentation::Close(){impl_->Hide();}
 bool RmlForgePresentation::IsActive()const noexcept{return impl_->active;}
 bool RmlForgePresentation::ModalActive()const noexcept{return impl_->active && impl_->modal!=Impl::Modal::none;}
 bool RmlForgePresentation::Hit(float x,float y)const{if(!impl_->active)return false;if(impl_->Prompt())return true;const auto r=impl_->page->PhysicalRectangle("Root");return x>=r[0] && y>=r[1] && x<r[0]+r[2] && y<r[1]+r[3];}
-void RmlForgePresentation::Update(float elapsed){impl_->Sync();if(impl_->active)impl_->page->Update(elapsed);}
+void RmlForgePresentation::Update(float elapsed){
+    auto& p=*impl_;p.Sync();
+    if(!p.active)return;
+    if(p.shopFrame->Presented())p.shopFrame->Update(elapsed);
+    p.page->Update(elapsed);
+}
 void RmlForgePresentation::Draw(float elapsed){auto& p=*impl_;if(!p.active)return;if(auto* modal=p.Prompt())modal->Draw(elapsed);else p.page->Draw(elapsed);}
 bool RmlForgePresentation::Key(std::uint32_t key){auto& p=*impl_;if(!p.active)return false;if(auto* modal=p.Prompt()){modal->Key(key);return true;}
     if(key==1u){p.closePending=true;return true;}if(key==28u){p.Request();return true;}
@@ -412,11 +458,13 @@ bool RmlForgePresentation::Key(std::uint32_t key){auto& p=*impl_;if(!p.active)re
     }
     if(!p.callbacks.foundry_enabled(p.origin))return false;
     if(key==203u || key==205u){p.materialFocus=key==203u;return true;}
-    if(key==200u || key==208u){const bool forward=key==208u;if(p.materialFocus){if(p.materials.empty())return true;if(!p.selectedMaterial){p.SelectMaterial(0);return true;}const auto i=*p.selectedMaterial;p.SelectMaterial(forward?std::min(i+1,p.materials.size()-1):(i?i-1:0));}else{const auto count=p.mode==Impl::Mode::enchantment?p.enchantRecipes.size():p.mode==Impl::Mode::strengthening?p.strengthenRecipes.size():p.recipes.size();if(!count)return true;const auto i=p.selectedRecipe.value_or(0);p.SelectRecipe(forward?std::min(i+1,count-1):(i?i-1:0));}return true;}return false;}
-void RmlForgePresentation::PointerMove(float x,float y){if(auto* p=impl_->Prompt())p->PointerMove(x,y);else if(impl_->active)impl_->page->PointerMove(x,y);}
-void RmlForgePresentation::PointerDown(){if(auto* p=impl_->Prompt())p->PointerDown();else if(impl_->active)impl_->page->PointerDown();}
-void RmlForgePresentation::PointerUp(){if(auto* p=impl_->Prompt())p->PointerUp();else if(impl_->active)impl_->page->PointerUp();}
-void RmlForgePresentation::PointerCancel(){if(auto* p=impl_->Prompt())p->PointerCancel();else if(impl_->active)impl_->page->PointerCancel();}
+    if(key==200u || key==208u){
+        p.page->SetListHover(p.materialFocus?"ListEquipment":"ListPrescription",-1,false);
+        const bool forward=key==208u;if(p.materialFocus){if(p.materials.empty())return true;if(!p.selectedMaterial){p.SelectMaterial(0);return true;}const auto i=*p.selectedMaterial;p.SelectMaterial(forward?std::min(i+1,p.materials.size()-1):(i?i-1:0));}else{const auto count=p.mode==Impl::Mode::enchantment?p.enchantRecipes.size():p.mode==Impl::Mode::strengthening?p.strengthenRecipes.size():p.recipes.size();if(!count)return true;const auto i=p.selectedRecipe.value_or(0);p.SelectRecipe(forward?std::min(i+1,count-1):(i?i-1:0));}return true;}return false;}
+void RmlForgePresentation::PointerMove(float x,float y){impl_->Pointer([=](auto& view){view.PointerMove(x,y);});}
+void RmlForgePresentation::PointerDown(){impl_->Pointer([](auto& view){view.PointerDown();});}
+void RmlForgePresentation::PointerUp(){impl_->Pointer([](auto& view){view.PointerUp();});}
+void RmlForgePresentation::PointerCancel(){impl_->Pointer([](auto& view){view.PointerCancel();});}
 void RmlForgePresentation::Scroll(float steps){if(impl_->active && !impl_->Prompt())impl_->page->Scroll(-steps*30.f);}
 namespace {
 std::string EquipmentDisplayName(const portable::EquipmentDefinition& definition) {
@@ -442,8 +490,10 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
         for(const auto& material:recipe.materials){
             if(!material.equipment)continue;
             for(const auto& instance:host.player_equipment->Instances())
-                if(instance.definition==material.id && !host.player_equipment->IsEquipped(instance.sequence))
-                    choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot)});
+                if(instance.definition==material.id && host.player_equipment->CanUseForgeMaterial(instance.sequence))
+                    choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot),
+                                       host.player_equipment->IsEquipped(instance.sequence),
+                                       rmlui::EquipmentLevel(instance.snapshot)});
         }
         return choices;
     };
@@ -459,7 +509,7 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
         for(const auto& instance:host.player_equipment->Stock().Instances()) {
             const auto category=instance.snapshot.type;
             if(category>=recipe.eligible_categories.size() || recipe.eligible_categories[category]<=0 || host.player_equipment->IsEquipped(instance.sequence))continue;
-            choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot)});
+            choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot),false,rmlui::EquipmentLevel(instance.snapshot)});
         }
         return choices;
     };
@@ -468,7 +518,7 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
         for(const auto& instance:host.player_equipment->Stock().Instances()) {
             const auto category=instance.snapshot.type;
             if(category>=recipe.eligible_categories.size() || recipe.eligible_categories[category]<=0 || host.player_equipment->IsEquipped(instance.sequence))continue;
-            choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot)});
+            choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot),false,rmlui::EquipmentLevel(instance.snapshot)});
         }
         return choices;
     };

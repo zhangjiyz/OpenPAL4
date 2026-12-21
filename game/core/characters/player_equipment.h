@@ -75,6 +75,9 @@ public:
     bool UnequipSlot(std::uint32_t player,std::uint32_t slot);
     [[nodiscard]] bool IsEquipped(std::uint32_t sequence) const;
     [[nodiscard]] std::optional<std::uint32_t> FindScriptInventoryEquipment(std::uint32_t definition) const;
+    // Ordinary foundry: an active wearer's material is replaced in its slot.
+    [[nodiscard]] bool CanUseForgeMaterial(std::uint32_t sequence) const;
+    bool ConsumeForgeMaterial(std::uint32_t sequence,std::uint32_t product);
     bool RemoveUnequipped(std::uint32_t sequence);
     bool SetUnequippedStrengthenedStats(std::uint32_t sequence,const PlayerStats&,std::uint32_t potential);
     bool SetUnequippedEnchantment(std::uint32_t sequence,const EquipmentEnchantment&);

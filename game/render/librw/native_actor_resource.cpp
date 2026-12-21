@@ -8,6 +8,8 @@
 #include "render/librw/actor_geometry_refinement.h"
 #if defined(RW_GL3)
 #include "render/librw/scene_material_lighting.h"
+#elif defined(RW_VULKAN)
+#include "render/vulkan/atomic_ambient.h"
 #endif
 #include <rw.h>
 #include "skin_uv_scope.h"
@@ -204,6 +206,9 @@ struct TextureReadScope {
 };
 struct Node {
     rw::World* world{};rw::Atomic* atomic{};std::uint32_t frame{};bool rigid{};
+#if defined(RW_VULKAN)
+    bool objectAmbient{};
+#endif
     Owner<rw::Frame> renderFrame;Owner<rw::HAnimHierarchy> hierarchy;std::vector<std::size_t> meshDraws;
     ~Node(){if(atomic){if(atomic->world)world->removeAtomic(atomic);rw::Skin::setHierarchy(atomic,nullptr);atomic->setFrame(nullptr);}}
 };
@@ -360,6 +365,19 @@ NativeActorResource::NativeActorResource(rw::World& world,const portable::Actor&
         if(std::none_of(bindings.draws.begin(),bindings.draws.end(),[&](const auto& draw){return draw.atomic==i;}))continue;
         auto node=std::make_unique<Node>();node->world=&world;node->frame=bindings.atomic_frames->at(i);
         auto* skin=rw::Skin::get(geometry);node->rigid=rigid.emplace(geometry,skin==nullptr).first->second;
+#if defined(RW_VULKAN)
+        // Classify once, before rigid geometry gets a synthetic Skin. OJ37
+        // mixes 32 ambient-only parts and 4 painted parts in one clump.
+        constexpr auto lit=rw::Geometry::PRELIT|rw::Geometry::LIGHT|rw::Geometry::NORMALS;
+        if(original.scene_object && node->rigid && !original.environment &&
+           (geometry->flags&lit)==lit && geometry->colors && geometry->numVertices>0 &&
+           geometry->meshHeader && geometry->meshHeader->numMeshes){
+            const auto* meshes=geometry->meshHeader->getMeshes();
+            node->objectAmbient=std::all_of(meshes,meshes+geometry->meshHeader->numMeshes,
+                [](const auto& mesh){return mesh.material && mesh.material->texture;}) &&
+                vulkan::NeedsObjectAmbient(std::span<const rw::RGBA>(geometry->colors,geometry->numVertices));
+        }
+#endif
         if(!skin){
             skin=static_cast<rw::Skin*>(rwMalloc(sizeof(rw::Skin),static_cast<rw::uint32>(rw::MEMDUR_EVENT)|rw::ID_SKIN));
             Check(skin!=nullptr,"native actor: rigid skin allocation failed");std::memset(skin,0,sizeof(*skin));rw::Skin::set(geometry,skin);
@@ -1137,6 +1155,8 @@ void NativeActorResource::RenderAtomic(std::size_t index,std::span<const portabl
 #elif defined(RW_VULKAN)
         auto* header=geometry.meshHeader;
         Check(header&&header->numMeshes==node->meshDraws.size(),"Vulkan actor: mesh layout changed after Build");
+        std::optional<vulkan::ScopedAtomicAmbient> ambient;
+        if(node->objectAmbient)ambient.emplace();
         if(appearance.empty()){
             atomic->render();
             return;

@@ -2,22 +2,33 @@
 #include "atomic_mesh.h"
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace pal4::vulkan {
+// Prelight is additive under RW LIGHT. Some rigid PALObject parts have
+// only the black additive term and rely entirely on ambient light. Never
+// replace individual dark vertices in a painted gradient or alpha mask.
+template<class Color>
+bool NeedsObjectAmbient(std::span<const Color> colors){
+    return !colors.empty() && std::all_of(colors.begin(),colors.end(),[](const auto& c){
+        return c.red==0 && c.green==0 && c.blue==0 && c.alpha==255;
+    });
+}
+
 // Like a scoped lightmap, this affects synchronous submissions on the
 // render thread only. Never rewrite the DFF or its shared vertex colours.
-class ScopedItemPreviewLight final {
+class ScopedAtomicAmbient final {
     inline static thread_local unsigned depth{};
 public:
-    ScopedItemPreviewLight(){++depth;}
-    ~ScopedItemPreviewLight(){--depth;}
-    ScopedItemPreviewLight(const ScopedItemPreviewLight&)=delete;
-    ScopedItemPreviewLight& operator=(const ScopedItemPreviewLight&)=delete;
+    ScopedAtomicAmbient(){++depth;}
+    ~ScopedAtomicAmbient(){--depth;}
+    ScopedAtomicAmbient(const ScopedAtomicAmbient&)=delete;
+    ScopedAtomicAmbient& operator=(const ScopedAtomicAmbient&)=delete;
     static bool Active(){return depth!=0;}
 };
 
 template<class Coefficient>
-void ApplyPreviewAmbient(AtomicMesh& mesh,const std::array<float,4>& light,Coefficient coefficient){
+void ApplyAtomicAmbient(AtomicMesh& mesh,const std::array<float,4>& light,Coefficient coefficient){
     if(mesh.batches.empty())return;
     // A shared vertex can be referenced by multiple batches. Only bake a
     // common coefficient; adding per index would over-light shared corners.

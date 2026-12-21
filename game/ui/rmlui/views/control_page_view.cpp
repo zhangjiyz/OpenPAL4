@@ -1,4 +1,5 @@
 #include "original_font_source.h"
+#include "ui/rmlui/mobile_ui.h"
 #include "ui/rmlui/views/viewport.h"
 #include "ui/rmlui/views/control_page_view.h"
 #include "source_root_size.h"
@@ -27,17 +28,20 @@
 #include <utility>
 namespace pal4::rmlui {
 namespace {
-void UpgradeTradeViewport(Rml::ElementDocument& document){
+void UpgradeViewport(Rml::ElementDocument& document,bool smith){
+    const char* marker=smith?"smith-viewport":"trade-viewport";
     auto* canvas=document.GetElementById("canvas");
-    if(!canvas || canvas->IsClassSet("trade-viewport"))return;
-    constexpr const char* rules=
+    if(!canvas || canvas->IsClassSet(marker))return;
+    const char* rules=smith?
+#include "smith_viewport.inc"
+    :
 #include "trade_viewport.inc"
     ;
     const auto sheet=Rml::Factory::InstanceStyleSheetString(rules);
     const auto* original=document.GetStyleSheetContainer();
-    if(!sheet || !original)throw std::runtime_error("cannot load trade viewport rules");
+    if(!sheet || !original)throw std::runtime_error("cannot load control viewport rules");
     document.SetStyleSheetContainer(original->CombineStyleSheetContainer(*sheet));
-    canvas->SetClass("trade-viewport",true);
+    canvas->SetClass(marker,true);
 }
 std::string Colour(std::uint32_t c){char value[10]{};std::snprintf(value,sizeof(value),"#%08x",(c<<8)|(c>>24));return value;}
 class ControlPage final:public portable::ControlPageView,public std::enable_shared_from_this<ControlPage> {
@@ -311,7 +315,8 @@ class ControlPage final:public portable::ControlPageView,public std::enable_shar
     // Transparent document bodies must not occlude sibling HUD documents.
     // Source controls and explicit blockers opt into pointer input.
     void Open(){if(state_.document_open)return;const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("controls",root_+"/layouts/"+layout_+".rml");session_.Document("controls").SetProperty("pointer-events","none");state_.document_open=true;session_.SetPageVisible("controls",false);
-        if(layout_=="TradeWindow")UpgradeTradeViewport(session_.Document("controls"));
+        if(layout_=="TradeWindow" || layout_=="SmithWindow")
+            UpgradeViewport(session_.Document("controls"),layout_=="SmithWindow");
         if(root_maximum_&&!state_.controls[limited_root_].size && !(detail::LayoutOwns(E(limited_root_),"width")&&detail::LayoutOwns(E(limited_root_),"height"))){auto& element=E(limited_root_);auto* parent=element.GetParentNode();if(!parent)throw std::runtime_error("source root parent missing");
             const auto& maximum=*root_maximum_;const std::array<float,2> limit{maximum[0]*Pixels(*parent,"width")+maximum[1],maximum[2]*Pixels(*parent,"height")+maximum[3]};
             if(limit[0]<=0||limit[1]<=0)throw std::runtime_error("source root maximum must be positive");const std::array<float,2> extent{std::min(Pixels(element,"width"),limit[0]),std::min(Pixels(element,"height"),limit[1])};
@@ -507,7 +512,16 @@ public:
             const auto hit=HitIncludingDisabled();
             if(source_buttons_.contains(hit)&&!GestureAvailable(hit))Feedback(hit,SoundEvent::ClickDenied);
         }
-        if(Presented()&&release_input_){const auto hit=Hit();if(!hit.empty()&&IsEnabled(hit)&&IsVisible(hit,true)){const auto callback=release_input_;callback({portable::ControlPointerEvent::Kind::activate,hit,x_,y_});}}
+        // Dragging the scroll thumb across a button is not a press on it.
+        if(Presented()&&release_input_){
+            const auto hit=Hit();
+            const bool fromScroll=MobileUiEnabled() && hit!=pressed_ &&
+                (lists_.contains(pressed_) || rich_.contains(pressed_));
+            if(!fromScroll && !hit.empty() && IsEnabled(hit) && IsVisible(hit,true)){
+                const auto callback=release_input_;
+                callback({portable::ControlPointerEvent::Kind::activate,hit,x_,y_});
+            }
+        }
         if(!down_)return;
         const auto hit=Hit(),pressed=std::exchange(pressed_,{}),gesture=std::exchange(gesture_control_,{});down_=false;
         const auto revision=gesture_binding_revision_;

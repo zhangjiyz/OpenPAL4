@@ -1,0 +1,35 @@
+{
+  "seed": 362668717,
+  "checkpoint_only": true,
+  "fixtures": {
+    "inputs": "vk_story_fixtures/shouyang_room_inputs.txt",
+    "door": "vk_story_fixtures/q03_revisit_xn04_31300.txt"
+  },
+  "coverage": {
+    "q03_xn04_turn_before_arena_ready": "main"
+  },
+  "steps": [
+    {
+      "id": "q03-xn04-turn-before-ready",
+      "args": [
+        "--test-loaded-story", "31300",
+        "--test-position", "-25.1226", "-0.6711063", "555.6702",
+        "--test-position-scene", "Q03/Q03X",
+        "--route", "{inputs}",
+        "--route-waypoints", "{door}",
+        "--test-route-camera-relative",
+        "--test-stop-story", "31400",
+        "--test-target-scene", "Q03/Q03X",
+        "--test-seconds", "200"
+      ],
+      "timeout_seconds": 240,
+      "expect": [
+        {
+          "file": "logs/runtime.log",
+          "regex": "EVF push world=Q03 entry=void func1047\\(\\)[\\s\\S]*game call 256 story 31300 i:2 s:4d4e303032 b:1[\\s\\S]*turn completed context=[0-9]+ sequence=[0-9]+[\\s\\S]*game call 66 story 31300[\\s\\S]*dialog completed[\\s\\S]*game call 75 story 31400[\\s\\S]*test story target reached story=31400 scene=Q03/Q03X",
+          "covers": "q03_xn04_turn_before_arena_ready"
+        }
+      ]
+    }
+  ]
+}

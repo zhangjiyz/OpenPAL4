@@ -11,7 +11,8 @@ bool SdlHostSurfaceReady(const Host& host) noexcept {
     return surface && surface->ReadyToPresent();
 }
 std::unique_ptr<Host> CreateSdlSurfaceHost(SDL_Window* window, HostPolicy policy,
-                                           SurfaceHost::CreateSurface createSurface) {
+                                           SurfaceHost::CreateSurface createSurface,
+                                           SurfaceHost::DrawableExtent drawable) {
     if (!window || !(SDL_GetWindowFlags(window) & SDL_WINDOW_VULKAN))
         throw std::invalid_argument("SDL Vulkan host requires an SDL_WINDOW_VULKAN window");
     unsigned count{};
@@ -28,8 +29,8 @@ std::unique_ptr<Host> CreateSdlSurfaceHost(SDL_Window* window, HostPolicy policy
             return surface;
         };
     }
-    return std::make_unique<SurfaceHost>(extensions, std::move(createSurface),
-        [window] {
+    if(!drawable) {
+        drawable = [window] {
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
             if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)
                 return VkExtent2D{};
@@ -37,7 +38,9 @@ std::unique_ptr<Host> CreateSdlSurfaceHost(SDL_Window* window, HostPolicy policy
             int width{},height{}; SDL_Vulkan_GetDrawableSize(window, &width, &height);
             return VkExtent2D{width>0?static_cast<std::uint32_t>(width):0,
                               height>0?static_cast<std::uint32_t>(height):0};
-        }, policy);
+        };
+    }
+    return std::make_unique<SurfaceHost>(extensions, std::move(createSurface), std::move(drawable), policy);
 }
 void HandleSdlSurfaceResize(Host& host, SDL_Window* window, const SDL_Event& event) {
     if (!window || event.type != SDL_WINDOWEVENT || event.window.windowID != SDL_GetWindowID(window)) return;

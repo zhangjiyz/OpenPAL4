@@ -25,6 +25,7 @@ public:
     [[nodiscard]] bool Active() const noexcept;
     [[nodiscard]] std::uint32_t CurrentTarget() const noexcept;
     [[nodiscard]] std::vector<std::uint32_t> Candidates() const;
+    [[nodiscard]] bool CanCycleTarget() const;
     [[nodiscard]] bool IsValidTarget(std::uint32_t actor) const;
     // Select accepts only an eligible actor in the opposing real stage.
     void Select(std::uint32_t actor);

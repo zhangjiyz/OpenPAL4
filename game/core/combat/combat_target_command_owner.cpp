@@ -162,6 +162,14 @@ void CombatTargetCommandOwner::Close(){impl_->Close();}
 bool CombatTargetCommandOwner::Active()const noexcept{return impl_->Active();}
 std::uint32_t CombatTargetCommandOwner::CurrentTarget()const noexcept{return impl_->words[16];}
 std::vector<std::uint32_t> CombatTargetCommandOwner::Candidates()const{if(!impl_->Active())return {};return impl_->Candidates(impl_->words[18]!=0);}
+bool CombatTargetCommandOwner::CanCycleTarget()const{
+    const auto current=CurrentTarget();
+    if(!current || !IsValidTarget(current))return false;
+    const auto& candidates=impl_->Candidates(impl_->words[18]!=0);
+    return std::any_of(candidates.begin(),candidates.end(),[&](auto actor){
+        return actor!=current && ActorManagerTargetSelectionController::CandidateAllowed(Impl::controller,actor,*impl_);
+    });
+}
 bool CombatTargetCommandOwner::IsValidTarget(std::uint32_t a)const{
     auto& p=*impl_;
     if(!p.Active())return false;

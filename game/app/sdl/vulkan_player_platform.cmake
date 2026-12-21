@@ -24,6 +24,7 @@ function(pal4_add_vulkan_player_platform)
         "${_game}/render/vulkan/rmlui_scene_damage_feedback.cpp"
         "${_game}/ui/rmlui/rmlui_scene_hud_movement.cpp"
         "${_game}/ui/rmlui/rmlui_scene_minimap.cpp"
+        "${_game}/ui/rmlui/mobile_touch.cpp"
         "${_game}/ui/rmlui/rmlui_combat_pages.cpp"
         "${_game}/ui/rmlui/rmlui_combat_actor_overlay.cpp"
         "${_game}/ui/rmlui/rmlui_combat_choice.cpp"

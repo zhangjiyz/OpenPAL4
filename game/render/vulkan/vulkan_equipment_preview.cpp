@@ -1,5 +1,5 @@
 #include "vulkan_equipment_preview.h"
-#include "item_preview_light.h"
+#include "atomic_ambient.h"
 #include "item_preview_pose.h"
 #include "core/session/game_session.h"
 #include "core/characters/actor_dff_source.h"
@@ -162,7 +162,7 @@ void VulkanEquipmentPreview::Draw(){
     s.flower_renderer->Render({},options);
     {
         // Include deferred item batches, but not the LH particle pass.
-        ScopedItemPreviewLight light;
+        ScopedAtomicAmbient light;
         if(s.item_renderer)s.item_renderer->Render({},options);
         alpha.Flush();
     }

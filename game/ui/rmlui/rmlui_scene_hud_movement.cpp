@@ -398,6 +398,9 @@ RmlSceneHudMovement::RmlSceneHudMovement(portable::ChapterHost& host, Rml::Conte
                                        const std::string& root, portable::UiReader reader)
     : impl_(std::make_unique<Impl>(host,context,root,std::move(reader))) {}
 RmlSceneHudMovement::~RmlSceneHudMovement() = default;
+HudCorner RmlSceneHudMovement::SyncLayout(HudLayoutMode mode) {
+    return impl_->minimap.SyncLayout(mode);
+}
 void RmlSceneHudMovement::Sync() { impl_->Sync(); }
 void RmlSceneHudMovement::Draw(float elapsed) {
     portable::profile::Scope stage("hud.scene.draw");
@@ -445,9 +448,7 @@ void RmlSceneHudMovement::PointerMove(float x,float y
 }
 #if defined(__ANDROID__) || defined(PAL4_IOS)
 bool RmlSceneHudMovement::PrefersTouchPointer(float x,float y) {
-    return impl_->Hit(x,y) || impl_->TouchMarkerHit(x,y).has_value() ||
-        (impl_->minimap.Presented() && impl_->Interactive() && impl_->MinimapSceneActive() &&
-         pal4::android::ContainsHudTouch(impl_->minimap.ToggleButtonRectangle(),x,y));
+    return impl_->Hit(x,y) || impl_->minimap.ContainsPoint(x,y) || impl_->TouchMarkerHit(x,y).has_value();
 }
 #endif
 bool RmlSceneHudMovement::PointerDown() { return impl_->PointerDown(); }

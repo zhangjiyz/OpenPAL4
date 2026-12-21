@@ -3,20 +3,7 @@
 #include <array>
 #include <cstdint>
 
-#if __has_include("ui/cegui/cegui_vertex_processor.h")
-#include "ui/cegui/cegui_vertex_processor.h"
-#else
-// The public Vulkan source snapshot omits the CEGUI renderer. Rectangle
-// effects only use the 28-byte vertex shared with that renderer.
-namespace pal4 {
-struct CeguiRenderVertex {
-    float x, y, depth, reciprocal_camera_depth;
-    std::uint32_t colour;
-    float u, v;
-};
-static_assert(sizeof(CeguiRenderVertex) == 28);
-}
-#endif
+#include "ui/game/rectangle_vertex.h"
 
 namespace pal4 {
 

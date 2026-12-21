@@ -164,6 +164,34 @@ int main(int argc,char** argv) try {
         RmlCombatSequence sequence(main,reader);
         const auto combat_data=ReadOriginalCombatData(db);
         CombatMonsterModel monster(combat_data,2500,0);
+        {
+            CombatMonsterModel other(combat_data,2501,1);
+            const auto first=actors.Register(monster),second=actors.Register(other);
+            const auto inspect=[&](std::uint32_t target,const CombatMonsterModel& expected){
+                pages.ShowMonsterInfo(actors,target);
+                main.Update(0);
+                const auto text=std::get<std::string>(*expected.BaseProperties().Find("MA_DESC"));
+                const auto info=main.Snapshot();
+                Check(main.IsVisible("PanelMonsterInfo",true) &&
+                      info.controls.at("EditMonsterInfo").text==text && text.find('\n')!=std::string::npos,
+                      "selected monster must display its own original multiline attributes");
+                const auto box=main.Rectangle("EditMonsterInfo");
+                const auto hit=main.HitControl(box[0]+box[2]/2,box[1]+box[3]/2);
+                Check(box[2]>0 && box[3]>0 && hit!="EditMonsterInfo" && hit!="PanelMonsterInfo",
+                      "monster information must not capture target input");
+            };
+            inspect(first,monster);
+            inspect(second,other);
+            pages.ShowMonsterInfo(actors,id);
+            main.Update(0);
+            Check(!main.IsVisible("PanelMonsterInfo",true),"friendly target left an enemy hint");
+            inspect(first,monster);
+            pages.ShowMonsterInfo(actors,0);
+            main.Update(0);
+            Check(!main.IsVisible("PanelMonsterInfo",true),"cancel left an enemy hint");
+            actors.Unregister(first);
+            actors.Unregister(second);
+        }
         const auto* field=monster.BaseProperties().Find("MA_ICON");
         const auto* icon=field?std::get_if<std::string>(field):nullptr;
         Check(icon && !icon->empty(),"original monster icon is missing");

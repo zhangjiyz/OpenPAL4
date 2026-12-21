@@ -106,6 +106,8 @@
 #if defined(__ANDROID__) || defined(PAL4_IOS)
 #include "touch_controls.h"
 #include "ui/rmlui/rmlui_touch_controls.h"
+#include "ui/rmlui/mobile_touch.h"
+#include "ui/rmlui/mobile_ui.h"
 #endif
 #ifdef PAL4_IOS
 #include "../../ports/ios/ios_window.h"
@@ -631,7 +633,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
                 controller.Open();
 #if defined(__ANDROID__) || defined(PAL4_IOS)
-            TouchControls touchControls;
+            TouchControls touchControls{pal4::rmlui::MobileUiEnabled()};
             std::optional<TouchControlsView> touchView;
             if(!o.hidden)touchView.emplace(vulkanPlatform->UiContext());
             bool touchPadAttached=false;
@@ -2140,6 +2142,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 rmlStore.SetGamepadHints(controller.Attached());
                 rmlStore.Sync();
                 rmlQuest.Sync();
+#ifdef __ANDROID__
+                bool manualCombatInput=false;
+#endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
                 const auto cancelTouchJump=[&]{
                     if(touchControls.Mode()==TouchControlMode::field && touchControls.Held(TouchButton::y) && h.chapter_jump)
@@ -2147,8 +2152,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 };
                 const auto configureTouch=[&]{
                     int width{},height{};
-                    SDL_GetWindowSize(window,&width,&height);
+                    pal4::sdl_game::PointerSize(window,&width,&height);
                     const bool virtualPad=touchView && !controller.Attached();
+                    const auto corner=ui.SyncHudLayout(virtualPad ? HudLayoutMode::VirtualPad : HudLayoutMode::Classic);
+                    host.ReserveHudCorner(corner.width,corner.height);
                     const bool field=virtualPad && started && h.arena && h.scene_ui.hud_visible &&
                         h.application_states && h.application_states->CurrentStateId()==1u &&
                         h.controller.Initialized() && h.controller.State().enabled &&
@@ -2201,6 +2208,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
                     if(feedback && feedback->HandleEvent(event,window))continue;
 #endif
+#ifdef __ANDROID__
+                    if(event.type==SDL_KEYDOWN || event.type==SDL_MOUSEBUTTONDOWN ||
+                       event.type==SDL_MOUSEBUTTONUP || event.type==SDL_FINGERDOWN ||
+                       event.type==SDL_FINGERUP || event.type==SDL_CONTROLLERBUTTONDOWN)
+                        manualCombatInput=true;
+#endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
                     if(event.type==SDL_CONTROLLERDEVICEADDED || event.type==SDL_CONTROLLERDEVICEREMOVED ||
                        event.type==SDL_JOYDEVICEADDED || event.type==SDL_JOYDEVICEREMOVED ||
@@ -2209,6 +2222,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERFOREGROUND ||
                        (event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST))
                     {
+#ifdef __ANDROID__
+                        (void)host.PollCombatTilt(false);
+                        manualCombatInput=true;
+#endif
                         cancelTouchJump();
                         touchControls.Cancel();
                     }
@@ -2241,6 +2258,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     }
 #endif
                     bool preferHudPointer=false;
+                    std::optional<TouchControlPoint> assistedButton;
                     if(event.type==SDL_FINGERDOWN){
                         configureTouch();
                         const auto& layout=touchControls.Layout();
@@ -2250,8 +2268,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                                 static_cast<int>(std::clamp(event.tfinger.y*layout.height,0.f,float(layout.height-1))),layout.width,layout.height);
                             preferHudPointer=point && ui.HudPrefersTouchPointer((*point)[0]*800.f,(*point)[1]*600.f);
                         }
+                        if(!preferHudPointer)
+                            assistedButton=pal4::rmlui::MobileButtonTarget(vulkanPlatform->UiContext(),layout,
+                                {event.tfinger.x*layout.width,event.tfinger.y*layout.height});
                     }
-                    if(touchControls.Handle(event,preferHudPointer))continue;
+                    if(touchControls.Handle(event,preferHudPointer,assistedButton))continue;
 #endif
                     // Movie input takes precedence over scene and modal UI.  Complete
                     // the movie's own script wait and consume this Escape edge.
@@ -2749,6 +2770,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #ifdef PAL4_IOS
                         cancelTouchJump();
                         touchControls.Cancel();
+#elif defined(__ANDROID__)
+                        (void)host.PollCombatTilt(false);
 #endif
                         if(!running)break;
                         if(presenter.ReadyToPresent()){
@@ -2970,6 +2993,21 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 const bool help_input=rmlHelpState && rmlHelpState->Active();
                 const bool foundry_input=shopFoundry && shopFoundry->Active();
                 const bool trade_input=rmlStore.Active() || foundry_input || rmlQuest.Active() || rmlInn.Active() || rmlCommon.Active();
+#ifdef __ANDROID__
+                // Keep the sensor off outside a live target picker. Manual input
+                // wins this frame, including a touch that already changed pages.
+                const bool tiltPicker=!o.hidden && combat_input && !ui.TutorialVisible() &&
+                    !statusModalInput && !choice_input && !trade_input && !story_choice_input &&
+                    !help_input && !system_input && !save_point_input && !world_map_input &&
+                    !jigsawModal.Visible() && media && !media->PlayingMovie() &&
+                    h.application_states && h.application_states->CurrentStateId()==3u &&
+                    rmlCombatFactory && rmlCombatFactory->CanCycleTarget();
+                const int tiltStep=host.PollCombatTilt(tiltPicker);
+                if(tiltPicker && tiltStep && !manualCombatInput && !touchControls.Visual().stickActive &&
+                   !a && !b && !x && !touchX &&
+                   !pad_left && !pad_right && !pad_up && !pad_down)
+                    (void)ui.DispatchCombatKey(tiltStep<0?203u:205u);
+#endif
                 if(started && jigsawModal.Visible()){
                     if(pad.confirm.pressed)jigsawModal.Key(28u);
                     if(pad.cancel.pressed)jigsawModal.Key(1u);

@@ -3,6 +3,7 @@
 #include "core/combat/combat_start_input_callback_provider.h"
 #include "core/combat/combat_camera_provider.h"
 #include "combat_pointer_geometry.h"
+#include "../sdl/pointer_viewport.h"
 
 #include <SDL.h>
 
@@ -79,7 +80,7 @@ public:
         if (!camera.Active()) return std::nullopt;
 
         int window_width{}, window_height{};
-        SDL_GetWindowSize(window_, &window_width, &window_height);
+        pal4::sdl_game::PointerSize(window_, &window_width, &window_height);
         const auto normalized = widescreen_
             ? (pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < window_width && pointer_y_ < window_height && window_width > 0 && window_height > 0
                 ? std::optional<std::array<float,2>>{{float(pointer_x_)/window_width,float(pointer_y_)/window_height}} : std::nullopt)

@@ -603,6 +603,42 @@ std::optional<std::uint32_t> PlayerEquipment::FindScriptInventoryEquipment(std::
     }
     return {};
 }
+bool PlayerEquipment::CanUseForgeMaterial(std::uint32_t sequence) const {
+    if(!sequence || std::ranges::none_of(Instances(),[&](const auto& item){return item.sequence==sequence;}))return false;
+    for(const auto& player:impl_->players.slots_)
+        if(!player.inventory_enabled && std::ranges::find(player.equipment,sequence)!=player.equipment.end())return false;
+    return true;
+}
+bool PlayerEquipment::ConsumeForgeMaterial(std::uint32_t sequence,std::uint32_t product){
+    if(!CanUseForgeMaterial(sequence) || !product || product==sequence || IsEquipped(product))return false;
+    const auto& instances=Instances();
+    const auto created=std::ranges::find(instances,product,&EquipmentInstance::sequence);
+    if(created==instances.end())return false;
+    // 590FB0 -> 590AE0: replace the worn sequence and refresh the owner before
+    // retiring the old entry. All original foundry upgrades retain their slot.
+    for(std::uint32_t i=0;i<impl_->players.slots_.size();++i){
+        auto& player=impl_->players.slots_[i];
+        const auto worn=std::ranges::find(player.equipment,sequence);
+        if(worn==player.equipment.end())continue;
+        const auto slot=static_cast<std::size_t>(worn-player.equipment.begin());
+        const auto category=impl_->catalog.classes.at(created->snapshot.type);
+        if(category!=(slot<4?slot:4u))return false;
+        auto source=player.combat_source;
+        const auto progress=player.progress;
+        *worn=product;
+        try{
+            (void)impl_->RefreshEquipmentState(Impl::Player(i)+0x654u);
+            if(!RemoveUnequipped(sequence))throw std::runtime_error("foundry material still referenced");
+        }catch(...){
+            *worn=sequence;
+            player.combat_source=std::move(source);
+            player.progress=progress;
+            throw;
+        }
+        return true;
+    }
+    return RemoveUnequipped(sequence);
+}
 bool PlayerEquipment::RemoveUnequipped(std::uint32_t sequence) {
     return sequence != 0 && !IsEquipped(sequence) && impl_->stock.Remove(sequence);
 }
