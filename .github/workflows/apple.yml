@@ -37,20 +37,25 @@ jobs:
     env:
       PORT: ${{ matrix.port }}
       ARCH: ${{ matrix.arch }}
-      HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Prepare tools and collision headers
+      - name: Prepare shader compiler
         run: |
           xcodebuild -version
           cmake --version
           ninja --version
-          brew install glslang
-          glslangValidator --version
-          bash game/ports/apple/ci-headers.sh "$RUNNER_TEMP/rw-include"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 120 -o glslang.tar.gz \
+            https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-macos-universal-release.tar.gz
+          echo "4f8c05f2888a73ed0b7b274bc524af9130e09ae94b43c0f3f9ed83cfae852834  glslang.tar.gz" | shasum -a 256 -c -
+          tar xzf glslang.tar.gz bin/glslang bin/glslangValidator
+          bin/glslangValidator --version
+
+      - name: Verify external collision headers
+        run: bash game/ports/apple/ci-headers.sh "$RUNNER_TEMP/rw-include"
 
       - name: Configure
         shell: bash
@@ -62,6 +67,7 @@ jobs:
           fi
           cmake -S "game/ports/$PORT" -B build/apple -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+            -DPAL4_GLSLANG="$RUNNER_TEMP/bin/glslangValidator" \
             -DPAL4_RW_COLLISION_SDK_INCLUDE="$RUNNER_TEMP/rw-include" "${args[@]}"
 
       - name: Compile OpenPAL4
