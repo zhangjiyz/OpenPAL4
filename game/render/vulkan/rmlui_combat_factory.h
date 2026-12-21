@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __ANDROID__
+#include "ports/android/app/src/main/cpp/secondary_combat.h"
+#endif
 
 #include "../../app/combat/factory.h"
 #include "core/combat/bootstrap.h"
@@ -35,6 +38,9 @@ public:
     bool DispatchAttackShortcut();
 #ifdef __ANDROID__
     bool CanUseTouchCommands() const;
+    bool ReadBattleHud(sdl_game::BattleHud&) const;
+    void CaptureBattleWindow(sdl_game::BattleHud&,int lowerWidth);
+    void HandleBattleTap(const sdl_game::BattleTap&);
 #endif
     void PumpAudio();
     sdl_game::CombatInputObservation ObserveInput() const;

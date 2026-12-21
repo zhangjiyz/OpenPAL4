@@ -24,6 +24,9 @@ public:
                     std::function<std::optional<std::uint32_t>()> actor,Input other);
     portable::ControlPageView& View(Page);
     std::shared_ptr<portable::ControlPageView> RetainView(Page);
+#ifdef __ANDROID__
+    void SecondaryAction(const portable::ControlPointerEvent& event);
+#endif
     void SetVisible(Page,bool);
     void SetModal(std::shared_ptr<portable::ControlPageView>);
     void Draw(float elapsed);

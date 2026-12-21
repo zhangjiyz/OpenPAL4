@@ -1676,6 +1676,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #ifdef __ANDROID__
                 const bool secondaryActive = SecondaryActive();
                 const int secondaryAction = TakeSecondaryAction();
+                if(secondaryActive && started) ProcessBattleTap(rmlCombatFactory.get());
                 unsigned secondaryActions = 0;
                 const bool hideFieldHud = secondaryActive && controller.Attached() &&
                     !h.scene_ui.jump_hint_visible && !h.scene_ui.progress_visible &&
@@ -2144,7 +2145,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         !(rmlPoetry && rmlPoetry->Visible()) && !ui.TutorialVisible() && !ChapterTextWindowView(h).visible &&
                         !rmlStore.Active() && !rmlQuest.Active() && !rmlInn.Active() && !rmlCommon.Active() &&
                         !(rmlCombatFactory && rmlCombatFactory->ChoiceVisible()) && media && !media->PlayingMovie();
-                    const bool combat=virtualPad && started && h.application_states &&
+                    const bool combat=virtualPad && !secondaryActive && started && h.application_states &&
                         h.application_states->CurrentStateId()==3u && ui.CombatInputActive() &&
                         !ui.TutorialVisible() && rmlCombatFactory && rmlCombatFactory->CanUseTouchCommands();
                     const auto mode=combat?TouchControlMode::combat:field?TouchControlMode::field:TouchControlMode::pointer;
@@ -3078,6 +3079,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         if(i==4 ? h.players.Prepared() && h.players.Slots()[3].inventory_enabled :
                            rmlSystemViews->CanOpenPage(i+1) && h.game_entries.Get(entries[i]).value_or(0)!=0)
                             secondaryActions |= 1u<<i;
+                    if(ui.HudSystemButtonInteractive()) secondaryActions |= 1u<<10;
                     if(h.settings_store && ui.HudSystemButtonInteractive()) secondaryActions |= 1u<<7;
                     if(h.arena_skill_state && ui.HudSystemButtonInteractive() && h.minimap && h.minimap->ActiveImage() &&
                        h.game_entries.Get(pal4::GameSystemData::kMinimapSkillPermissionEntry).value_or(pal4::GameSystemData::kInitialMinimapSkillPermission)){
@@ -3088,7 +3090,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         if(secondaryAction<=7) h.game_services->open_system_ui(secondaryAction-1);
                         else if(secondaryAction==8) openFieldHelp();
                         else if(secondaryAction==9) (void)ui.PlaceHudMarker();
-                        else (void)ui.UseHudSkill();
+                        else if(secondaryAction==10) (void)ui.UseHudSkill();
+                        else if(secondaryAction==11) AdvanceSecondaryMovement(h);
                     }
                 }
 #endif
@@ -4416,7 +4419,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     running=false;
                 }
 #ifdef __ANDROID__
-                pal4::sdl_game::PublishSecondaryScreen(started ? &h : nullptr, secondaryActions);
+                pal4::sdl_game::PublishSecondaryScreen(started ? &h : nullptr, secondaryActions, rmlCombatFactory.get());
 #endif
                 ++frames;
                 if(!started && menu)host.PresentedTitle(h.trace);

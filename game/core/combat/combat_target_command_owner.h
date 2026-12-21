@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
-namespace pal4 { class NativeScriptEventRouter; class ICombatActionDispatchRuntime; }
+namespace pal4 { enum class CombatActionKind : std::uint32_t; class NativeScriptEventRouter; class ICombatActionDispatchRuntime; }
 namespace pal4::portable {
 class CombatCommandSelection; class CombatActorRegistry; class CombatStageEntry; class ObjectMemory;class CombatActorStateQueries;
 class ChapterCombatSystemOwner;class CombatJointEventOwner;
@@ -23,6 +23,7 @@ public:
     CombatTargetCommandOwner(const CombatTargetCommandOwner&)=delete;
     CombatTargetCommandOwner& operator=(const CombatTargetCommandOwner&)=delete;
     [[nodiscard]] bool Active() const noexcept;
+    [[nodiscard]] CombatActionKind CurrentAction() const noexcept;
     [[nodiscard]] std::uint32_t CurrentTarget() const noexcept;
     [[nodiscard]] std::vector<std::uint32_t> Candidates() const;
     [[nodiscard]] bool IsValidTarget(std::uint32_t actor) const;

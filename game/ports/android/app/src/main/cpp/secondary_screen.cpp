@@ -1,13 +1,19 @@
 // Access game objects only on the SDL thread. Android receives immutable snapshots.
 #include "secondary_screen.h"
+#include "secondary_combat.h"
+#include "render/vulkan/rmlui_combat_factory.h"
 #include "render/vulkan/sdl_player_platform.h"
 #include "core/session/game_session.h"
 #include "ui/game/minimap.h"
+#include "core/resources/package.h"
+#include "core/scene/minimap_scene_ui_actions.h"
+#include "core/session/modern_gamepad.h"
+#include "ui/game/dialog_assets.h"
+#include <fstream>
 
 #include <android/log.h>
 #include <jni.h>
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -23,6 +29,65 @@ using Clock = std::chrono::steady_clock;
 struct MapLayer {
     int revision{}, width{}, height{};
     std::vector<jint> pixels;
+    // Records are x, y, width, height, then ARGB pixels. The actor is always first.
+    std::vector<jint> symbols;
+
+    // Map edges can curve back on themselves. Remove only connected black padding,
+    // including the dark grey corner fade on the wide Qingluan Peak map.
+    void trimPadding(bool fadedCorners) {
+        std::vector<int> pending;
+        auto visit = [&](int i) {
+            const unsigned rgb = unsigned(pixels[i]) & 0x00ffffffu;
+            if (!pixels[i]) return;
+            if (rgb && !(fadedCorners && rgb <= 0x303030u && rgb % 0x010101u == 0)) return;
+            pixels[i] = 0;
+            pending.push_back(i);
+        };
+        for (int x = 0; x < width; ++x) {
+            visit(x);
+            visit((height-1)*width+x);
+        }
+        for (int y = 0; y < height; ++y) {
+            visit(y*width);
+            visit(y*width+width-1);
+        }
+        while (!pending.empty()) {
+            const int i = pending.back();
+            pending.pop_back();
+            if (i%width) visit(i-1);
+            if (i%width != width-1) visit(i+1);
+            if (i >= width) visit(i-width);
+            if (i+width < width*height) visit(i+width);
+        }
+    }
+
+    // Feather the cutout into the paper only on the wide mountain backdrop.
+    // Run once per source layer, before drawing any interactive map symbols.
+    void softenRim() {
+        constexpr std::uint8_t radius = 36;
+        std::vector<std::uint8_t> distance(pixels.size(), radius);
+        for (int i = 0; i < width*height; ++i) {
+            if (!pixels[i]) distance[i] = 0;
+            if (i >= width) distance[i] = std::min<int>(distance[i], distance[i-width]+1);
+            if (i%width) distance[i] = std::min<int>(distance[i], distance[i-1]+1);
+        }
+        for (int i = width*height-1; i >= 0; --i) {
+            if (i+width < width*height) distance[i] = std::min<int>(distance[i], distance[i+width]+1);
+            if (i%width != width-1) distance[i] = std::min<int>(distance[i], distance[i+1]+1);
+            const unsigned alpha = 255u*distance[i]/radius;
+            pixels[i] = std::bit_cast<jint>((alpha << 24) | (unsigned(pixels[i]) & 0x00ffffffu));
+        }
+    }
+
+    void addSymbol(const Texture* icon, int x, int y) {
+        if (!icon || !icon->width || !icon->height || icon->width > 128 || icon->height > 128 ||
+            icon->rgba.size() != size_t(icon->width) * icon->height * 4) return;
+        symbols.insert(symbols.end(), {x, y, int(icon->width), int(icon->height)});
+        for (size_t i = 0; i < icon->rgba.size(); i += 4) {
+            const auto* p = icon->rgba.data() + i;
+            symbols.push_back(std::bit_cast<jint>((unsigned(p[3]) << 24) | (p[0] << 16) | (p[1] << 8) | p[2]));
+        }
+    }
 };
 
 struct UiFrame {
@@ -30,21 +95,33 @@ struct UiFrame {
     int width, height;
 };
 
+using pal4::sdl_game::BattleHud;
+using pal4::sdl_game::BattleTap;
+bool battleVisible{};
+int battleTicket{};
+int battleMode{-1};
+uint32_t battleOwner{};
+BattleTap battleTap;
+
 struct Snapshot {
-    int actions{};
+    std::optional<BattleHud> battle;
+    int ticket{};
+    int actions{}, movementMode{};
     std::shared_ptr<const UiFrame> ui;
     std::string title;
     std::shared_ptr<const MapLayer> layer;
     int x{-1}, y{-1};
     float rotation{};
-    // Each row is slot, level, HP, max HP, rage, MP, max MP.
-    std::vector<jint> party;
+    int leader{-1};
 };
 
 std::mutex guard;
-std::shared_ptr<const Snapshot> pending;
+std::shared_ptr<const Snapshot> pending, lastBattle;
 std::atomic<bool> enabled{false};
 std::atomic<int> action{0};
+// The stick temporarily changes the actor's mode when walking or turning.
+// Keep the selected maximum separate so the next tap advances the right mode.
+std::atomic<int> movementMode{2};
 std::atomic<int> menuUnits{0};
 bool routed = false;
 std::shared_ptr<const UiFrame> latestUi;
@@ -52,6 +129,7 @@ std::shared_ptr<const UiFrame> latestUi;
 struct MapCache {
     const Texture* source{};
     std::string scene;
+    std::vector<MinimapIcon> icons;
     int revision{};
     bool masked{};
     std::shared_ptr<const MapLayer> image;
@@ -61,6 +139,7 @@ struct MapCache {
         source = nullptr;
         image.reset();
         scene.clear();
+        icons.clear();
     }
 
     void update(const SceneMinimap& map, const std::string& key, Clock::time_point now) {
@@ -74,8 +153,13 @@ struct MapCache {
         }
         const bool mask = map.DisplayMode() == 2;
         const auto& rgba = texture->rgba;
+        const auto markers = map.Icons();
+        const auto sameIcon = [](const MinimapIcon& a, const MinimapIcon& b) {
+            return a.x == b.x && a.y == b.y && a.image == b.image;
+        };
         if (image && source == texture && scene == key && masked == mask &&
-            texture->width == image->width && texture->height == image->height) {
+            texture->width == image->width && texture->height == image->height &&
+            std::equal(markers.begin(), markers.end(), icons.begin(), icons.end(), sameIcon)) {
             if (!mask || now < nextMaskCheck) return;
             nextMaskCheck = now + std::chrono::milliseconds(400);
             // Revealing the fog changes only the alpha of the original layer.
@@ -93,6 +177,18 @@ struct MapCache {
             const unsigned alpha = mask ? p[3] : 255;
             layer->pixels[i] = std::bit_cast<jint>((alpha << 24) | (p[0] << 16) | (p[1] << 8) | p[2]);
         }
+        if (!mask) {
+            const bool peak = key == "Q01/Q01";
+            layer->trimPadding(peak);
+            if (peak) layer->softenRim();
+        }
+        layer->addSymbol(map.PlayerImage(), 0, 0);
+        if (layer->symbols.empty()) layer->symbols.resize(4);
+        for (const auto& marker : markers) {
+            if (layer->symbols.size() >= 1024 * 1024) break;
+            layer->addSymbol(map.IconImage(marker.image), marker.x, marker.y);
+        }
+        icons.assign(markers.begin(), markers.end());
         image = std::move(layer);
         scene = key;
         source = texture;
@@ -105,6 +201,33 @@ struct MapCache {
 namespace pal4::sdl_game {
 bool SecondaryActive() noexcept { return enabled.load(); }
 int TakeSecondaryAction() noexcept { return action.exchange(0); }
+
+void AdvanceSecondaryMovement(portable::ChapterHost& host) {
+    struct Movement final : IMinimapSceneUiRunModeRuntime {
+        ChapterHost& host;
+        explicit Movement(ChapterHost& h) : host(h) {}
+        std::uint32_t ActorControl() override { return 1; }
+        std::int32_t ActorControlMode(std::uint32_t) override { return movementMode.load(); }
+        void SetActorControlMode(std::uint32_t, std::uint32_t, std::int32_t mode) override {
+            host.controller.SetMovementMode(mode);
+            movementMode.store(mode);
+        }
+        void UpdateCharacterMovementState(std::uint32_t) override { host.hud_movement->Update(); }
+    } runtime(host);
+    MinimapSceneUiActions::AdvanceRunMode(1, 0, runtime);
+}
+
+void LimitSecondaryMovement(portable::ModernGamepadPlan& plan) noexcept {
+    if (!SecondaryActive()) return;
+    const auto limit = movementMode.load();
+    if (limit == 2) return;
+    const float maxSpeed = limit == 0 ? .4f : 1.f;
+    if (plan.speed_multiplier > maxSpeed) {
+        plan.mode = limit;
+        plan.speed_multiplier = maxSpeed;
+        plan.animation_multiplier = 1.f;
+    }
+}
 
 bool SecondaryMenuVisible() noexcept { return SecondaryActive() && bool(latestUi); }
 
@@ -123,33 +246,74 @@ bool BeginSecondaryMenu(vulkan::SdlPlayerPlatform& platform) {
     return platform.BeginSecondaryMenu(units,std::move(deliver),routed);
 }
 
-void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions) noexcept {
+bool SecondaryCombatVisible() noexcept { return SecondaryActive() && battleVisible; }
+
+void ProcessBattleTap(vulkan::RmlCombatFactory* factory) {
+    BattleTap tap;
+    {
+        std::lock_guard lock(guard);
+        tap=battleTap;
+        battleTap={};
+    }
+    if(!tap.kind || !factory || !SecondaryCombatVisible())return;
+    BattleHud hud;
+    if(factory->ReadBattleHud(hud) && hud.active==battleOwner && hud.mode==battleMode)
+        factory->HandleBattleTap(tap);
+}
+
+void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions,
+                            vulkan::RmlCombatFactory* factory) noexcept {
+
     const bool menu = routed;
     routed = false;
     if (!menu || !enabled.load()) latestUi.reset();
     static MapCache cache;
     static Clock::time_point next{};
     if (!enabled.load(std::memory_order_relaxed)) {
+        battleVisible=false;
         if (cache.image) cache.clear();
         return;
     }
     const auto now = Clock::now();
     static bool previous;
     static std::weak_ptr<const UiFrame> sent;
-    if (menu == previous && (latestUi ? latestUi == sent.lock() : now < next)) return;
+    const auto state = host && host->application_states ? host->application_states->CurrentStateId() : 0u;
+    if (battleVisible==(state==3) && menu == previous && (latestUi ? latestUi == sent.lock() : now < next)) return;
     previous = menu;
     sent = latestUi;
-    next = now + std::chrono::milliseconds(80);
+    next = now + std::chrono::milliseconds(state==3?32:80);
     try {
         auto frame = std::make_shared<Snapshot>();
         frame->actions = int(actions);
+        frame->movementMode = movementMode.load();
         frame->ui = latestUi;
-        if (latestUi) {
+        if(!latestUi && state==3 && factory){
+            auto& hud=frame->battle.emplace();
+            if(!factory->ReadBattleHud(hud))frame->battle.reset();
+            else factory->CaptureBattleWindow(hud,4*menuUnits.load());
+        }
+        battleVisible=frame->battle.has_value();
+        if (latestUi || battleVisible) {
             std::lock_guard lock(guard);
-            if (enabled.load()) pending = std::move(frame);
+            if (enabled.load()) {
+                if(frame->battle) {
+                    const auto& b=*frame->battle;
+                    if(lastBattle && lastBattle->battle==frame->battle)return;
+                    const bool windowChanged=b.mode>=BattleHud::magic && b.window && (!lastBattle || lastBattle->battle->window!=b.window);
+                    lastBattle=frame;
+                    if(b.mode!=battleMode || b.active!=battleOwner || windowChanged){
+                        battleMode=b.mode;
+                        battleOwner=b.active;
+                        ++battleTicket;
+                        battleTap={};
+                    }
+                    frame->ticket=battleTicket;
+                }
+                pending = std::move(frame);
+            }
             return;
         }
-        const auto state = host && host->application_states ? host->application_states->CurrentStateId() : 0u;
+
         if (host && state == 1 && host->arena) {
             const auto& desc = host->arena->description;
             frame->title = desc.title.empty() ? desc.world + "/" + desc.scene : desc.title;
@@ -161,28 +325,19 @@ void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions)
                 if (player.valid) {
                     frame->x = player.grid_x;
                     frame->y = player.grid_y;
-                    // The original actor sprite points down at zero yaw. Our path points up.
-                    frame->rotation = 180.f - std::bit_cast<float>(player.direction_bits[1]);
+                    frame->rotation = -std::bit_cast<float>(player.direction_bits[1]);
                 }
             } else cache.clear();
-            if (host->players.Prepared() && !host->players.GraphicsSuspended()) {
-                const auto& slots = host->players.Slots();
-                std::array<int,4> order{0,1,2,3};
-                std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-                    return std::bit_cast<int>(slots[a].script_index) < std::bit_cast<int>(slots[b].script_index);
-                });
-                for (int i : order) {
-                    if (!slots[i].inventory_enabled) continue;
-                    const auto& p = slots[i].progress;
-                    frame->party.insert(frame->party.end(), {i, p.level, p.hp, int(p.effective.core[0]),
-                                                             p.rage, p.mp, int(p.effective.core[2])});
-                }
-            }
+            if (host->players.Prepared() && !host->players.GraphicsSuspended() && host->players.Leader() < 4)
+                frame->leader = int(host->players.Leader());
         } else {
             cache.clear();
             if (state == 3) frame->title = "战斗中";
         }
         std::lock_guard lock(guard);
+        lastBattle.reset();
+        battleMode=-1;
+        battleTap={};
         if (enabled.load()) pending = std::move(frame);
     } catch (const std::exception& e) {
         enabled.store(false);
@@ -195,14 +350,64 @@ extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativeEnabl
     JNIEnv*, jclass, jboolean active) {
     std::lock_guard lock(guard);
     pending.reset();
+    lastBattle.reset();
+    ++battleTicket;
+    battleTap={};
     action.store(0);
+    movementMode.store(2);
     menuUnits.store(0);
     enabled.store(active == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativeAction(
     JNIEnv*, jclass, jint value) {
-    if (enabled.load() && value >= 1 && value <= 10) action.store(value);
+    if (enabled.load() && value >= 1 && value <= 11) action.store(value);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_BattlePanel_nativeTap(
+    JNIEnv*, jclass, jint ticket, jint kind, jint value, jint actor) {
+    std::lock_guard lock(guard);
+    // A quick tap can finish before the SDL thread sees the press.
+    // The release also handles a complete tap in that case.
+    if(enabled.load() && ticket==battleTicket && (!battleTap.kind || battleTap.kind==BattleTap::press))
+        battleTap={kind,value,uint32_t(actor)};
+}
+
+namespace {
+// Compact array payload, decoded in BattlePanel.Frame. Never hold the snapshot
+// mutex across a call to Java. Token values are opaque game ids.
+void DeliverBattle(JNIEnv* env,jobject receiver,jclass type,const BattleHud& b,int ticket){
+    auto method=env->GetMethodID(type,"receiveBattle","([I[Ljava/lang/String;Ljava/nio/ByteBuffer;)V");
+    if(!method)return;
+    std::vector<jint> numbers{ticket,b.mode,int(b.active),int(b.selectedTarget),b.selected,b.enabled,
+                              b.tab,int(b.actors.size()),b.window?b.window->width:0,b.window?b.window->height:0};
+    std::vector<const std::string*> labels{&b.area};
+    for(const auto& a:b.actors){
+        numbers.insert(numbers.end(),{int(a.token),a.role,a.hp,a.maxHp,a.rage,a.mp,a.maxMp,
+                                      a.progress,a.reserve,a.eligible,a.canSwap,a.dead});
+        labels.push_back(&a.icon);
+        labels.push_back(&a.description);
+    }
+    auto data=env->NewIntArray(numbers.size());
+    if(!data)return;
+    env->SetIntArrayRegion(data,0,numbers.size(),numbers.data());
+    auto strings=env->NewObjectArray(labels.size(),env->FindClass("java/lang/String"),nullptr);
+    if(!strings)return;
+    for(size_t i=0;i<labels.size();++i){
+        auto s=env->NewStringUTF(labels[i]->c_str());
+        if(!s)return;
+        env->SetObjectArrayElement(strings,i,s);
+        env->DeleteLocalRef(s);
+        if(env->ExceptionCheck())return;
+    }
+    jobject pixels=nullptr;
+    if(b.window){
+        const auto& bytes=b.window->pixels;
+        pixels=env->NewDirectByteBuffer(const_cast<std::uint8_t*>(bytes.data()),bytes.size());
+        if(!pixels)return;
+    }
+    env->CallVoidMethod(receiver,method,data,strings,pixels);
+}
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
@@ -217,6 +422,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
     const auto& layer = frame->layer;
     const auto type = env->GetObjectClass(receiver);
     if (!type) return;
+    if(frame->battle){DeliverBattle(env,receiver,type,*frame->battle,frame->ticket);return;}
     if (const auto& ui = frame->ui) {
         const auto method = env->GetMethodID(type, "receiveUi", "(IILjava/nio/ByteBuffer;)V");
         if (!method) return;
@@ -225,20 +431,62 @@ extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
         if (buffer) env->CallVoidMethod(receiver,method,ui->width,ui->height,buffer);
         return;
     }
-    const auto deliver = env->GetMethodID(type, "receive", "(Ljava/lang/String;[IIIFIII[II)V");
+    const auto deliver = env->GetMethodID(type, "receive", "(Ljava/lang/String;IIIFIII[I[III)V");
     if (!deliver) return;
     const auto title = env->NewStringUTF(frame->title.c_str());
     if (!title) return;
-    const auto party = env->NewIntArray(frame->party.size());
-    if (!party) return;
-    if (!frame->party.empty()) env->SetIntArrayRegion(party, 0, frame->party.size(), frame->party.data());
-    jintArray pixels = nullptr;
+    jintArray pixels = nullptr, symbols = nullptr;
     if (layer && layer->revision != previous) {
         pixels = env->NewIntArray(layer->pixels.size());
         if (!pixels) return;
         env->SetIntArrayRegion(pixels, 0, layer->pixels.size(), layer->pixels.data());
+        if (env->ExceptionCheck()) return;
+        symbols = env->NewIntArray(layer->symbols.size());
+        if (!symbols) return;
+        env->SetIntArrayRegion(symbols, 0, layer->symbols.size(), layer->symbols.data());
     }
     if (!env->ExceptionCheck())
-        env->CallVoidMethod(receiver, deliver, title, party, frame->x, frame->y, frame->rotation,
-                            layer ? layer->revision : 0, layer ? layer->width : 0, layer ? layer->height : 0, pixels, frame->actions);
+        env->CallVoidMethod(receiver, deliver, title, frame->leader, frame->x, frame->y, frame->rotation,
+                            layer ? layer->revision : 0, layer ? layer->width : 0, layer ? layer->height : 0, pixels, symbols, frame->actions, frame->movementMode);
+}
+
+// The static UI export includes only the walking frame. Read all three from the
+// imported package on the artwork worker, using a separate archive stream.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_org_pal4_port_MapArtwork_nativeMovementAtlas(
+    JNIEnv* env, jclass, jstring path, jintArray bounds) {
+    if (!path || !bounds || env->GetArrayLength(bounds) != 12) return nullptr;
+    const auto* name = env->GetStringUTFChars(path, nullptr);
+    if (!name) return nullptr;
+    std::ifstream input(name, std::ios::binary);
+    env->ReleaseStringUTFChars(path, name);
+    if (!input) return nullptr;
+    try {
+        PackageReader archive(input);
+        DialogAssets assets([&](std::string_view member) {
+            std::string key(member);
+            std::replace(key.begin(), key.end(), '/', '\\');
+            return archive.ReadIfPresent(key, 8u*1024*1024);
+        });
+        std::string atlas;
+        jint boxes[12];
+        int i = 0;
+        for (auto key : {"zou", "pao", "kuaipao"}) {
+            const auto icon = assets.Image("imagesets/zhujiemian_0.imageset", key);
+            if (!atlas.empty() && atlas != icon.member) return nullptr;
+            atlas = icon.member;
+            boxes[i++] = icon.x;
+            boxes[i++] = icon.y;
+            boxes[i++] = icon.width;
+            boxes[i++] = icon.height;
+        }
+        const auto data = assets.Read(atlas);
+        auto result = env->NewByteArray(data.size());
+        if (!result) return nullptr;
+        env->SetIntArrayRegion(bounds, 0, 12, boxes);
+        env->SetByteArrayRegion(result, 0, data.size(), reinterpret_cast<const jbyte*>(data.data()));
+        return result;
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, "PAL4", "Movement icons unavailable: %s", e.what());
+        return nullptr;
+    }
 }

@@ -24,6 +24,7 @@ CMakeFiles/
 
 # External SDK/reference inputs; keep local, do not redistribute
 /refcode/
+/data/
 
 # Local UI artwork and third-party fonts pending redistribution review.
 /assets/rmlui/**/*.png

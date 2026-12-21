@@ -64,6 +64,7 @@ struct RmlCombatSelectors::Impl {
     bool itemTypesLoaded{};
 #ifdef __ANDROID__
     pal4::android::CombatItemOutsideTouch outsideTouch;
+    std::shared_ptr<const sdl_game::BattleHud::Window> window;
 #endif
     std::array<std::uint32_t,3> preferredItem{};
     std::shared_ptr<ControlPageView> view;
@@ -182,6 +183,9 @@ struct RmlCombatSelectors::Impl {
     }
 
     void SetHover(int row,bool ensure=false) {
+#ifdef __ANDROID__
+        window.reset();
+#endif
         hover=rows.empty()?-1:std::clamp(row,0,static_cast<int>(rows.size()-1));
         view->SetListHover("List",hover,ensure);
         view->SetText("EditDescription",hover<0?std::string_view{}:std::string_view(rows[hover].description));
@@ -204,6 +208,7 @@ struct RmlCombatSelectors::Impl {
 
     void Close() {
 #ifdef __ANDROID__
+        window.reset();
         outsideTouch.Invalidate();
 #endif
         if(view) {
@@ -320,6 +325,35 @@ bool RmlCombatSelectors::SelectorVisible() const {
     return impl_->view && impl_->view->Presented();
 }
 #ifdef __ANDROID__
+void RmlCombatSelectors::ReadHud(sdl_game::BattleHud& hud) const {
+    auto& p=*impl_;
+    if(!SelectorVisible())return;
+    using Hud=sdl_game::BattleHud;
+    hud.mode=p.kind==Kind::magic ? Hud::magic : p.kind==Kind::stunt ? Hud::stunt : Hud::item;
+    hud.selected=p.hover;
+    hud.tab=p.category;
+    hud.window=p.window;
+}
+ControlPageView& RmlCombatSelectors::Window() const { return *impl_->view; }
+void RmlCombatSelectors::CacheWindow(std::shared_ptr<const sdl_game::BattleHud::Window> frame){
+    impl_->window=std::move(frame);
+}
+void RmlCombatSelectors::HandleTap(const sdl_game::BattleTap& tap){
+    using Tap=sdl_game::BattleTap;
+    auto& p=*impl_;
+    if(!SelectorVisible())return;
+    if(tap.kind==Tap::scroll){
+        p.SetHover(p.hover+std::clamp(tap.value,-5,5),true);
+    }else if(tap.kind==Tap::pointer && tap.value>=0 && tap.value<10000 && tap.actor<10000){
+        // Keep the view alive through activation, which can close the modal.
+        auto view=p.view;
+        const auto [x,y,w,h]=view->Rectangle("WinSelect");
+        p.window.reset();
+        view->PointerMove(x+w*tap.value/10000.f,y+h*tap.actor/10000.f);
+        view->PointerDown();
+        view->PointerUp();
+    }
+}
 bool RmlCombatSelectors::SelectorOutsideTouch(TouchPhase phase,float x,float y){
     auto& p=*impl_;
     if(phase==TouchPhase::cancel){p.outsideTouch.Reset();return false;}

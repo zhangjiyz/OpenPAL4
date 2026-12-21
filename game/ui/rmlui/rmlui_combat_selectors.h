@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __ANDROID__
+#include "ports/android/app/src/main/cpp/secondary_combat.h"
+#endif
 
 #include "ui/game/dialog_assets.h"
 #include "../../app/combat/factory.h"
@@ -8,6 +11,7 @@
 
 namespace Rml { class Context; }
 namespace pal4::portable {
+class ControlPageView;
 class CombatActorRegistry;
 class ChapterCombatBattleSession;
 class Inventory;
@@ -29,6 +33,10 @@ public:
     void Close();
     bool SelectorVisible() const;
 #ifdef __ANDROID__
+    portable::ControlPageView& Window() const;
+    void CacheWindow(std::shared_ptr<const sdl_game::BattleHud::Window>);
+    void ReadHud(sdl_game::BattleHud&) const;
+    void HandleTap(const sdl_game::BattleTap&);
     enum class TouchPhase { down, move, up, cancel };
     bool SelectorOutsideTouch(TouchPhase,float x,float y);
 #endif

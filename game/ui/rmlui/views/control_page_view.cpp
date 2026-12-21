@@ -1,4 +1,8 @@
 #include "original_font_source.h"
+#ifdef __ANDROID__
+#include "ports/android/app/src/main/cpp/secondary_combat.h"
+#include "ports/android/app/src/main/cpp/secondary_screen.h"
+#endif
 #include "ui/rmlui/views/viewport.h"
 #include "ui/rmlui/views/control_page_view.h"
 #include "source_root_size.h"
@@ -42,6 +46,33 @@ void UpgradeTradeViewport(Rml::ElementDocument& document){
 std::string Colour(std::uint32_t c){char value[10]{};std::snprintf(value,sizeof(value),"#%08x",(c<<8)|(c>>24));return value;}
 class ControlPage final:public portable::ControlPageView,public std::enable_shared_from_this<ControlPage> {
     Rml::Context& context_;std::string root_,layout_;
+#ifdef __ANDROID__
+    // Keep original pages alive for gamepad navigation, callbacks and timers.
+    // The main document also owns the timed joint attack prompt on the top display.
+    bool lowerScreen_{};
+    void RouteBattlePage(){
+        if(!layout_.starts_with("Combat") || context_.GetName()==sdl_game::kCommandContext)return;
+        // The first HUD snapshot is published after Present. Route the
+        // original controls as soon as the secondary display is attached.
+        const bool lower=sdl_game::SecondaryActive();
+        if(lower==lowerScreen_)return;
+        lowerScreen_=lower;
+        auto route=[lower](Rml::Element& e){
+            if(lower)e.SetProperty("opacity","0");
+            else e.RemoveProperty("opacity");
+        };
+        if(layout_=="CombatMainWindow"){
+            for(auto name:{"StaticActionSequence","guai","guaishuliang","X","PanelMonsterInfo",
+                           "StaticRole1","StaticRole2","StaticRole3","StaticMonster1","StaticMonster2",
+                           "StaticMonster3","StaticMonster4","StaticMonster5","StaticMonster6"})
+                route(E(name));
+        }else if(layout_=="CombatRoleState" || layout_=="CombatActionConsoleWindow" ||
+                 layout_=="CombatMagicSelectWindow" || layout_=="CombatStuntSelectWindow" ||
+                 layout_=="CombatPropertySelectWindow"){
+            route(session_.Document("controls"));
+        }else lowerScreen_=false;
+    }
+#endif
     // RmlUi geometry getters update renderer layout caches, even for snapshots.
     mutable Session session_;portable::UiReader reader_;portable::DialogAssets assets_;
     std::function<void(const portable::ControlQuantityEvent&)> quantity_input_;
@@ -310,7 +341,11 @@ class ControlPage final:public portable::ControlPageView,public std::enable_shar
 
     // Transparent document bodies must not occlude sibling HUD documents.
     // Source controls and explicit blockers opt into pointer input.
-    void Open(){if(state_.document_open)return;const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("controls",root_+"/layouts/"+layout_+".rml");session_.Document("controls").SetProperty("pointer-events","none");state_.document_open=true;session_.SetPageVisible("controls",false);
+    void Open(){if(state_.document_open)return;
+#ifdef __ANDROID__
+        lowerScreen_=false;
+#endif
+        const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("controls",root_+"/layouts/"+layout_+".rml");session_.Document("controls").SetProperty("pointer-events","none");state_.document_open=true;session_.SetPageVisible("controls",false);
         if(layout_=="TradeWindow")UpgradeTradeViewport(session_.Document("controls"));
         if(root_maximum_&&!state_.controls[limited_root_].size && !(detail::LayoutOwns(E(limited_root_),"width")&&detail::LayoutOwns(E(limited_root_),"height"))){auto& element=E(limited_root_);auto* parent=element.GetParentNode();if(!parent)throw std::runtime_error("source root parent missing");
             const auto& maximum=*root_maximum_;const std::array<float,2> limit{maximum[0]*Pixels(*parent,"width")+maximum[1],maximum[2]*Pixels(*parent,"height")+maximum[3]};
@@ -354,6 +389,22 @@ class ControlPage final:public portable::ControlPageView,public std::enable_shar
     }
     void CancelUnavailableGesture(){if((!gesture_control_.empty()&&!GestureAvailable(gesture_control_))||(frame_input_.Active()&&!GestureAvailable(frame_input_.Name())))PointerCancel();}
 public:
+#ifdef __ANDROID__
+    // Only the secondary pass may expose this modal in the shared Rml context.
+    void DrawSecondary(){
+        auto& doc=session_.Document("controls");
+        doc.RemoveProperty("opacity");
+        try {
+            context_.Update();
+            context_.Render();
+        } catch(...) {
+            doc.SetProperty("opacity","0");
+            throw;
+        }
+        doc.SetProperty("opacity","0");
+        context_.Update();
+    }
+#endif
     void BindControlFeedback(std::function<void(SoundEvent)> callback)override{feedback_=std::move(callback);}
     void SetControlFeedbackPolicy(std::string_view name,ControlFeedbackPolicy policy)override{feedback_policy_[std::string(name)]=policy;}
     ControlPage(Rml::Context& c,std::string root,portable::UiReader reader,std::string layout,std::function<void()> activated,RootSizing sizing):context_(c),root_(std::move(root)),layout_(std::move(layout)),session_(c,root_),reader_(reader),assets_(std::move(reader)),activated_(std::move(activated)),root_sizing_(sizing){
@@ -399,7 +450,32 @@ public:
     void SetClipped(std::string_view n,bool v)override{auto& c=state_.controls[std::string(n)];c.clipped=v;if(state_.document_open)Apply(std::string(n),c);}
     void SetTextWrapping(std::string_view n,bool v)override{auto& c=state_.controls[std::string(n)];c.text_wrapping=v;if(state_.document_open&&rich_.contains(std::string(n)))PrepareRich(std::string(n),c);}
     std::array<float,2> TextExtent(std::string_view n)override{Open();const auto name=std::string(n);if(!rich_.contains(name))throw std::invalid_argument("text extent requires source rich text control");PrepareRich(name,state_.controls[name]);return rich_.at(name)->TextExtent();}
-    void SetPresented(bool v)override{const auto keep=weak_from_this().lock();PointerCancel();++choice_revision_;if(v){if(activated_)activated_();Open();state_.presented=true;session_.SetPageVisible("controls",true);session_.Document("controls").PullToFront();}else{state_.presented=false;rich_.clear();lists_.clear();for(auto& [name,p]:precise_)for(auto& mask:p.masks)mask.reset();if(state_.document_open){session_.Close("controls");context_.Update();state_.document_open=false;}}}
+    void SetPresented(bool v)override{
+        const auto keep=weak_from_this().lock();
+        PointerCancel();
+        ++choice_revision_;
+        if(v){
+            if(activated_)activated_();
+            Open();
+#ifdef __ANDROID__
+            // A sibling page can render the shared context before our first Update.
+            RouteBattlePage();
+#endif
+            state_.presented=true;
+            session_.SetPageVisible("controls",true);
+            session_.Document("controls").PullToFront();
+        }else{
+            state_.presented=false;
+            rich_.clear();
+            lists_.clear();
+            for(auto& [name,p]:precise_)for(auto& mask:p.masks)mask.reset();
+            if(state_.document_open){
+                session_.Close("controls");
+                context_.Update();
+                state_.document_open=false;
+            }
+        }
+    }
     bool Presented()const noexcept override{return state_.presented;}
     void SetPosition(std::string_view n,std::array<float,2> position)override{if(!std::isfinite(position[0])||!std::isfinite(position[1]))throw std::invalid_argument("source control position");auto& c=state_.controls[std::string(n)];c.position=position;if(state_.document_open)Apply(std::string(n),c);}
     void SetSize(std::string_view n,std::array<float,2> size)override{if(!std::isfinite(size[0])||!std::isfinite(size[1])||size[0]<0||size[1]<0)throw std::invalid_argument("source control size");if(root_maximum_&&n==limited_root_){const auto parent=ParentSize(n);const auto& limit=*root_maximum_;size[0]=std::min(size[0],limit[0]*parent[0]+limit[1]);size[1]=std::min(size[1],limit[2]*parent[1]+limit[3]);}const std::string name(n);auto& c=state_.controls[name];c.size=size;if(state_.document_open){Apply(name,c);if(frame_windows_.contains(name))RelayoutFrameChildren(name);}}
@@ -449,7 +525,11 @@ public:
     std::array<float,2> RelativeSize(std::string_view n)override{Open();auto& e=E(n);auto* parent=e.GetParentNode();return {Pixels(e,"width")/Pixels(*parent,"width"),Pixels(e,"height")/Pixels(*parent,"height")};}
     std::array<float,2> RelativePosition(std::string_view n)override{Open();auto& e=E(n);auto* parent=e.GetParentNode();return {Pixels(e,"left")/Pixels(*parent,"width"),Pixels(e,"top")/Pixels(*parent,"height")};}
     std::array<float,2> ParentSize(std::string_view n)override{Open();auto* parent=E(n).GetParentNode();return {Pixels(*parent,"width"),Pixels(*parent,"height")};}
-    std::string HitControl(float x,float y)override{if(!Presented())return {};const auto px=x_,py=y_;x_=x;y_=y;auto hit=Hit();x_=px;y_=py;return hit;}
+    std::string HitControl(float x,float y)override{if(!Presented())return {};
+#ifdef __ANDROID__
+        if(lowerScreen_ && layout_!="CombatMainWindow")return {};
+#endif
+        const auto px=x_,py=y_;x_=x;y_=y;auto hit=Hit();x_=px;y_=py;return hit;}
     portable::ControlPageSnapshot Snapshot()const override{return state_;}
     void SetListColumn(std::string_view n,std::string_view title,float width,bool header)override{if(!std::isfinite(width)||width<=0||width>1)throw std::invalid_argument("source list column fraction");auto& s=list_state_.at(std::string(n));if(s.columns.empty()&&s.title==title&&s.column_fraction==width&&s.header==header)return;s.title=title;s.column_fraction=width;s.header=header;s.columns.clear();if(state_.document_open){const auto list=lists_.at(std::string(n));list->RebuildRows();}}
     void SetListColumns(std::string_view n,std::span<const portable::ControlListColumn> columns,bool header)override{
@@ -468,7 +548,11 @@ public:
     void SetListScroll(std::string_view n,float v)override{Open();lists_.at(std::string(n))->SetScroll(v);}
     void ScrollListRow(std::string_view n,unsigned row,bool top)override{Open();lists_.at(std::string(n))->ScrollRow(row,top);}
     void SetFileImage(std::string_view n,std::optional<std::string> path)override{if(!path){SetImage(n,{});return;}auto bytes=assets_.Read(*path);lodepng::State png;unsigned w{},h{};if(lodepng_inspect(&w,&h,&png,bytes.data(),bytes.size())||!w||!h||w>4096||h>4096)throw std::runtime_error("source control PNG dimensions");SetImage(n,portable::UiImage{*path,0,0,int(w),int(h),float(w),float(h)});}
-    void Update(float elapsed)override{if(!std::isfinite(elapsed)||elapsed<0)throw std::invalid_argument("control page time");if(!Presented())return;const auto s=context_.GetDimensions();session_.Resize(s.x,s.y);session_.AdvanceTime(elapsed);const auto lists=lists_;for(const auto& [name,list]:lists){if(!Presented())return;list->Update(elapsed);if(!Presented())return;list->Build();}context_.Update();}
+    void Update(float elapsed)override{if(!std::isfinite(elapsed)||elapsed<0)throw std::invalid_argument("control page time");if(!Presented())return;
+#ifdef __ANDROID__
+        RouteBattlePage();
+#endif
+        const auto s=context_.GetDimensions();session_.Resize(s.x,s.y);session_.AdvanceTime(elapsed);const auto lists=lists_;for(const auto& [name,list]:lists){if(!Presented())return;list->Update(elapsed);if(!Presented())return;list->Build();}context_.Update();}
     void Draw(float elapsed)override{if(Presented()){Update(elapsed);context_.Render();}}
     void PointerMove(float x,float y)override{if(!Presented())return;if(!std::isfinite(x)||!std::isfinite(y))throw std::invalid_argument("control page pointer");x_=x;y_=y;
         if(frame_input_.Active()){
@@ -535,5 +619,10 @@ public:
     void Scroll(float v)override{if(!Presented())return;const auto hit=Hit();if(auto i=lists_.find(hit);i!=lists_.end()&&IsEnabled(hit)&&IsVisible(hit,true)){i->second->Scroll(v);return;}if(auto i=rich_.find(hit);i!=rich_.end()&&IsEnabled(hit)&&IsVisible(hit,true)){i->second->Scroll(v);return;}if(plain_text_.contains(hit)){auto& e=E(hit);e.SetScrollTop(std::max(0.f,e.GetScrollTop()-v*60.f));}}
 };
 }
+#ifdef __ANDROID__
+void DrawSecondarySelector(portable::ControlPageView& view){
+    dynamic_cast<ControlPage&>(view).DrawSecondary();
+}
+#endif
 std::shared_ptr<portable::ControlPageView> CreateControlPageView(Rml::Context& c,std::string root,portable::UiReader reader,std::string layout,std::function<void()> activated,RootSizing sizing){return std::make_shared<ControlPage>(c,std::move(root),std::move(reader),std::move(layout),std::move(activated),sizing);}
 }

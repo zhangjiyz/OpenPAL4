@@ -1,4 +1,7 @@
 #include "rmlui_player_views.h"
+#ifdef __ANDROID__
+#include "ports/android/app/src/main/cpp/secondary_screen.h"
+#endif
 
 #include "rmlui_scene_hud_movement.h"
 #include "ui/game/native_scalar_text_format.h"
@@ -719,7 +722,15 @@ bool RmlChapterUi::CombatPointerUp(){RequireCombatUi();return combatInput_.point
 bool RmlChapterUi::CombatPointerContext(){RequireCombatUi();return combatInput_.pointerContext && combatInput_.pointerContext();}
 bool RmlChapterUi::CombatPointerScroll(float steps){RequireCombatUi();return combatInput_.scroll && combatInput_.scroll(steps);}
 void RmlChapterUi::CombatPointerCancel(){if(combatInputOwner_)combatInput_.pointerCancel();}
-void RmlChapterUi::DrawCombat(float elapsed){RequireCombatUi();combatInput_.draw(elapsed);}
+void RmlChapterUi::DrawCombat(float elapsed){
+    RequireCombatUi();
+#ifdef __ANDROID__
+    // The shared context can still contain the field portrait and marker
+    // buttons until the next scene sync, even when field drawing was skipped.
+    if(SecondaryActive())views_.impl_->hud->Hide();
+#endif
+    combatInput_.draw(elapsed);
+}
 void RmlChapterUi::SuppressScenarioDialog(bool suppressed){
     scenarioDialogSuppressed_=suppressed;
     if(suppressed)views_.CloseDialogue();

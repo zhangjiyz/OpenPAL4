@@ -24,6 +24,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Presentation window;
     private MapPanel panel;
+    private BattlePanel battle;
     private boolean running;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -61,6 +62,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
         Presentation old = window;
         window = null;
         panel = null;
+        battle = null;
         old.setOnDismissListener(null);
         old.dismiss();
     }
@@ -85,14 +87,18 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
             File root = GameDataDirectory.saveRoot(game, game.getIntent().getStringExtra("storage"));
-            MapPanel view = new MapPanel(next.getContext(), new File(root, "mods/openpal4/gamedatas/ui"));
+            MapPanel view = new MapPanel(next.getContext(), root,
+                game::setSecondaryMenu);
             FrameLayout host = new FrameLayout(next.getContext());
             host.addView(view, new FrameLayout.LayoutParams(-1,-1));
+            BattlePanel battleView = new BattlePanel(next.getContext(), root);
+            host.addView(battleView, new FrameLayout.LayoutParams(-1,-1));
             next.setContentView(host);
             next.setOnDismissListener(dialog -> { if (window == next) close(); });
             next.show();
             window = next;
             panel = view;
+            battle = battleView;
             game.setSecondaryHost(host);
             nativeEnable(true);
             ui.post(poll);
@@ -105,14 +111,28 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     }
 
     // Called synchronously by nativePoll on the main looper. Pixels are sent only on change.
-    private void receive(String title, int[] party, int x, int y, float rotation,
-                         int version, int width, int height, int[] pixels, int actions) {
+    private void receive(String title, int leader, int x, int y, float rotation,
+                         int version, int width, int height, int[] pixels, int[] symbols, int actions, int speed) {
+        closeBattle();
+        if (panel != null) panel.update(title, leader, x, y, rotation, version, width, height, pixels, symbols, actions, speed);
+    }
+
+    private void receiveBattle(int[] data, String[] labels, ByteBuffer window) {
+        if (battle == null) return;
+        panel.setVisibility(View.INVISIBLE);
+        game.setSecondaryMenu(true);
+        battle.update(new BattlePanel.Frame(data, labels), window);
+    }
+
+    private void closeBattle() {
+        if (battle == null || battle.getVisibility() != View.VISIBLE) return;
+        battle.clear();
+        panel.setVisibility(View.VISIBLE);
         game.setSecondaryMenu(false);
-        if (panel != null) panel.update(title, party, x, y, rotation, version, width, height, pixels, actions);
     }
 
     private void receiveUi(int width, int height, ByteBuffer rgba) {
-        game.setSecondaryMenu(true);
+        closeBattle();
         if (panel != null) panel.showUi(width, height, rgba);
     }
 
