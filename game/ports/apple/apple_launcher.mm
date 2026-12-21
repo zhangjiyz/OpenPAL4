@@ -181,7 +181,6 @@ void SavePanelSettings() {
     NSTimer *_timer;
     NSURLSessionTask *_task;
     NSDictionary *_asset;
-    NSString *_release, *_notes;
     NSURL *_report;
 }
 @property(nonatomic) BOOL started;
@@ -379,7 +378,7 @@ void SavePanelSettings() {
         hint:saves?@"请选择制作器生成的 .pal4save 存档包。默认跳过已有槽位，不改动游戏资源。":dataHint];
 }
 - (void)pollPad {
-    if(_busy && [_task isKindOfClass:NSURLSessionDownloadTask.class]){
+    if(_busy && !_checking && _task){
         int value=int(100*_task.progress.fractionCompleted);
         if(value!=_percent){
             _percent=value;[self layoutMenu];
@@ -615,31 +614,23 @@ void SavePanelSettings() {
     _checking=YES;
     if(manual)SetText(_message,@"正在检查更新…");
     [self refresh];
-    NSURL *url=[NSURL URLWithString:@"https://api.github.com/repos/zhangjiyz/OpenPAL4/releases?per_page=50"];
-    NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12];
     __weak PAL4Launcher *weak=self;
-    _task=[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error){
-        id list=nil;
-        if(!error && [(NSHTTPURLResponse *)response statusCode]==200 && data.length && data.length<4*1024*1024)
-            list=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        BOOL valid=[list isKindOfClass:NSArray.class];
-        NSDictionary *update=valid?pal4::apple::FindUpdate(list,[NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] integerValue]):nil;
+    _task=pal4::apple::UpdateTask(nil, ^(NSURL *file, NSInteger status) {
+        NSDictionary *manifest=file?pal4::apple::ReadManifest(file,pal4::apple::UpdatePlatform):nil;
+        NSInteger installed=[NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] integerValue];
         dispatch_async(dispatch_get_main_queue(), ^{
             PAL4Launcher *owner=weak;
             if(!owner || owner.started)return;
             owner->_checking=NO;
             owner->_task=nil;
-            if(valid){
-                owner->_asset=update[@"asset"];
-                owner->_notes=update[@"notes"];
-                owner->_release=update[@"version"];
-            }
+            owner->_asset=[manifest[@"versionCode"] integerValue]>installed?manifest:nil;
             [owner refresh];
             if(!manual || owner->_page!=Home || owner->_busy || owner->_picking)return;
-            if(valid && update)[owner updateDetails];
-            else SetText(owner->_message,valid?@"未发现适用于此设备的新版本。":@"检查更新失败，请稍后重试。");
+            if(owner->_asset)[owner updateDetails];
+            else if(status==404)SetText(owner->_message,@"该平台暂未发布更新。");
+            else SetText(owner->_message,manifest?@"未发现适用于此设备的新版本。":@"检查更新失败，请稍后重试。");
         });
-    }];
+    });
     [_task resume];
 }
 - (void)updateDetails {
@@ -650,30 +641,30 @@ void SavePanelSettings() {
 #else
     NSString *install=@"下载后请退出游戏，解压并替换应用。";
 #endif
-    [self dialog:Update title:@"发现新版本" hint:[NSString stringWithFormat:@"版本 %@  ·  %@\n%@\n%@",_release,size,install,_notes]];
+    [self dialog:Update title:@"发现新版本" hint:[NSString stringWithFormat:@"版本 %@  ·  %@\n%@\n%@",_asset[@"versionName"],size,install,_asset[@"releaseNotes"]]];
 }
 - (void)download {
     NSDictionary *asset=_asset;
     if(!asset || _checking || _busy)return;
     _busy=YES;_percent=0;[self refresh];SetText(_message,@"正在下载更新…");
-    NSURL *url=[NSURL URLWithString:asset[@"browser_download_url"]];
-    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval=45;
-    _task=[NSURLSession.sharedSession downloadTaskWithRequest:request completionHandler:^(NSURL *file, NSURLResponse *response, NSError *error){
+    __weak PAL4Launcher *weak=self;
+    _task=pal4::apple::UpdateTask(asset, ^(NSURL *file, NSInteger status) {
         NSURL *result=nil;
-        if(!error && [(NSHTTPURLResponse *)response statusCode]==200 && file && pal4::apple::VerifyDownload(file,asset)){
+        if(file && pal4::apple::VerifyDownload(file,asset)){
             NSURL *folder=[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
             folder=[folder URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-            NSURL *target=[folder URLByAppendingPathComponent:asset[@"name"]];
+            NSURL *target=[folder URLByAppendingPathComponent:asset[@"file"]];
             if([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil] &&
                [NSFileManager.defaultManager moveItemAtURL:file toURL:target error:nil])result=target;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            self->_busy=NO;self->_task=nil;[self refresh];
-            SetText(self->_message,result?@"已验证安装包，请手动完成安装。":@"下载或校验失败，请重试。");
-            if(result)[self share:result sender:self->_buttons[1]];
+            PAL4Launcher *owner=weak;
+            if(!owner || owner.started)return;
+            owner->_busy=NO;owner->_task=nil;[owner refresh];
+            SetText(owner->_message,result?@"已验证安装包，请手动完成安装。":@"下载或校验失败，请重试。");
+            if(result)[owner share:result sender:owner->_buttons[1]];
         });
-    }];
+    });
     [_task resume];
 }
 @end

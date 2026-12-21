@@ -66,8 +66,9 @@ seven external collision SDK inputs from a pinned revision, checks each
 SHA-256 and keeps the headers in the runner's temporary directory. They are
 not part of the checkout or artifacts. Local builds can use the SDK path above.
 
-Download the unsigned device IPA and the two ad-hoc signed macOS ZIPs from
-the run's **Artifacts** section for seven days. Each job summary includes
+The run's **Artifacts** section retains the unsigned device IPA, both ad-hoc
+signed macOS ZIPs and their three [Gitee manifests](../game/ports/apple/README.md#发布更新)
+for seven days. Each job summary includes
 the package SHA-256. These builds do not create releases or change update
 channels. The IPA requires signing before installation. To package locally
 after configuring with Ninja, run the following commands.

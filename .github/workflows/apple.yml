@@ -2,6 +2,11 @@ name: Apple builds
 
 on:
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Optional plain text for the three update manifests
+        type: string
+        required: false
   push:
     branches: [dev-apple]
     paths:
@@ -27,16 +32,20 @@ jobs:
         include:
           - port: ios
             arch: arm64
+            channel: ios
             extension: ipa
           - port: macos
             arch: arm64
+            channel: macos-arm64
             extension: zip
           - port: macos
             arch: x86_64
+            channel: macos-x86_64
             extension: zip
     env:
       PORT: ${{ matrix.port }}
       ARCH: ${{ matrix.arch }}
+      CHANNEL: ${{ matrix.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,9 +94,28 @@ jobs:
           unzip -tq *.${{ matrix.extension }}
           shasum -a 256 *.${{ matrix.extension }} | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Generate and test the Gitee update manifest against the packaged file
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          python3 game/ports/apple/make_update.py "$CHANNEL" output/*.${{ matrix.extension }}
+          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation \
+            game/ports/apple/tests/update_tests.mm game/ports/apple/apple_update.mm \
+            game/core/launcher/update_manifest.cpp -o build/check-update
+          build/check-update "$CHANNEL" "output/$CHANNEL-update/latest.json" output/*.${{ matrix.extension }}
+          # Raw artifacts use the basename and must be unique within the run.
+          cp "output/$CHANNEL-update/latest.json" "output/$CHANNEL-update-latest.json"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: output/*.${{ matrix.extension }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: output/${{ matrix.channel }}-update-latest.json
           archive: false
           if-no-files-found: error
           retention-days: 7

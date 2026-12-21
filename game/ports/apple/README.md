@@ -41,10 +41,26 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 
 ## 发布更新
 
-启动器自动检查或手动查询 [fork 的 GitHub Releases](https://github.com/zhangjiyz/OpenPAL4/releases)。仅识别最近 50 条中构建号更高、非草稿、非预发布的 `apple-v<版本>-c<构建号>` 标签。未发布 Apple 版本时不会收到更新。以 `apple-v0.1.24-c25` 为例，附件名应为以下三种之一。
+启动器自动或手动读取上游 [Gitee 仓库](https://gitee.com/betesla/OpenPAL4) 的固定清单
+`https://gitee.com/betesla/OpenPAL4/raw/<分支>/latest.json`。iOS、Apple Silicon 和 Intel 分别检查自己的渠道。尚未发布清单时自动检查保持安静，手动检查会显示提示。离线时仍可启动游戏。
 
-- `OpenPAL4-0.1.24-25-iOS-arm64-unsigned.ipa`
-- `OpenPAL4-macOS-AppleSilicon.zip`
-- `OpenPAL4-macOS-Intel.zip`
+| 构建目标 | 清单分支 | Release 标签示例 | 同一轮构建的附件 |
+| --- | --- | --- | --- |
+| iOS arm64 | `ios-update` | `ios-v0.1.24-c25` | `OpenPAL4-0.1.24-25-iOS-arm64-unsigned.ipa` |
+| macOS Apple Silicon | `macos-arm64-update` | `macos-arm64-v0.1.24-c25` | `OpenPAL4-macOS-AppleSilicon.zip` |
+| macOS Intel | `macos-x86_64-update` | `macos-x86_64-v0.1.24-c25` | `OpenPAL4-macOS-Intel.zip` |
 
-只接受该仓库中带 SHA-256 摘要且不超过 512 MiB 的包。点「更新」后下载并校验长度和摘要。iOS 使用分享菜单取出 IPA 后自行签名安装，Mac 在访达中定位 ZIP 后手动解压替换应用。签名、安装和重新打开应用均由用户完成。检查更新不修改游戏数据。
+### 构建和发布步骤
+
+1. 更新 [version.cmake](version.cmake) 中的版本及构建号。与 [Android 发布流程](../android/GITEE_RELEASE_UPDATES.md) 一样，仅当 `versionCode` 高于已安装的 `CFBundleVersion` 时提示更新。每个渠道的构建号必须递增。
+2. [Apple builds](../../../.github/workflows/apple.yml) 从成品内的 Info.plist 读取版本，计算成品大小和 SHA-256。清单字段与安卓一致，包括 `tag`、`versionCode`、`versionName`、`portVersion`、`releaseNotes`、`file`、`size`、`sha256`。手动运行可填写 `release_notes`，留空时使用安装提示。更新说明限 1200 个 UTF-16 代码单元，整份 UTF-8 清单限 4096 字节。
+3. 在上游 Gitee 创建清单 `tag` 对应的 Release，上传同一轮构建的原始 IPA 或 ZIP，保持 `file` 中的文件名。用匿名下载核对大小和 SHA-256 后，再把 Actions 中的 `<分支>-latest.json` 改名为 `latest.json` 放入对应分支根目录。Actions 只生成产物，不写入 Gitee。
+4. 用旧版本检查、下载和验证。仅允许同仓库 Release 及其 Gitee 附件和 CDN 跳转，包最大 512 MiB。iOS 通过分享菜单取出 IPA 后自行签名安装，Mac 在访达中定位 ZIP 后手动解压替换应用。旧版仍检查原来的 GitHub 源，需要手动安装一次带 Gitee 支持的版本。
+
+本地打包后也可运行下列命令，脚本在安装包旁创建对应的 `<分支>/latest.json`，可通过环境变量 `RELEASE_NOTES` 指定更新说明。
+
+```sh
+python3 game/ports/apple/make_update.py ios output/ios/OpenPAL4-0.1.24-25-iOS-arm64-unsigned.ipa
+python3 game/ports/apple/make_update.py macos-arm64 output/macos/OpenPAL4-macOS-AppleSilicon.zip
+python3 game/ports/apple/make_update.py macos-x86_64 output/macos/OpenPAL4-macOS-Intel.zip
+```

@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 namespace pal4::launcher {
-enum class Platform { android, switch_nro, windows };
+enum class Platform { android, switch_nro, windows, ios, macos_arm64, macos_x86_64 };
 struct UpdateManifest {
     std::string platform, version, file, tag, sha256, releaseNotes;
     std::uint64_t size{};
