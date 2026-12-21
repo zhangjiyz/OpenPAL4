@@ -97,6 +97,13 @@ final class MapPanel extends View {
         }
     }
 
+    void setBattleVisible(boolean active) {
+        setVisibility(active ? INVISIBLE : VISIBLE);
+        // Only a visible world map or full-screen menu covers the floating tools.
+        // update() can skip an unchanged map on the first frame after battle.
+        menuVisibility.accept(!active && (world || menu));
+    }
+
     void update(String next, int nextLeader, int px, int py, float angle,
                 int version, int width, int height, int[] pixels, int[] markers, int mask, int nextSpeed) {
         boolean changed = !title.equals(next) || (version == 0) != (mapVersion == 0) ||

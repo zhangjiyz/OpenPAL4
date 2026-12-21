@@ -148,10 +148,10 @@
 #include "player_host.h"
 #ifdef __ANDROID__
 #include "core/session/android_party_debug.h"
-#include "core/session/game_system_data.h"
-#include "ui/game/minimap.h"
 #include "story_auto_advance.h"
-#include "../../ports/android/app/src/main/cpp/secondary_screen.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/secondary_screen.h"
+#endif
 namespace pal4::sdl_game {
 pal4::portable::PartyDebugActions TakePartyDebugActions() noexcept;
 bool StoryAutoAdvanceEnabled() noexcept;
@@ -1675,16 +1675,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(!rmlHelpState->OpenFromHud())throw std::logic_error("Help state could not open from scene HUD");
                 };
                 bool field_leader_key=false;
-#ifdef __ANDROID__
-                const bool secondaryActive = SecondaryActive();
-                const int secondaryAction = TakeSecondaryAction();
-                if(secondaryActive && started) ProcessBattleTap(rmlCombatFactory.get());
-                unsigned secondaryActions = 0;
-                const bool hideFieldHud = secondaryActive && controller.Attached() &&
-                    !h.scene_ui.jump_hint_visible && !h.scene_ui.progress_visible &&
-                    !(h.ui_countdown && !h.ui_countdown->Text().empty());
-#else
-                constexpr bool hideFieldHud = false;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                auto secondary = BeginSecondaryFrame(h,controller.Attached(),started ? rmlCombatFactory.get() : nullptr);
 #endif
                 int key_direction{},key_menu_horizontal{};
 #if defined(_WIN32)
@@ -2150,7 +2142,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         !(rmlPoetry && rmlPoetry->Visible()) && !ui.TutorialVisible() && !ChapterTextWindowView(h).visible &&
                         !rmlStore.Active() && !rmlQuest.Active() && !rmlInn.Active() && !rmlCommon.Active() &&
                         !(rmlCombatFactory && rmlCombatFactory->ChoiceVisible()) && media && !media->PlayingMovie();
-                    const bool combat=virtualPad && !secondaryActive && started && h.application_states &&
+                    const bool combat=virtualPad && started && h.application_states &&
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                        !secondary.active &&
+#endif
                         h.application_states->CurrentStateId()==3u && ui.CombatInputActive() &&
                         !ui.TutorialVisible() && rmlCombatFactory && rmlCombatFactory->CanUseTouchCommands();
                     const auto mode=combat?TouchControlMode::combat:field?TouchControlMode::field:TouchControlMode::pointer;
@@ -2202,20 +2197,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         cancelTouchJump();
                         touchControls.Cancel();
                     }
-                    if(event.type==SDL_FINGERDOWN || event.type==SDL_FINGERMOTION || event.type==SDL_FINGERUP){
-                        const bool lower = event.tfinger.touchId == kSecondaryTouchDevice;
-                        if(lower != SecondaryMenuVisible() && event.type==SDL_FINGERDOWN) continue;
-                        if(lower){
-                            // The common pointer dispatcher expects the original 800x600
-                            // source canvas centered in the primary window.
-                            int width{},height{};
-                            SDL_GetWindowSize(window,&width,&height);
-                            if(width<=0 || height<=0) continue;
-                            const float scale=std::min(width/800.f,height/600.f);
-                            event.tfinger.x=.5f+(event.tfinger.x-.5f)*800.f*scale/width;
-                            event.tfinger.y=.5f+(event.tfinger.y-.5f)*600.f*scale/height;
-                        }
-                    }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                    if(!RouteSecondaryTouch(event,window)) continue;
+#endif
                     bool preferHudPointer=false;
                     std::optional<TouchControlPoint> assistedButton;
                     if(event.type==SDL_FINGERDOWN){
@@ -2225,7 +2209,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             const auto point=SdlCombatPointerCommandDispatchHook::MapPointerToResponsiveCanvas(
                                 static_cast<int>(std::clamp(event.tfinger.x*layout.width,0.f,float(layout.width-1))),
                                 static_cast<int>(std::clamp(event.tfinger.y*layout.height,0.f,float(layout.height-1))),layout.width,layout.height);
-                            preferHudPointer=!hideFieldHud && point && ui.HudPrefersTouchPointer((*point)[0]*800.f,(*point)[1]*600.f);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                            if(!SecondaryFieldHudHidden())
+#endif
+                            preferHudPointer=point && ui.HudPrefersTouchPointer((*point)[0]*800.f,(*point)[1]*600.f);
                         }
                         if(!preferHudPointer)
                             assistedButton=pal4::rmlui::MobileButtonTarget(vulkanPlatform->UiContext(),layout,
@@ -2659,8 +2646,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             key_a=true;
                             continue;
                         }
-                        if(hideFieldHud) ui.HudPointerCancel();
-                        else if(!point){
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                        if(SecondaryFieldHudHidden()) ui.HudPointerCancel();
+                        else
+#endif
+                        if(!point){
                             ui.HudPointerCancel();
                             if(event.type==SDL_MOUSEBUTTONUP && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerUp())continue;
                         }
@@ -3101,32 +3091,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         h.trace<<"field leader switched from="<<before<<" to="<<h.players.Leader()<<std::endl;
                     }
                 }
-#ifdef __ANDROID__
-                if(secondaryActive && freeSceneInput && !trade_input && !jigsawModal.Visible() &&
-                   !puzzleModal.Visible() && !ChapterTextWindowView(h).visible && !h.story_choice.View().visible &&
-                   !(rmlPoetry && rmlPoetry->Visible()) && !(h.interaction_hints && h.interaction_hints->View().visible) &&
-                   retainedSceneFrame && h.scene_ui.hud_visible && h.game_services && rmlSystem &&
-                   rmlSystemViews && h.game_services->open_system_ui){
-                    constexpr std::array<unsigned,7> entries{8,9,10,11,0,13,14};
-                    for(unsigned i=0;i<entries.size();++i)
-                        if(i==4 ? h.players.Prepared() && h.players.Slots()[3].inventory_enabled :
-                           rmlSystemViews->CanOpenPage(i+1) && h.game_entries.Get(entries[i]).value_or(0)!=0)
-                            secondaryActions |= 1u<<i;
-                    if(ui.HudSystemButtonInteractive()) secondaryActions |= 1u<<10;
-                    if(h.settings_store && ui.HudSystemButtonInteractive()) secondaryActions |= 1u<<7;
-                    if(h.arena_skill_state && ui.HudSystemButtonInteractive() && h.minimap && h.minimap->ActiveImage() &&
-                       h.game_entries.Get(pal4::GameSystemData::kMinimapSkillPermissionEntry).value_or(pal4::GameSystemData::kInitialMinimapSkillPermission)){
-                        secondaryActions |= 1u<<8;
-                        if(h.players.Leader()<2) secondaryActions |= 1u<<9;
-                    }
-                    if(secondaryAction>0 && (secondaryActions & (1u<<(secondaryAction-1)))){
-                        if(secondaryAction<=7) h.game_services->open_system_ui(secondaryAction-1);
-                        else if(secondaryAction==8) openFieldHelp();
-                        else if(secondaryAction==9) (void)ui.PlaceHudMarker();
-                        else if(secondaryAction==10) (void)ui.UseHudSkill();
-                        else if(secondaryAction==11) AdvanceSecondaryMovement(h);
-                    }
-                }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                if(secondary.active && freeSceneInput && !trade_input && retainedSceneFrame && rmlSystem &&
+                   rmlSystemViews && !jigsawModal.Visible() && !puzzleModal.Visible() && !(rmlPoetry && rmlPoetry->Visible()))
+                    secondary.allowed=DispatchFieldAction(h,ui,*rmlSystemViews,secondary.action,openFieldHelp);
 #endif
                 const bool gamepadFreeSceneInput=GamepadPolicy::field_shortcuts && freeSceneInput && controller.Attached();
                 // Keep the development launcher's existing return chord. Outside
@@ -4015,7 +3983,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                        (rmlStore.Page()!=StorePage::trade || (shopFoundry && shopFoundry->Active())))
                         systemBackground->CloseEquipmentPreview();
                     const auto beginMenu = [&] {
-#ifdef __ANDROID__
+#ifdef PAL4_ANDROID_DUAL_SCREEN
                         if(BeginSecondaryMenu(*vulkanPlatform)) return;
 #endif
                         presenter.BeginFrame();
@@ -4099,7 +4067,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             if(touchView){configureTouch();touchView->Sync(touchControls.Layout(),touchControls.Visual());}
 #endif
                             if(rmlPoetry && rmlPoetry->Visible()){ui.SyncSceneHud();ui.PrepareDialog();rmlPoetry->Draw(gameElapsed);}else
-                            ui.DrawDialog(gameElapsed,hideFieldHud);rmlStore.Draw(gameElapsed);rmlInn.Draw(gameElapsed);rmlCommon.Draw(gameElapsed);if(rmlCombatFactory && rmlCombatFactory->ChoiceVisible())rmlCombatFactory->DrawChoice(gameElapsed);if(h.story_choice.View().visible && h.story_choice.View().mode==pal4::portable::StoryChoiceMode::dialogue)storyChoicePage->Draw(gameElapsed);});}
+                            ui.DrawDialog(gameElapsed);rmlStore.Draw(gameElapsed);rmlInn.Draw(gameElapsed);rmlCommon.Draw(gameElapsed);if(rmlCombatFactory && rmlCombatFactory->ChoiceVisible())rmlCombatFactory->DrawChoice(gameElapsed);if(h.story_choice.View().visible && h.story_choice.View().mode==pal4::portable::StoryChoiceMode::dialogue)storyChoicePage->Draw(gameElapsed);});}
                             bool captureScene=capture || test_capture || captureOnTimeout;
                             captureScene=captureScene || (titleLoadInputDriver && !titleLoadInputDriver->Complete() && ChapterWorldReady(h));
 #if defined(_WIN32)
@@ -4107,7 +4075,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
                             if(captureScene)presenter.RequestCapture();
                         });
-                        else{DrawChapter(h,gameElapsed,presenter.RenderWidth(),presenter.RenderHeight());uiFrames.Draw([&]{ui.DrawDialog(gameElapsed,hideFieldHud);rmlStore.Draw(gameElapsed);});}}
+                        else{DrawChapter(h,gameElapsed,presenter.RenderWidth(),presenter.RenderHeight());uiFrames.Draw([&]{ui.DrawDialog(gameElapsed);rmlStore.Draw(gameElapsed);});}}
                 }
                 else if(pictureGallery){
                     if(!logoPresentation || !menu)throw std::logic_error("Logo presentation is unavailable");
@@ -4451,8 +4419,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     story_log<<"{\"event\":\"game_over_logo_presented\"}\n";story_log.flush();
                     running=false;
                 }
-#ifdef __ANDROID__
-                pal4::sdl_game::PublishSecondaryScreen(started ? &h : nullptr, secondaryActions, rmlCombatFactory.get());
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                pal4::sdl_game::PublishSecondaryScreen(started ? &h : nullptr, secondary.allowed, rmlCombatFactory.get());
 #endif
                 ++frames;
                 if(!started && menu)host.PresentedTitle(h.trace);

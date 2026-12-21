@@ -156,7 +156,7 @@ final class AndroidLauncherView extends ScrollView {
     }
 
     interface SaveDisplaySettings {
-        void save(boolean fps, boolean graph, boolean debug, boolean tilt, boolean mobile, boolean secondary, int samples);
+        void save(boolean fps, boolean graph, boolean debug, boolean tilt, boolean mobile, int samples);
     }
 
     AlertDialog showUpdateDetails(AndroidUpdateClient.UpdateInfo update, Runnable onDownload) {
@@ -188,7 +188,7 @@ final class AndroidLauncherView extends ScrollView {
         return dialog;
     }
 
-    void showDisplaySettings(boolean showFps, boolean showGraph, boolean debugMenu, boolean combatTilt, boolean mobileUi, boolean secondary, int samples, int mask, SaveDisplaySettings save) {
+    void showDisplaySettings(boolean showFps, boolean showGraph, boolean debugMenu, boolean combatTilt, boolean mobileUi, int samples, int mask, SaveDisplaySettings save) {
         Context context = getContext();
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column();
@@ -204,11 +204,7 @@ final class AndroidLauncherView extends ScrollView {
         graph.setChecked(showGraph);
         graph.setMinHeight(dp(48));
         append(content, graph, 0);
-        CheckBox dual = new CheckBox(context);
-        dual.setText("双屏模式（副屏显示地图和队伍）");
-        dual.setChecked(secondary);
-        dual.setMinHeight(dp(48));
-        append(content, dual, 0);
+        Runnable savePlatform = PlatformDisplay.addSettings(content);
         CheckBox mobile = new CheckBox(context);
         mobile.setText("移动端 UI 优化");
         mobile.setChecked(mobileUi);
@@ -248,7 +244,8 @@ final class AndroidLauncherView extends ScrollView {
             .setNegativeButton("取消", null)
             .setPositiveButton("确定", (dialog, which) -> {
                 View selected = choices.findViewById(choices.getCheckedRadioButtonId());
-                save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), tilt.isChecked(), mobile.isChecked(), dual.isChecked(), (Integer)selected.getTag());
+                savePlatform.run();
+                save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), tilt.isChecked(), mobile.isChecked(), (Integer)selected.getTag());
             }).show();
     }
 

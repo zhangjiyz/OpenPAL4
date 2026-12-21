@@ -1,6 +1,6 @@
 #include "rmlui_player_views.h"
-#ifdef __ANDROID__
-#include "ports/android/app/src/main/cpp/secondary_screen.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/secondary_screen.h"
 #endif
 
 #include "rmlui_scene_hud_movement.h"
@@ -672,15 +672,19 @@ void RmlChapterUi::PrepareDialog() {
     else views_.PrepareDialogue();
 }
 void RmlChapterUi::PreloadDialogue() { PrepareDialog(); }
-void RmlChapterUi::DrawDialog(float elapsed, bool hideFieldHud) {
+void RmlChapterUi::DrawDialog(float elapsed) {
     if(views_.impl_->status->Visible(1) || views_.impl_->status->Visible(2)){
         views_.impl_->hud->Hide();
         (void)views_.impl_->status->Draw(elapsed);
         return;
     }
     SyncSceneHud();
-    if (((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) && !hideFieldHud)
+    if ((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) {
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        if(SecondaryFieldHudHidden())return;
+#endif
         views_.impl_->hud->Draw(elapsed);
+    }
 }
 HudCorner RmlChapterUi::SyncHudLayout(HudLayoutMode mode) { return views_.impl_->hud->SyncLayout(mode); }
 void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
@@ -729,7 +733,7 @@ bool RmlChapterUi::CombatPointerScroll(float steps){RequireCombatUi();return com
 void RmlChapterUi::CombatPointerCancel(){if(combatInputOwner_)combatInput_.pointerCancel();}
 void RmlChapterUi::DrawCombat(float elapsed){
     RequireCombatUi();
-#ifdef __ANDROID__
+#ifdef PAL4_ANDROID_DUAL_SCREEN
     // The shared context can still contain the field portrait and marker
     // buttons until the next scene sync, even when field drawing was skipped.
     if(SecondaryActive())views_.impl_->hud->Hide();

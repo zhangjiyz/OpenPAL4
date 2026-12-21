@@ -123,7 +123,9 @@ std::atomic<int> action{0};
 // Keep the selected maximum separate so the next tap advances the right mode.
 std::atomic<int> movementMode{2};
 std::atomic<int> menuUnits{0};
+// Only the SDL thread reads and writes this frame state.
 bool routed = false;
+bool fieldHudHidden = false;
 std::shared_ptr<const UiFrame> latestUi;
 
 struct MapCache {
@@ -200,7 +202,7 @@ struct MapCache {
 
 namespace pal4::sdl_game {
 bool SecondaryActive() noexcept { return enabled.load(); }
-int TakeSecondaryAction() noexcept { return action.exchange(0); }
+bool SecondaryFieldHudHidden() noexcept { return fieldHudHidden; }
 
 void AdvanceSecondaryMovement(portable::ChapterHost& host) {
     struct Movement final : IMinimapSceneUiRunModeRuntime {
@@ -248,7 +250,7 @@ bool BeginSecondaryMenu(vulkan::SdlPlayerPlatform& platform) {
 
 bool SecondaryCombatVisible() noexcept { return SecondaryActive() && battleVisible; }
 
-void ProcessBattleTap(vulkan::RmlCombatFactory* factory) {
+static void ProcessBattleTap(vulkan::RmlCombatFactory* factory) {
     BattleTap tap;
     {
         std::lock_guard lock(guard);
@@ -259,6 +261,15 @@ void ProcessBattleTap(vulkan::RmlCombatFactory* factory) {
     BattleHud hud;
     if(factory->ReadBattleHud(hud) && hud.active==battleOwner && hud.mode==battleMode)
         factory->HandleBattleTap(tap);
+}
+
+SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost& host, bool controllerAttached,
+                                   vulkan::RmlCombatFactory* factory) {
+    SecondaryFrame frame{SecondaryActive(), action.exchange(0)};
+    if (frame.active && factory) ProcessBattleTap(factory);
+    fieldHudHidden = frame.active && controllerAttached && !host.scene_ui.jump_hint_visible &&
+        !host.scene_ui.progress_visible && !(host.ui_countdown && !host.ui_countdown->Text().empty());
+    return frame;
 }
 
 void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions,

@@ -58,9 +58,6 @@ public:
     virtual VkImage currentImage() const noexcept = 0;
     virtual VkImageView currentImageView() const noexcept = 0;
     virtual VkFormat format() const noexcept = 0;
-#ifdef __ANDROID__
-    virtual bool CanRestoreScene() const noexcept { return false; }
-#endif
     virtual VkExtent2D extent() const noexcept = 0;
 
     virtual std::filesystem::path ResolveShaderPath(

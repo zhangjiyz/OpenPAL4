@@ -1,6 +1,6 @@
 #pragma once
-#ifdef __ANDROID__
-#include "ports/android/app/src/main/cpp/secondary_combat.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+namespace pal4::sdl_game { struct BattleHud; struct BattleTap; }
 #endif
 
 #include "../../app/combat/factory.h"
@@ -39,9 +39,11 @@ public:
 #ifdef __ANDROID__
     bool CanCycleTarget() const;
     bool CanUseTouchCommands() const;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
     bool ReadBattleHud(sdl_game::BattleHud&) const;
     void CaptureBattleWindow(sdl_game::BattleHud&,int lowerWidth);
     void HandleBattleTap(const sdl_game::BattleTap&);
+#endif
 #endif
     void PumpAudio();
     sdl_game::CombatInputObservation ObserveInput() const;

@@ -22,9 +22,7 @@ VkRect2D ActiveViewport(portable::RenderDevice&);
 // CPU projection metadata is available between frames; GPU frame accessors
 // above remain strictly active-frame-only.
 VkRect2D ProjectionViewport(portable::RenderDevice&);
-// maxUnits limits a centered 4:3 viewport to 4*maxUnits by 3*maxUnits pixels.
-// Zero uses the largest fitting 4:3 rectangle.
-void SetMainAspect4x3(portable::RenderDevice&,bool enabled,unsigned maxUnits=0);
+void SetMainAspect4x3(portable::RenderDevice&,bool enabled);
 bool IsFrameActive(portable::RenderDevice&);
 // Read-only snapshot of the ambient light already installed for this frame.
 std::array<float,4> CurrentAmbientLight(portable::RenderDevice&);

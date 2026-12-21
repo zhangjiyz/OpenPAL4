@@ -138,7 +138,7 @@ public:
     void SuspendDialogGraphics();
     void PrepareDialog();
     void PreloadDialogue();
-    void DrawDialog(float elapsed, bool hideFieldHud = false);
+    void DrawDialog(float elapsed);
     HudCorner SyncHudLayout(HudLayoutMode);
     void SyncSceneHud();
     void HudPointerMove(float x, float y

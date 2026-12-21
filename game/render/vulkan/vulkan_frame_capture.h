@@ -18,7 +18,7 @@ public:
     ~PendingFrameCapture();
     // Reuse only after the submission that wrote this capture has completed.
     bool PrepareReuse(portable::RenderDevice&);
-#ifdef __ANDROID__
+#ifdef PAL4_ANDROID_DUAL_SCREEN
     // Read the active menu rectangle at its exact pixel size, without resizing
     // or retaining a second cached copy for the scene/save system.
     std::vector<std::uint8_t> ReadViewport();

@@ -8,8 +8,8 @@
 #include "core/characters/pal_actor_control_player_status.h"
 #include "core/scripting/script_status_mode.h"
 #include "core/session/modern_gamepad.h"
-#ifdef __ANDROID__
-#include "../../ports/android/app/src/main/cpp/secondary_screen.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/secondary_screen.h"
 #endif
 #include "core/session/status_windows.h"
 #include "core/session/damage_feedback.h"
@@ -401,7 +401,7 @@ void AdvanceChapterFreeControl(ChapterHost& s,float elapsed) {
         const auto pose=s.game_camera->Pose();
         auto plan=PlanModernGamepad(s.input_x,s.input_y,{pose.right,pose.forward},s.players.Slots()[index].rotation[1],elapsed);
         if(plan.active){
-#ifdef __ANDROID__
+#ifdef PAL4_ANDROID_DUAL_SCREEN
             sdl_game::LimitSecondaryMovement(plan);
 #endif
             s.controller.SetAnalogMovementTuning(plan.mode,plan.speed_multiplier);

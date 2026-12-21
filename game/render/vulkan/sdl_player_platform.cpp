@@ -1,4 +1,7 @@
 #include "sdl_player_platform.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/menu_frame.h"
+#endif
 #include "binding.h"
 #include "rmlui_frame_service.h"
 #include "sdl_vulkan_host.h"
@@ -75,46 +78,10 @@ public:
         if(!latestScene_)throw std::logic_error("no presented Vulkan Scene frame available");
         return latestScene_->Complete();
     }
-#ifdef __ANDROID__
-    std::shared_ptr<PendingFrameCapture> secondary_;
-    bool BeginSecondaryMenu(RmlVulkanHost& ui, unsigned units, std::function<void(std::vector<std::uint8_t>,int,int)> deliver, bool& routed) {
-        routed = false;
-        auto scene = latestScene_;
-        if (!scene || !scene->CanRestore() || IsFrameActive(device_) || pendingCapture_) return false;
-        // Use the physical menu size for both glyph rasterization and Vulkan.
-        // Query the actual viewport after acquisition in case the surface resized.
-        SetMainAspect4x3(device_,true,units);
-        BeginFrame();
-        if (!IsFrameActive(device_)) {
-            SetMainAspect4x3(device_,false);
-            return true;
-        }
-        const auto area = ActiveViewport(device_);
-        const int width = int(area.extent.width), height = int(area.extent.height);
-        ui.SetLogicalSize(width,height);
-        std::shared_ptr<PendingFrameCapture> capture;
-        // Acquisition can resize the surface. If the scene no longer fits or
-        // readback allocation fails, leave a usable centered menu on primary.
-        if (!scene->CanRestore()) scene.reset();
-        if (scene && deliver) {
-            try {
-                if (!secondary_ || !secondary_->PrepareReuse(device_)) {
-                    secondary_.reset();
-                    secondary_ = std::make_shared<PendingFrameCapture>(host_,device_,width,height);
-                }
-                capture = secondary_;
-            } catch (const FrameCaptureAllocationError&) { scene.reset(); }
-        }
-        routed = bool(scene);
-        SetFrameCaptureHooks(device_, [scene,capture] {
-            if (capture) capture->Record();
-            if (scene) scene->Restore();
-        }, [this,&ui,capture,width,height,deliver=std::move(deliver)] {
-            SetMainAspect4x3(device_,false);
-            ui.SetLogicalSize(0,0);
-            if (capture) deliver(capture->ReadViewport(),width,height);
-        });
-        return true;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    MenuFrame menu_{host_,device_,*this};
+    bool BeginSecondaryMenu(RmlVulkanHost& ui, unsigned units, MenuFrame::Deliver deliver, bool& routed) {
+        return menu_.Begin(ui,pendingCapture_ ? nullptr : latestScene_,units,std::move(deliver),routed);
     }
 #endif
     void HandleEvent(const SDL_Event& event)override{HandleSdlWindowEvent(host_,window_,event);}
@@ -145,7 +112,7 @@ void SdlPlayerPlatform::DrawSceneBackground(std::span<const std::uint8_t> pixels
     // The snapshot covers the entire output and uses the readback's logical dimensions.
     impl_->ui.DrawVideoFrame(pixels,impl_->frames.RenderWidth(),impl_->frames.RenderHeight(),false);
 }
-#ifdef __ANDROID__
+#ifdef PAL4_ANDROID_DUAL_SCREEN
 bool SdlPlayerPlatform::BeginSecondaryMenu(unsigned units, std::function<void(std::vector<std::uint8_t>,int,int)> deliver, bool& routed) {
     return impl_->frames.BeginSecondaryMenu(impl_->ui,units,std::move(deliver),routed);
 }

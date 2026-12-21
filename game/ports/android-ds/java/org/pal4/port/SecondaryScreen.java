@@ -20,6 +20,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     private native void nativePoll(int previousMap, int menuUnits);
 
     private final VulkanActivity game;
+    private final PlatformDisplay display;
     private final DisplayManager displays;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Presentation window;
@@ -35,7 +36,8 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
         }
     };
 
-    SecondaryScreen(VulkanActivity game) {
+    SecondaryScreen(VulkanActivity game, PlatformDisplay display) {
+        this.display = display;
         this.game = game;
         displays = game.getSystemService(DisplayManager.class);
     }
@@ -58,7 +60,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
         ui.removeCallbacks(poll);
         if (window == null) return;
         nativeEnable(false);
-        game.setSecondaryHost(null);
+        display.setHost(game, null);
         Presentation old = window;
         window = null;
         panel = null;
@@ -88,7 +90,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
             File root = GameDataDirectory.saveRoot(game, game.getIntent().getStringExtra("storage"));
             MapPanel view = new MapPanel(next.getContext(), root,
-                game::setSecondaryMenu);
+                visible -> display.setMenu(game, visible));
             FrameLayout host = new FrameLayout(next.getContext());
             host.addView(view, new FrameLayout.LayoutParams(-1,-1));
             BattlePanel battleView = new BattlePanel(next.getContext(), root);
@@ -99,7 +101,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             window = next;
             panel = view;
             battle = battleView;
-            game.setSecondaryHost(host);
+            display.setHost(game, host);
             nativeEnable(true);
             ui.post(poll);
             Log.i("PAL4", "Secondary UI on display " + target.getDisplayId());
@@ -119,16 +121,14 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
 
     private void receiveBattle(int[] data, String[] labels, ByteBuffer window) {
         if (battle == null) return;
-        panel.setVisibility(View.INVISIBLE);
-        game.setSecondaryMenu(true);
+        if (battle.getVisibility() != View.VISIBLE) panel.setBattleVisible(true);
         battle.update(new BattlePanel.Frame(data, labels), window);
     }
 
     private void closeBattle() {
         if (battle == null || battle.getVisibility() != View.VISIBLE) return;
         battle.clear();
-        panel.setVisibility(View.VISIBLE);
-        game.setSecondaryMenu(false);
+        panel.setBattleVisible(false);
     }
 
     private void receiveUi(int width, int height, ByteBuffer rgba) {

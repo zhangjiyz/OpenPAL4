@@ -1,0 +1,11 @@
+// Share SDL, the launcher and the Vulkan backend with the standard Android port.
+android {
+    defaultConfig {
+        applicationId providers.gradleProperty('pal4ApplicationId').getOrElse('org.pal4.port.dual')
+        manifestPlaceholders.pal4AppLabel = providers.gradleProperty('pal4AppLabel').getOrElse('仙剑四 · 双屏测试')
+        externalNativeBuild.cmake.arguments '-DPAL4_ANDROID_DUAL_SCREEN=ON'
+    }
+    sourceSets.main.java.srcDir('../../android-ds/java')
+    sourceSets.main.java.include 'org/pal4/port/SecondaryScreen.java', 'org/pal4/port/MapPanel.java',
+        'org/pal4/port/MapArtwork.java', 'org/pal4/port/BattlePanel.java', 'org/pal4/port/BattleArt.java'
+}
