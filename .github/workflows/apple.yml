@@ -1,0 +1,81 @@
+name: Apple builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev-apple]
+    paths:
+      - '.github/workflows/apple.yml'
+      - 'game/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.port }} / ${{ matrix.arch }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - port: ios
+            arch: arm64
+            extension: ipa
+          - port: macos
+            arch: arm64
+            extension: zip
+          - port: macos
+            arch: x86_64
+            extension: zip
+    env:
+      PORT: ${{ matrix.port }}
+      ARCH: ${{ matrix.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare tools and collision headers
+        run: |
+          xcodebuild -version
+          cmake --version
+          ninja --version
+          brew install glslang
+          glslangValidator --version
+          bash game/ports/apple/ci-headers.sh "$RUNNER_TEMP/rw-include"
+
+      - name: Configure
+        shell: bash
+        run: |
+          args=()
+          if [[ "$PORT" == ios ]]; then
+            args+=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos
+                   -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO)
+          fi
+          cmake -S "game/ports/$PORT" -B build/apple -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+            -DPAL4_RW_COLLISION_SDK_INCLUDE="$RUNNER_TEMP/rw-include" "${args[@]}"
+
+      - name: Compile OpenPAL4
+        run: cmake --build build/apple --target OpenPAL4 --parallel 3
+
+      - name: Package and verify
+        run: |
+          bash "game/ports/$PORT/package.sh" build/apple output
+          cd output
+          unzip -tq *.${{ matrix.extension }}
+          shasum -a 256 *.${{ matrix.extension }} | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: output/*.${{ matrix.extension }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
