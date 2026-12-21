@@ -112,7 +112,11 @@ std::vector<NpcActionCompletion> NpcActions::Advance(float elapsed) {
     for(auto& h:s.end_handlers){
         h->elapsed+=elapsed;s.end_elapsed=h->elapsed;const auto& p=s.Animation(h->state.actor);
         const bool done=p.Completed();const auto action=std::string(p.Action());const float time=p.Time();
-        runtime.UpdateEnd(h->state);
+        // End and hide can share one IMM batch (Q03/XN03). Hidden NPCs no
+        // longer tick, so finish only the pending end, without advancing the
+        // hidden clip or reporting a synthetic animation boundary.
+        if(s.npcs.States()[s.Index(h->state.actor)].active)runtime.UpdateEnd(h->state);
+        else runtime.FinishEnd(h->state);
         if(h->closed){++s.end_completed;s.end_elapsed=h->elapsed;s.end_time=time;s.end_action=action;s.end_observed_complete=done;if(h->blocking)s.completions.push_back({h->token,{}});}
     }
     std::erase_if(s.end_handlers,[](const auto& h){return h->closed;});auto result=std::move(s.completions);s.completions.clear();return result;

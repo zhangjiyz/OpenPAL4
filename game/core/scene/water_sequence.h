@@ -8,6 +8,7 @@ class ArenaSource;
 struct WaterSequence {
     Scene mesh;
     float period{};
+    bool uses_environment_clump{};
 };
 std::shared_ptr<const WaterSequence> ReadWaterSequence(ArenaSource&,std::string_view world,std::string_view scene);
 

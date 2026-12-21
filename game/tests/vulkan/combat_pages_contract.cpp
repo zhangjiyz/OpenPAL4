@@ -1,6 +1,9 @@
 #include "../../render/vulkan/sdl_player_platform.h"
 #include "core/combat/encounter_entry.h"
 #include "../../ui/rmlui/views/original_atlas_reader.h"
+#include "../../ui/rmlui/views/original_image.h"
+#include "../../ui/rmlui/views/control_list_viewport.h"
+#include "ui/game/tutorial_assets.h"
 #include "../../ui/rmlui/views/session.h"
 #include "../../app/sdl/graphics_context.h"
 #include "../../ui/rmlui/rmlui_combat_pages.h"
@@ -20,6 +23,7 @@
 #include "core/characters/original_player_data.h"
 #include "core/scripting/native_script_event_router.h"
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Element.h>
 #include <array>
 #include <iostream>
 #include <cmath>
@@ -69,6 +73,29 @@ int main(int argc,char** argv) try {
     };
     SdlPlayerPlatform platform(graphics->Window(),argv[2],argv[3],argv[4],argv[5],reader);
     const auto startupFontReads=fontReads;
+    for(const std::string layout:{"CombatStuntSelectWindow","CombatPropertySelectWindow","CombatMagicSelectWindow"}){
+        pal4::rmlui::Session session(platform.UiContext(),argv[4]);
+        session.Resize(800,600);
+        session.Open("controls",std::string(argv[4])+"/layouts/"+layout+".rml");
+        DialogAssets assets(reader);
+        const auto strip=pal4::rmlui::OriginalImageUri(ResolveTutorialImage(assets,"gy0","xuanzhekuang"));
+        const auto mask=pal4::rmlui::OriginalImageUri(ResolveTutorialImage(assets,"OiramLook","MultiListSelectionBrush"));
+        ControlListSnapshot state;
+        state.columns={{"Name",.5f},{"Cost",.3f}};
+        state.rows={{1,"",false,false,{{1,"Unavailable",true},{1,"10",true}}}};
+        pal4::rmlui::ControlListViewport list(session,assets,layout,"List",state,{});
+        list.PointerMove(state.area[2]+8,state.area[0]+5,true);
+        list.PointerDown();
+        list.PointerUp();
+        Check(state.hover==0 && state.selected==0,"selector tap did not retain the unavailable row");
+        for(int hover:{0,-1}){
+            list.SetHover(hover,false);
+            list.Build();
+            const auto markup=session.Element("controls","List").GetInnerRML();
+            Check(markup.find(strip)!=std::string::npos && markup.find(mask)==std::string::npos,
+                  "combat selection must retain its focus strip without a white overlay");
+        }
+    }
     {
         pal4::rmlui::Session first(platform.UiContext(),argv[4]),second(platform.UiContext(),argv[4]);
         const auto metrics=first.SourceMetrics("systemBold",13);

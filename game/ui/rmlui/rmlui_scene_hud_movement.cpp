@@ -34,6 +34,20 @@ constexpr std::array<const char*,2> scene_skill_controls{"BtnMarker","BtnSkill"}
 #endif
 }
 
+HudCorner LayoutSceneSkillPane(portable::ControlPageView& page,HudLayoutMode mode,int width,int height) {
+    const bool top=mode==HudLayoutMode::VirtualPad;
+    if(!top)
+        page.SetPosition("Root",{800.f-page.Rectangle("Root")[2],0.f});
+    rmlui::SetControlPageRootTopDocked(page,top);
+    // Move the shared plate with its child buttons, leaving their relative
+    // layout and hit boxes intact. Restore the authored offsets in PC mode.
+    page.SetPosition("zhuoxia1",{0.f,top?0.f:144.f});
+    page.SetPosition("dituanniudi1",{177.f,top?0.f:19.f});
+    if(!top)return {};
+    const auto plate=page.PhysicalRectangle("dituanniudi1");
+    return {(plate[0]+plate[2])/width,(plate[1]+plate[3])/height};
+}
+
 struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
                                          IMinimapSceneUiMovementDisplayRuntime,
                                          IMinimapSceneUiPointerRuntime,
@@ -57,6 +71,9 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
     std::array<float,2> jump_hint_root{};
     std::optional<std::pair<std::uint32_t,bool>> displayed_portrait;
     std::optional<std::uint32_t> displayed_skill_role;
+    HudLayoutMode hud_layout{HudLayoutMode::Classic};
+    std::optional<std::pair<HudLayoutMode,Rml::Vector2i>> marker_layout;
+    HudCorner marker_corner;
     std::array<float,2> cursor{};
     bool consume_release{};
     bool minimap_capture{};
@@ -170,6 +187,16 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
         return MinimapSceneUiSkillAction::Activate(0u,runtime)!=0;
     }
 
+    void SyncMarkerLayout() {
+        if(!marker_page->Presented())return;
+        const auto dimensions=context.GetDimensions();
+        if(dimensions.x<=0 || dimensions.y<=0)return;
+        const auto current=std::pair{hud_layout,dimensions};
+        if(marker_layout==current)return;
+        marker_layout=current;
+        marker_corner=LayoutSceneSkillPane(*marker_page,hud_layout,dimensions.x,dimensions.y);
+    }
+
     void Sync() {
         portable::profile::Scope stage("hud.scene.sync");
         if (!Interactive()) { Hide(); return; }
@@ -177,12 +204,13 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
         const bool marker_ready=ArenaSkillButtonsEnabled()&&minimap.Presented()&&host.arena_skill_state&&host.arena_signpost_backend&&host.scene_renderer&&host.effect_playback;
         if(marker_ready && !marker_page->Presented()){
             marker_page->SetPresented(true);marker_page->SetClipped("Root",false);
-            marker_page->SetPosition("Root",{800.f-marker_page->Rectangle("Root")[2],0.f});
             marker_page->SetVisible("ImgMinimap",false);marker_page->SetVisible("zuoxia1",false);
             marker_page->SetVisible("BtnMarker",true);
+            marker_layout.reset();
             displayed_skill_role.reset();
         }else if(!marker_ready&&marker_page->Presented())marker_page->SetPresented(false);
         if(marker_page->Presented()){
+            SyncMarkerLayout();
             const auto role=host.players.Slots()[host.players.Leader()].role.Number("ROLE_ID");
             if(displayed_skill_role!=role){
                 marker_page->SetVisible("BtnSkill",role==1001u||role==1002u);
@@ -399,7 +427,14 @@ RmlSceneHudMovement::RmlSceneHudMovement(portable::ChapterHost& host, Rml::Conte
     : impl_(std::make_unique<Impl>(host,context,root,std::move(reader))) {}
 RmlSceneHudMovement::~RmlSceneHudMovement() = default;
 HudCorner RmlSceneHudMovement::SyncLayout(HudLayoutMode mode) {
-    return impl_->minimap.SyncLayout(mode);
+    impl_->hud_layout=mode;
+    impl_->SyncMarkerLayout();
+    auto corner=impl_->minimap.SyncLayout(mode);
+    if(mode==HudLayoutMode::VirtualPad && corner.width>0.f && impl_->marker_page->Presented()){
+        corner.width=std::max(corner.width,impl_->marker_corner.width);
+        corner.height=std::max(corner.height,impl_->marker_corner.height);
+    }
+    return corner;
 }
 void RmlSceneHudMovement::Sync() { impl_->Sync(); }
 void RmlSceneHudMovement::Draw(float elapsed) {

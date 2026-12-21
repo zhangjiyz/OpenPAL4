@@ -5,9 +5,12 @@
 #include <memory>
 
 namespace Rml { class Context; }
-namespace pal4::portable { struct ChapterHost; }
+namespace pal4::portable { struct ChapterHost; class ControlPageView; }
 
 namespace pal4::sdl_game {
+
+// The marker page shares minimap.xml but presents only the two skill controls.
+HudCorner LayoutSceneSkillPane(portable::ControlPageView&,HudLayoutMode,int width,int height);
 
 class RmlSceneHudMovement final {
 public:

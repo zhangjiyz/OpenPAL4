@@ -381,6 +381,16 @@ public final class VulkanActivity extends SDLActivity {
                 nativeDebugAction(6);
             });
             button(shortcuts, "返回主界面").setOnClickListener(v -> confirmReturnToTitle());
+            // Keep a way back inside the panel even if an edge gesture or
+            // a cutout makes the floating handle hard to reach.
+            Button collapse = button(shortcuts, "收起");
+            LinearLayout.LayoutParams collapseParams = (LinearLayout.LayoutParams) collapse.getLayoutParams();
+            collapseParams.width = dp(36);
+            collapseParams.weight = 0;
+            collapse.setOnClickListener(v -> {
+                debugExpanded = false;
+                refresh();
+            });
             storyOption("自动剧情推进", STORY_AUTO_ADVANCE, VulkanActivity::nativeSetStoryAutoAdvance);
             storyOption("自动10倍速", STORY_AUTO_SPEED, VulkanActivity::nativeSetStoryAutoSpeed)
                 .setTooltipText("同时勾选自动剧情推进时生效");
@@ -560,7 +570,9 @@ public final class VulkanActivity extends SDLActivity {
             arrow.setX(x);
             arrow.setY(y);
             boolean opensRight = xFraction <= .5f;
-            arrow.setScaleX(opensRight != debugExpanded ? 1f : -1f);
+            // Reverse the glyph, not the View. The handle keeps the same
+            // unmirrored bounds for drawing, hit testing and dragging.
+            arrow.setPointsRight(opensRight != debugExpanded);
             if (!debugExpanded) return;
             panel.setX(opensRight ? x + arrow.getWidth() : x - panel.getWidth());
             float centered = y + (arrow.getHeight() - panel.getHeight()) / 2f;
@@ -573,7 +585,7 @@ public final class VulkanActivity extends SDLActivity {
             private final Path chevron = new Path();
             private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
             private float startX, startY, originX, originY, displayedY;
-            private boolean dragging, canceled;
+            private boolean dragging, canceled, pointsRight = true;
 
             Arrow() {
                 super(VulkanActivity.this);
@@ -581,6 +593,12 @@ public final class VulkanActivity extends SDLActivity {
                     debugExpanded = !debugExpanded;
                     refresh();
                 });
+            }
+
+            void setPointsRight(boolean value) {
+                if (pointsRight == value) return;
+                pointsRight = value;
+                invalidate();
             }
 
             @Override
@@ -595,9 +613,10 @@ public final class VulkanActivity extends SDLActivity {
                 paint.setStrokeCap(Paint.Cap.ROUND);
                 paint.setColor(healthLocked || oneHit || noChase ? 0xffffdc80 : 0xffebfffa);
                 chevron.rewind();
-                chevron.moveTo(x - dp(2), y - dp(5));
-                chevron.lineTo(x + dp(3), y);
-                chevron.lineTo(x - dp(2), y + dp(5));
+                float direction = pointsRight ? 1f : -1f;
+                chevron.moveTo(x - direction * dp(2), y - dp(5));
+                chevron.lineTo(x + direction * dp(3), y);
+                chevron.lineTo(x - direction * dp(2), y + dp(5));
                 canvas.drawPath(chevron, paint);
             }
 
@@ -648,6 +667,7 @@ public final class VulkanActivity extends SDLActivity {
                     new FrameLayout.LayoutParams(dp(HOLD_BUTTON_SIZE_DP), dp(HOLD_BUTTON_SIZE_DP), Gravity.TOP | Gravity.RIGHT);
                 lp.setMargins(0, dp(12), dp(12), 0);
                 addContentView(storyHoldButton, lp);
+                if (debugMenu != null) debugMenu.bringToFront();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     storyHoldButton.setOnApplyWindowInsetsListener((view, insets) -> {
                         final android.view.DisplayCutout c = insets.getDisplayCutout();

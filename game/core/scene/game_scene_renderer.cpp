@@ -218,18 +218,22 @@ struct ChapterSceneRenderer::Impl {
     SceneFrameQueues queues;
     std::unique_ptr<ArenaSequenceRenderList> sequence;
     std::shared_ptr<const WaterSequence> water;
+    bool renders_water_sequence{};
     WaterClock clock;
     void BindSequence(std::shared_ptr<const WaterSequence> source,WaterClock saved={}){
         water=std::move(source);clock=saved;
+        renders_water_sequence=false;
         std::vector<ArenaSequenceRenderList::RenderResource> entries;
         if(water){
             std::shared_ptr<SceneRenderer> renderer=backend.createScene();
             if(auto* material=dynamic_cast<SequenceMaterial*>(renderer.get())){
                 renderer->Build(water->mesh);
+                renders_water_sequence=true;
                 entries.emplace_back([this,renderer,material](std::uint32_t){
                     clock.Update(seconds,*water);
                     material->SelectFrame(clock.frame);
                     SceneRenderOptions options;options.alpha_cutoff=0;
+                    if(water->uses_environment_clump)options.culling=SceneCulling::none;
                     renderer->Render({},options);
                 });
             }
@@ -1134,7 +1138,10 @@ void ChapterSceneRenderer::DrawScenePass(){
     std::function<void()> sky,water;
     for(auto& layer:impl_->environment){
         if(layer.kind=="sky"&&!impl_->backend.needsSkyBackdropBeforeWorld())sky=[this]{impl_->DrawSkyBackdrop();};
-        if(layer.kind=="water")water=[this]{for(auto& resource:impl_->environment)if(resource.kind=="water")resource.Draw(impl_->seconds,impl_->eye);};
+        // A scene can animate the same clump that was discovered as an
+        // environment layer. Do not submit the static copy over the animation.
+        if(layer.kind=="water" && !(impl_->renders_water_sequence && impl_->water->uses_environment_clump))
+            water=[this]{for(auto& resource:impl_->environment)if(resource.kind=="water")resource.Draw(impl_->seconds,impl_->eye);};
     }
     RenderChapterScenePass({true,1,std::move(sky),std::move(water),*impl_->sequence},impl_->queues);
     impl_->scenePass=true;

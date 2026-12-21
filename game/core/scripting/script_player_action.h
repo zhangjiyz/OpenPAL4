@@ -97,6 +97,8 @@ public:
     void ResetAction(PlayerActionWaitState& state);
     [[nodiscard]] std::uint32_t EndIndexed(std::int32_t index);
     void UpdateEnd(PlayerEndActionWaitState& state);
+    // Also used when a pending end loses its animation clock on scene detach.
+    void FinishEnd(PlayerEndActionWaitState& state);
     static void NoOp();
     [[nodiscard]] std::uint32_t StartCurrent(std::string_view action,
                                              std::int32_t execute_flag,

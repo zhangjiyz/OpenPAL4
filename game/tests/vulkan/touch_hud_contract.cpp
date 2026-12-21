@@ -7,6 +7,7 @@
 #include "core/scene/arena.h"
 #include "ui/game/minimap.h"
 #include "ui/rmlui/rmlui_scene_minimap.h"
+#include "ui/rmlui/rmlui_scene_hud_movement.h"
 #include "ui/rmlui/rmlui_touch_controls.h"
 #include "ui/rmlui/views/viewport.h"
 #include "ui/rmlui/mobile_touch.h"
@@ -199,6 +200,15 @@ int main(int argc,char** argv)try{
     const auto originalMap=minimap.TouchMapRectangle();
     Check(original[1]>500 && originalMap[1]<original[1],"classic lower-left anchor");
     const auto desktop=draw("classic");
+    auto skillPane=pal4::rmlui::CreateControlPageView(context,argv[4],reader,"minimap",{},
+                                                  pal4::rmlui::RootSizing::source_maximum);
+    skillPane->SetPresented(true);
+    skillPane->SetClipped("Root",false);
+    skillPane->SetVisible("ImgMinimap",false);
+    skillPane->SetVisible("zuoxia1",false);
+    LayoutSceneSkillPane(*skillPane,HudLayoutMode::Classic,800,600);
+    const auto classicSkillPlate=skillPane->Rectangle("dituanniudi1");
+    Check(classicSkillPlate[1]>500,"PC scene skill plate left the lower edge");
     for(auto size:{Rml::Vector2i{1600,720},Rml::Vector2i{1280,635},Rml::Vector2i{2176,1080},
                    Rml::Vector2i{2400,1080},Rml::Vector2i{800,600}}){
         context.SetDimensions(size);
@@ -207,6 +217,15 @@ int main(int argc,char** argv)try{
         const auto map=minimap.TouchMapRectangle();
         const pal4::rmlui::UiViewport viewport(size.x,size.y);
         const auto origin=viewport.ToPixels(button[0],button[1]);
+        const auto skillCorner=LayoutSceneSkillPane(*skillPane,HudLayoutMode::VirtualPad,size.x,size.y);
+        const auto plate=skillPane->PhysicalRectangle("dituanniudi1");
+        Check(std::abs(plate[1])<=1.1f && skillCorner.width>0 && skillCorner.height>0,
+              "virtual-pad scene skill plate did not dock to the top edge");
+        for(const auto name:{"BtnSkill","BtnMarker"}){
+            const auto r=skillPane->PhysicalRectangle(name);
+            Check(r[0]>=plate[0] && r[1]>=plate[1] && r[0]+r[2]<=plate[0]+plate[2]+1,
+                  "scene skill button no longer follows its plate");
+        }
         // Fullscreen and cutout changes: verify hit testing against the
         // actual rendered position, including both outside edges of 4:3.
         controls.Configure(size.x,size.y,TouchControlMode::field);
@@ -242,6 +261,9 @@ int main(int argc,char** argv)try{
         Check(minimap.Toggle() && minimap.MapVisible(),"map did not reopen");
     }
     controls.Configure(800,600,TouchControlMode::field);
+    LayoutSceneSkillPane(*skillPane,HudLayoutMode::Classic,800,600);
+    Check(skillPane->Rectangle("dituanniudi1")==classicSkillPlate,"PC scene skill plate not restored");
+    skillPane->SetPresented(false);
     minimap.Toggle();
     const auto collapsed=draw("collapsed");
     // Check actual plate pixels, not just the position of the invisible root.

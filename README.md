@@ -27,7 +27,7 @@ OpenPAL4 使用 C++20 重建《仙剑奇侠传四》的程序行为。项目涵�
 | [`game/ui/game`](game/ui/game/) | 界面逻辑与状态 |
 | [`game/tests`](game/tests/) | 模块合同测试、回归路线和测试夹具 |
 
-[源码清单](SOURCE_MANIFEST.json)记录导出范围、开发提交 `8223ded64` 和逐文件 SHA-256。
+[源码清单](SOURCE_MANIFEST.json)记录导出范围、开发提交 `9af957225` 和逐文件 SHA-256。
 
 ## 在 Windows 上运行测试
 
