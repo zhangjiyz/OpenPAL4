@@ -38,7 +38,10 @@ public final class AndroidLauncherActivity extends Activity {
     private static final int UPDATE_NOTIFICATIONS = 43;
     private static final String DISPLAY_SETTINGS = "pal4_display_settings";
     private static final String SECOND_SCREEN = "secondary_screen";
-    private static final String SHOW_FPS = "show_fps";
+    static final String SHOW_FPS = "show_fps";
+    static final String MOBILE_UI = "mobile_ui";
+    static final String COMBAT_TILT = "combat_tilt";
+    static final String SHOW_FPS_GRAPH = "show_fps_graph";
     private static final String DEBUG_MENU = "debug_menu";
     private static final String SCENE_SAMPLES = "scene_samples";
     private static final String SAMPLE_MASK = "scene_sample_mask";
@@ -71,10 +74,14 @@ public final class AndroidLauncherActivity extends Activity {
 
     private void showDisplaySettings() {
         SharedPreferences prefs = displaySettings(this);
-        launcher.showDisplaySettings(showFps(this), debugMenuEnabled(this), secondaryScreenEnabled(this), sceneSamples(this),
+        launcher.showDisplaySettings(showFps(this), prefs.getBoolean(SHOW_FPS_GRAPH, false),
+            debugMenuEnabled(this), prefs.getBoolean(COMBAT_TILT, true),
+            prefs.getBoolean(MOBILE_UI, true), secondaryScreenEnabled(this), sceneSamples(this),
             prefs.getInt(SAMPLE_MASK, SceneSamples.UNKNOWN),
-            (fps, debug, secondary, samples) -> prefs.edit().putBoolean(SHOW_FPS, fps).putBoolean(DEBUG_MENU, debug)
-                .putBoolean(SECOND_SCREEN, secondary).putInt(SCENE_SAMPLES, samples).apply());
+            (fps, graph, debug, tilt, mobile, secondary, samples) -> prefs.edit().putBoolean(SHOW_FPS, fps)
+                .putBoolean(SHOW_FPS_GRAPH, graph).putBoolean(DEBUG_MENU, debug).putBoolean(COMBAT_TILT, tilt)
+                .putBoolean(MOBILE_UI, mobile).putBoolean(SECOND_SCREEN, secondary)
+                .putInt(SCENE_SAMPLES, samples).apply());
     }
     private static final String DATA_GUIDE = "1. 将制作器放到自己安装的原版《仙剑奇侠传四》根目录（旁边有 gamedata）。\n"
         + "2. 使用包含界面生成的新版制作器生成 .pal4data；需要带上旧档时，勾选「包含游戏存档」。\n"

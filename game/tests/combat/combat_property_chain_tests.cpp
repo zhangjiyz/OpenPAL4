@@ -430,7 +430,9 @@ int main(int argc, char** argv) {
             (void)monster_chain.CreateStatus(1u,1u);
             trigger[3]=9116u;
             CheckForward(monster_chain.Forward104(monster_id,trigger));
-            (void)monster_chain.SetCurrentStat(7u,middle-3);
+            player.SetDebugOneHitKill(true);
+            (void)monster_chain.AddAttackHealth(player_id,-2);
+            player.SetDebugOneHitKill(false);
             Check(monster.CurrentStat(7u)==middle+1,"armed EAST_C5 did not reflect HP loss through a covering EAST_B node");
             CheckForward(monster_chain.Forward108(monster_id,trigger));
             (void)monster_chain.SetCurrentStat(7u,middle-3);
@@ -472,7 +474,28 @@ int main(int argc, char** argv) {
                   "stacked status chain did not forward indexed stat query");
             Check(!player_chain.AllowsAction(0) && player_chain.AllowsCommand(1, 1),
                   "EAST_B4 status did not retain native action behavior");
-            (void)monster.SetCurrentStat(7u, 0);
+            const auto monster_hp=monster.CurrentStat(7u),party_hp=player.CurrentStat(7u);
+            Check(monster_hp>5 && party_hp>2 && !player.DebugOneHitKill(),"invalid one-hit fixture");
+            Check(monster_chain.AddAttackHealth(player_id,-1)==monster_hp-1,"one-hit enabled by default");
+            player.SetDebugOneHitKill(true);
+            Check(monster_chain.AddAttackHealth(player_id,0)==monster_hp-1 &&
+                  monster_chain.AddAttackHealth(player_id,1)==monster_hp,"one-hit affected zero damage or healing");
+            Check(player_chain.AddAttackHealth(player_id,-1)==party_hp-1 &&
+                  player_chain.AddAttackHealth(monster_id,-1)==party_hp-2,"one-hit affected the party");
+            Check(monster_chain.AddAttackHealth(monster_id,-1)==monster_hp-1 &&
+                  monster_chain.SetCurrentStat(7u,monster_hp-2)==monster_hp-2,"one-hit affected non-player damage or a script write");
+            Check(monster_chain.SetSecondaryStatus(2u,clear_c,{})==2u,"one-hit barrier setup");
+            const std::array<std::uint32_t,2> blocked{monster_chain.ActorImage(),player_chain.ActorImage()};
+            (void)monster_chain.Forward36(monster_id,blocked,[]{});
+            (void)monster_chain.AddAttackHealth(player_id,-1);
+            Check(monster.CurrentStat(7u)==monster_hp-2,"one-hit bypassed the defensive barrier");
+            (void)monster_chain.SetSecondaryStatus(0u,clear_c,{});
+            player.SetDebugOneHitKill(false);
+            Check(monster_chain.AddAttackHealth(player_id,-1)==monster_hp-3,"one-hit toggle failed to clear");
+            player.SetDebugOneHitKill(true);
+            Check(monster_chain.AddAttackHealth(player_id,-1)==0 && monster.CurrentStat(7u)==0,
+                  "one-hit failed to finish a living monster");
+            player.SetDebugOneHitKill(false);
             verify_state_queries(monster_chain, monster.ActorState());
             Check(monster_chain.Query268() == 3u, "state virtual did not observe live death state");
             const auto state_binding=BindingIndex(bindings,"EAST_E");

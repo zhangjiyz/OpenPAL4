@@ -3,6 +3,14 @@
 #include <string_view>
 
 namespace pal4::vulkan {
+inline constexpr bool PreservesLayeredWaterWinding(
+    std::string_view world,std::string_view scene) noexcept {
+    // These clumps layer opposite-facing surfaces. A two-sided submission
+    // barely increases top-view coverage but composites over the water that
+    // already rendered, changing most of its pixels. Keep their winding.
+    return (world=="Q01" && (scene=="Q01" || scene=="Q01Y")) ||
+           (world=="Q11" && scene=="Q11Z");
+}
 inline constexpr portable::SceneCulling EnvironmentLayerCulling(
     std::string_view world,std::string_view scene,std::string_view layer) noexcept {
     // *_clipNA.dff is a separate environment pass, not part of *_clip.dff.
@@ -10,13 +18,10 @@ inline constexpr portable::SceneCulling EnvironmentLayerCulling(
     // either winding. Keep the original topology and alpha/depth state.
     if(layer=="clipNA")
         return portable::SceneCulling::none;
-    // These authored water clumps include upward surfaces rejected by
-    // world culling. Q06 and Q08 also mix windings within a single layer,
-    // so reversing the winding would hide other parts of the same water.
-    if(layer=="water" && (
-        ((world=="M02" || world=="M16") && scene=="1") ||
-        (world=="Q06" && (scene=="Q06Q" || scene=="Q06QY")) ||
-        (world=="Q08" && scene=="Q08")))
+    // Use the dedicated water layer, not texture-name hints. These clumps
+    // routinely include sheets with reversed or mixed windings. Do not
+    // extend the policy to BSP, sky, or arbitrary transparent props.
+    if(layer=="water" && !PreservesLayeredWaterWinding(world,scene))
         return portable::SceneCulling::none;
     return portable::SceneCulling::clockwise;
 }

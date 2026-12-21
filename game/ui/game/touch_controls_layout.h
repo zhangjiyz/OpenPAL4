@@ -11,7 +11,6 @@ struct TouchControlPoint {
 struct TouchControlsLayout {
     int width{}, height{};
     float stickRadius{}, buttonRadius{};
-    TouchControlPoint stickCenter{};
     std::array<TouchControlPoint, 4> buttonCenters{};
     bool operator==(const TouchControlsLayout&) const = default;
 };

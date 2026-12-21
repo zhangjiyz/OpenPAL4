@@ -1,5 +1,9 @@
 #include "../../render/vulkan/sdl_player_platform.h"
+#include "core/combat/encounter_entry.h"
 #include "../../ui/rmlui/views/original_atlas_reader.h"
+#include "../../ui/rmlui/views/original_image.h"
+#include "../../ui/rmlui/views/control_list_viewport.h"
+#include "ui/game/tutorial_assets.h"
 #include "../../ui/rmlui/views/session.h"
 #include "../../app/sdl/graphics_context.h"
 #include "../../ui/rmlui/rmlui_combat_pages.h"
@@ -19,6 +23,7 @@
 #include "core/characters/original_player_data.h"
 #include "core/scripting/native_script_event_router.h"
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Element.h>
 #include <array>
 #include <iostream>
 #include <cmath>
@@ -42,6 +47,22 @@ struct Selection final:ICombatAttackSelection {
 }
 int main(int argc,char** argv) try {
     Check(argc==6,"usage: combat-pages-contract GAME_DATA VERT_SPV FRAG_SPV UI_ASSETS LOG");
+    {
+        struct Stage {
+            void VisitMonsters(const std::function<void(unsigned)>& visit){visit(1);}
+            void VisitPlayers(const std::function<void(unsigned)>& visit){visit(2);visit(3);}
+        } stage;
+        std::vector<unsigned> order;
+        const auto begin=[&](unsigned actor){order.push_back(actor);};
+        const auto notice=[&](int count){order.push_back(100+count);};
+        PrepareEncounter(stage,0,1,begin,notice);
+        Check(order.empty(),"ordinary encounter changed facing or posted hint");
+        PrepareEncounter(stage,1,1,begin,notice);
+        PrepareEncounter(stage,2,3,begin,notice);
+        PrepareEncounter(stage,0,2,begin,notice);
+        Check(order==std::vector<unsigned>{1,2,3,103,102},"encounter side or group count changed");
+        Check(EncounterNotice("groups: %d!",3)=="groups: 3!","incorrect encounter text");
+    }
     SDL_SetMainReady();Check(SDL_Init(SDL_INIT_VIDEO)==0,SDL_GetError());struct Quit{~Quit(){SDL_Quit();}} quit;
     auto graphics=CreateVulkanGraphicsContext("Combat pages contract",800,600,SDL_WINDOW_HIDDEN);
     ChapterHost chapter;chapter.game_data=argv[1];
@@ -52,6 +73,29 @@ int main(int argc,char** argv) try {
     };
     SdlPlayerPlatform platform(graphics->Window(),argv[2],argv[3],argv[4],argv[5],reader);
     const auto startupFontReads=fontReads;
+    for(const std::string layout:{"CombatStuntSelectWindow","CombatPropertySelectWindow","CombatMagicSelectWindow"}){
+        pal4::rmlui::Session session(platform.UiContext(),argv[4]);
+        session.Resize(800,600);
+        session.Open("controls",std::string(argv[4])+"/layouts/"+layout+".rml");
+        DialogAssets assets(reader);
+        const auto strip=pal4::rmlui::OriginalImageUri(ResolveTutorialImage(assets,"gy0","xuanzhekuang"));
+        const auto mask=pal4::rmlui::OriginalImageUri(ResolveTutorialImage(assets,"OiramLook","MultiListSelectionBrush"));
+        ControlListSnapshot state;
+        state.columns={{"Name",.5f},{"Cost",.3f}};
+        state.rows={{1,"",false,false,{{1,"Unavailable",true},{1,"10",true}}}};
+        pal4::rmlui::ControlListViewport list(session,assets,layout,"List",state,{});
+        list.PointerMove(state.area[2]+8,state.area[0]+5,true);
+        list.PointerDown();
+        list.PointerUp();
+        Check(state.hover==0 && state.selected==0,"selector tap did not retain the unavailable row");
+        for(int hover:{0,-1}){
+            list.SetHover(hover,false);
+            list.Build();
+            const auto markup=session.Element("controls","List").GetInnerRML();
+            Check(markup.find(strip)!=std::string::npos && markup.find(mask)==std::string::npos,
+                  "combat selection must retain its focus strip without a white overlay");
+        }
+    }
     {
         pal4::rmlui::Session first(platform.UiContext(),argv[4]),second(platform.UiContext(),argv[4]);
         const auto metrics=first.SourceMetrics("systemBold",13);
@@ -147,6 +191,34 @@ int main(int argc,char** argv) try {
         RmlCombatSequence sequence(main,reader);
         const auto combat_data=ReadOriginalCombatData(db);
         CombatMonsterModel monster(combat_data,2500,0);
+        {
+            CombatMonsterModel other(combat_data,2501,1);
+            const auto first=actors.Register(monster),second=actors.Register(other);
+            const auto inspect=[&](std::uint32_t target,const CombatMonsterModel& expected){
+                pages.ShowMonsterInfo(actors,target);
+                main.Update(0);
+                const auto text=std::get<std::string>(*expected.BaseProperties().Find("MA_DESC"));
+                const auto info=main.Snapshot();
+                Check(main.IsVisible("PanelMonsterInfo",true) &&
+                      info.controls.at("EditMonsterInfo").text==text && text.find('\n')!=std::string::npos,
+                      "selected monster must display its own original multiline attributes");
+                const auto box=main.Rectangle("EditMonsterInfo");
+                const auto hit=main.HitControl(box[0]+box[2]/2,box[1]+box[3]/2);
+                Check(box[2]>0 && box[3]>0 && hit!="EditMonsterInfo" && hit!="PanelMonsterInfo",
+                      "monster information must not capture target input");
+            };
+            inspect(first,monster);
+            inspect(second,other);
+            pages.ShowMonsterInfo(actors,id);
+            main.Update(0);
+            Check(!main.IsVisible("PanelMonsterInfo",true),"friendly target left an enemy hint");
+            inspect(first,monster);
+            pages.ShowMonsterInfo(actors,0);
+            main.Update(0);
+            Check(!main.IsVisible("PanelMonsterInfo",true),"cancel left an enemy hint");
+            actors.Unregister(first);
+            actors.Unregister(second);
+        }
         const auto* field=monster.BaseProperties().Find("MA_ICON");
         const auto* icon=field?std::get_if<std::string>(field):nullptr;
         Check(icon && !icon->empty(),"original monster icon is missing");

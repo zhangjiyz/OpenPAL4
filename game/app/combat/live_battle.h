@@ -55,6 +55,7 @@ public:
     void AdvanceActors(float);
     void ReleaseConsoleActivity();
     void CloseFlow();
+    void BindPrepare(std::function<void(std::uint32_t)> callback);
     void Close();
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };

@@ -23,6 +23,18 @@ function(pal4_add_vulkan_player_contracts)
         target_compile_definitions(pal4-touch-controls-contract PRIVATE SDL_MAIN_HANDLED)
         target_link_libraries(pal4-touch-controls-contract PRIVATE SDL2::SDL2)
         add_test(NAME pal4-touch-controls-contract COMMAND pal4-touch-controls-contract)
+        add_executable(pal4-mobile-scroll-contract
+            "${_game}/tests/rmlui/mobile_scroll_controls_tests.cpp")
+        target_compile_features(pal4-mobile-scroll-contract PRIVATE cxx_std_20)
+        target_include_directories(pal4-mobile-scroll-contract PRIVATE "${_game}")
+        add_test(NAME pal4-mobile-scroll-contract COMMAND pal4-mobile-scroll-contract)
+        add_executable(pal4-vulkan-touch-hud-contract EXCLUDE_FROM_ALL
+            "${_game}/tests/vulkan/touch_hud_contract.cpp"
+            "${_game}/app/sdl/touch_controls.cpp" "${_game}/ui/rmlui/rmlui_touch_controls.cpp")
+        target_compile_definitions(pal4-vulkan-touch-hud-contract PRIVATE SDL_MAIN_HANDLED)
+        target_compile_options(pal4-vulkan-touch-hud-contract PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+        target_link_libraries(pal4-vulkan-touch-hud-contract PRIVATE pal4_vulkan_player_platform pal4_portable_chapter_host)
+        add_dependencies(pal4-vulkan-touch-hud-contract pal4-vulkan-atomic-shaders)
         add_executable(pal4-vulkan-route-input-contract
             "${_game}/tests/routes/normal_route_input_tests.cpp" "${_game}/app/sdl/mainline_input_plan.cpp")
         target_compile_features(pal4-vulkan-route-input-contract PRIVATE cxx_std_20)

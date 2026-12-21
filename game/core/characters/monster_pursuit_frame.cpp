@@ -6,7 +6,7 @@ namespace {void Require(bool b,const char* message){if(!b)throw std::logic_error
 struct MonsterPursuitFrame::Impl final:IMonsterBehaviorFrameRuntime,IMonsterPursuitRuntime,IMonsterStopPursuitRuntime {
     SceneMonsterInstances& actors;SceneMonsterHandle actor;MonsterBehaviorManagerState& state;
     std::uint32_t token,source,child;MonsterMovementBehavior& behavior;MonsterBaseMotion& motion;IMonsterPursuitSceneServices& services;
-    MonsterProximity proximity;MonsterPursuitPaths paths;bool busy{},failed{};
+    MonsterProximity proximity;MonsterPursuitPaths paths;bool busy{},failed{},chase_disabled{};
     Impl(SceneMonsterInstances& a,SceneMonsterHandle h,MonsterBehaviorManagerState& s,std::uint32_t id,std::uint32_t src,std::uint32_t c,MonsterMovementBehavior& b,MonsterBaseMotion& m,CollisionSurface& floor,const CollisionMesh& mesh,IMonsterPursuitSceneServices& v)
         :actors(a),actor(h),state(s),token(id),source(src),child(c),behavior(b),motion(m),services(v),
          proximity(a,h,s,id,src,mesh,[this]{return services.ControlledActor();}),
@@ -30,14 +30,17 @@ struct MonsterPursuitFrame::Impl final:IMonsterBehaviorFrameRuntime,IMonsterPurs
         else if(slot==8 && field==source+0x24)actors.SetMotionRotation(actor,record.rotation);
         else throw std::logic_error("invalid pursuit source transform field");
     }
-    bool CheckProximity(MonsterBehaviorManagerState& s,std::uint32_t id,float) override {Match(s,id);return proximity.Check();}
+    bool CheckProximity(MonsterBehaviorManagerState& s,std::uint32_t id,float) override {
+        Match(s,id);
+        return !chase_disabled && proximity.Check();
+    }
     bool PlayerControlBusy() override {Match(token);return services.PlayerControlBusy();}
     bool CheckDistanceAndFlag(const MonsterBehaviorManagerState& s,std::uint32_t id,float) override {
         Match(s,id);
         // The native pursuit collision gate sends a pursuing monster back
         // when ActorControl's encounter protection is set. Do this before
         // the portable pursuit can dispatch a new combat from contact.
-        return services.PlayerControlBusy() || proximity.BeyondReturnThreshold();
+        return chase_disabled || services.PlayerControlBusy() || proximity.BeyondReturnThreshold();
     }
     bool CheckTargetReached(const MonsterBehaviorManagerState& s,std::uint32_t id,float) override {Match(s,id);return proximity.CheckReturnTargetReached();}
     void ProcessCollisionAndConfig(MonsterBehaviorManagerState& s,std::uint32_t id,float elapsed) override {Match(s,id);(void)paths.EnterReturn(elapsed);}
@@ -77,6 +80,8 @@ MonsterPursuitFrame::MonsterPursuitFrame(SceneMonsterInstances& a,SceneMonsterHa
 MonsterPursuitFrame::~MonsterPursuitFrame()=default;
 std::uint32_t MonsterPursuitFrame::AdvanceAfterGrid(float elapsed,std::uint32_t argument){return impl_->Advance(elapsed,argument);}
 void MonsterPursuitFrame::SetPursuitStopped(bool stopped,float elapsed){impl_->SetPursuitStopped(stopped,elapsed);}
+void MonsterPursuitFrame::SetChaseDisabled(bool disabled) noexcept {impl_->chase_disabled=disabled;}
+bool MonsterPursuitFrame::ChaseDisabled() const noexcept {return impl_->chase_disabled;}
 bool MonsterPursuitFrame::Failed() const {return impl_->failed;}
 bool MonsterPursuitFrame::Busy() const noexcept{return impl_->busy;}
 bool MonsterPursuitFrame::UsesWorld(const MonsterMovementWorld& world) const noexcept{return impl_->behavior.UsesWorld(world);}

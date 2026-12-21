@@ -73,11 +73,62 @@ static void CheckStrengthening(const OriginalDatabaseCatalogs& database,const Eq
  GameplayCrtRandom duplicateRandom([]{return 0u;});PortableStrengthening duplicateStrengthen(duplicate,duplicateItems,duplicatePlayers,duplicateRandom);
  Check(duplicateStrengthen.Apply(8002,duplicateTarget,ForgeOrigin::system).status==StrengthenStatus::success && duplicateItems.Count(first)==1);
 }
+static void CheckWornForge(const OriginalDatabaseCatalogs& database,const OriginalPlayerData& data){
+ // Recipe 8137 consumes one specific silk cloak (3604), not every copy.
+ PlayerRoster roster;
+ roster.Prepare(data.roles,data.upgrades,[](std::string_view){
+    Actor actor;actor.frames.resize(1);actor.mesh.vertices.resize(1);return actor;
+ });
+ PlayerEquipment players(roster,data.equipment);
+ Inventory items(database.properties);items.InitializeGameDataCategories({});items.AdjustMoney(400);
+ PortableForge forge(database.prescription_table,items,players);
+ Check(items.LearnPrescription(0,8137));
+ items.Add(3172,18);items.Add(3173,2);
+ Check(forge.Evaluate(8137,ForgeOrigin::shop).status==ForgeStatus::missing_material);
+ players.Add(2,3604);
+ const auto inactive=players.Instances().back().sequence;
+ Check(!players.CanUseForgeMaterial(inactive));
+ Check(forge.Evaluate(8137,ForgeOrigin::shop).status==ForgeStatus::missing_material);
+ Check(forge.Craft(8137,ForgeOrigin::shop,inactive).status==ForgeStatus::material_owner_unavailable);
+ Check(players.ChangePartyMembership(1,true));
+ players.Add(1,3604);
+ const auto selected=players.Instances().back().sequence;
+ const auto spare=players.Acquire(3604);
+ const auto slot=data.equipment.classes.at(data.equipment.definitions.at(3604).type);
+ const auto unchanged=[&]{
+    Check(items.Money()==400 && items.Count(3172)==18 && items.Count(3173)==2);
+    Check(players.Instances().size()==3 && players.CanUseForgeMaterial(spare));
+    Check(roster.Slots()[1].equipment.at(slot)==selected && roster.Slots()[2].equipment.at(slot)==inactive);
+    Check(players.CanUseForgeMaterial(selected));
+ };
+ Check(forge.Craft(8137,ForgeOrigin::shop).status==ForgeStatus::material_selection_required);
+ Check(forge.Evaluate(8137,ForgeOrigin::shop,selected).status==ForgeStatus::ready);
+ unchanged(); // Cancel after preview.
+ struct RefreshError {};
+ players.BindSceneRefresh([](auto,auto&,auto&,const auto&,auto){throw RefreshError{};});
+ try{(void)forge.Craft(8137,ForgeOrigin::shop,selected);Check(false);}catch(const RefreshError&){}
+ players.BindSceneRefresh({});
+ unchanged();
+ const auto result=forge.Craft(8137,ForgeOrigin::shop,selected);
+ Check(result.status==ForgeStatus::ready && result.product_sequence!=0);
+ Check(roster.Slots()[1].equipment.at(slot)==result.product_sequence && roster.Slots()[2].equipment.at(slot)==inactive);
+ Check(!players.CanUseForgeMaterial(selected) && players.CanUseForgeMaterial(spare));
+ Check(std::ranges::any_of(players.Instances(),[&](const auto& item){
+    return item.sequence==result.product_sequence && item.definition==3607;
+ }));
+ Check(items.Count(3172)==0 && items.Count(3173)==0 && items.Money()==320);
+ items.Add(3172,18);items.Add(3173,2);
+ const auto loose=forge.Craft(8137,ForgeOrigin::system,spare);
+ Check(loose.status==ForgeStatus::ready && !players.IsEquipped(loose.product_sequence));
+ Check(roster.Slots()[1].equipment.at(slot)==result.product_sequence && !players.CanUseForgeMaterial(spare));
+ Check(items.Money()==320 && players.Instances().size()==3);
+}
 int main(int argc,char** argv)try{
  if(argc!=2)throw std::invalid_argument("usage: portable_trade_tests <original gamedata>");
  auto database=ReadOriginalDatabasePackage(argv[1]);auto shops=ReadOriginalShopDatabasePackage(argv[1]);
  auto player_data=ReadOriginalPlayerData(database);ScriptGlobals globals{};globals[0]=20600;
  CheckStrengthening(database,player_data.equipment);
+ CheckWornForge(database,player_data);
  // Good.OPEN_CONDITION 28 is an index into the original shop pointer table,
  // not the script array index. Moonstone quest progress actually lives at 38.
  const auto moonstoneOffer=[&](std::uint32_t script28,std::uint32_t quest){

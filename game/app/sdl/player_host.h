@@ -46,6 +46,8 @@ public:
 #ifdef __ANDROID__
     virtual void PresentMovieSkip(std::uint64_t) {}
     virtual bool ConsumeMovieSkip(std::uint64_t) { return false; }
+    virtual void ReserveHudCorner(float,float) {}
+    virtual int PollCombatTilt(bool) { return 0; }
     virtual void PresentStorySpeed(bool) {}
     virtual void ReportSceneSampleMask(unsigned) {}
     virtual bool StorySpeedHeld() const { return false; }

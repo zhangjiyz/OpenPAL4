@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-#include "ui/cegui/cegui_vertex_processor.h"
+#include "ui/game/rectangle_vertex.h"
 
 namespace pal4 {
 

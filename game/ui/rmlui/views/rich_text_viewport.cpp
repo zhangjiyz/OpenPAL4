@@ -5,7 +5,7 @@
 #include "ui/rmlui/views/original_image.h"
 #include "ui/game/rich_text_layout.h"
 #include "ui/game/source_font_metrics.h"
-#include "ui/game/scrollbar_geometry.h"
+#include "mobile_scroll_controls.h"
 #include <RmlUi/Core.h>
 #include <algorithm>
 #include <cmath>
@@ -52,7 +52,7 @@ struct RichTextViewport::Impl {
         const float height=snapshot_.viewport_height,button=std::min(23.f,height/3),track=std::max(0.f,height-2*button);
         const auto found=p_.scroll_images.find("olxVertScrollbarxThumbNormalImage");
         const float natural=found!=p_.scroll_images.end()&&found->second.logical_width>0?32*found->second.logical_height/found->second.logical_width:17.333334f;
-        const float thumb=OriginalScrollbarThumbLength(track,natural),range=track-thumb;
+        const float thumb=detail::ScrollThumbLength(track,natural),range=track-thumb;
         return {button,thumb,range,button+(snapshot_.maximum>0?range*snapshot_.scroll/snapshot_.maximum:0)};
     }
     Part Hit() const{
@@ -61,7 +61,7 @@ struct RichTextViewport::Impl {
         const auto g=Geometry();const float y=y_-r[1];
         if(y<g.button)return Part::up;
         if(y>=snapshot_.viewport_height-g.button)return Part::down;
-        if(y>=g.top&&y<g.top+g.thumb)return Part::thumb;
+        if(detail::ScrollThumbHit(y,g.top,g.thumb))return Part::thumb;
         return Part::track;
     }
     std::string Skin(const std::string& key) const{

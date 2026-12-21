@@ -2,6 +2,12 @@
 
 服务109（`giAddPlayerEquip`）通过公共 `PlayerEquipment` 调用已有 `ScriptPlayerEquipment::Add`（0x5D5200）和 `InventoryItemSlots`。本轮在IDA重查原回调与0x4C44A0、0x43F4B0，保持“创建实例 → 按分类选槽 → 写入实例序号 → 重算属性”的顺序。
 
+## 熔铸的装备材料
+
+普通熔铸与换装不同：按原版 0x590FB0 → 0x590AE0，确认时只消耗选定序号。若在队成员穿戴该件，先将产物写回同一槽、重算属性，再删除旧实例；若选择背包散件，产物也留在背包。离队成员的装备不可选。没有可用实例时提示缺材料，不进入空选择页。预览或取消不扣款、不扣材料。
+
+`pal4_portable_trade_tests <gamedata>` 以配方 8137（丝缎披风 3604 → 3607）覆盖上述行为及属性刷新失败时的回滚。
+
 ## 数据与所有权
 
 章节宿主直接读取用户 `database.cpk` 中的 Equip 和 EquipRelation，转换在内存完成。旧 `prepare_android_equipment.py` 可用于开发对照，不是章节运行的前置步骤。保留整数和浮点位模式，GBK文本转UTF-8。

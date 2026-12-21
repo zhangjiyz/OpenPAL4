@@ -33,6 +33,7 @@ public:
     // Used during full Combat group teardown, before actor leases retire.
     void ClearOwnedEffects();
     void MarkSkillChanged(std::uint32_t actor);
+    void ReplaceDynamicSkill(std::uint32_t actor,std::int32_t key,std::string_view resource,std::string_view hook);
     void ReleaseDynamicSkill(std::uint32_t actor,std::int32_t key);
     bool Uses(const CombatActorRegistry&) const noexcept;
     void RetireAll();

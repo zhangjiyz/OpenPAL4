@@ -337,6 +337,22 @@ int main(int argc,char** argv){try{
         Check(result.str().find("\"end_observed_complete\":true")!=std::string::npos,"NPC end did not observe actual completion");
     }
     {
+        // Q03/XN03 func2013: a looping action, then End and hide before the
+        // same IMM batch waits. The hidden actor will never reach a wrap.
+        auto isolated=Fixture();SceneNpcs owners(isolated,[](auto)->std::optional<std::vector<std::uint8_t>>{return {};});
+        NpcActions tasks(owners);auto* playback=owners.Playback(0);
+        Check(!tasks.Start({9,5},"NPC","J01",0,false).suspend,"loop unexpectedly suspended");
+        owners.Advance(.2f);tasks.Advance(.2f);
+        Check(playback->Action()=="J01" && !playback->Completed(),"expected mid-clip NPC");
+        Check(tasks.End({9,6},"NPC").suspend && owners.SetVisible("NPC",false),"end and hide failed");
+        const auto done=tasks.Advance(0);
+        Check(done.size()==1 && done[0].token==ScriptToken{9,6} && done[0].error.empty(),"hidden NPC blocked pending end");
+        Check(!owners.States()[0].active && playback->Action()=="C01" && playback->RestartFlag()==1,"hidden end failed to restore idle");
+        owners.Advance(.2f);
+        Check(playback->Time()==0 && tasks.Advance(.2f).empty(),"hidden idle advanced or end completed twice");
+        Check(owners.SetVisible("NPC",true) && playback->Action()=="C01","reshown NPC retained stale action");
+    }
+    {
         auto isolated=Fixture();isolated.catalog.npcs[0].position[1]=0;
         SceneNpcs owners(isolated,[](auto)->std::optional<std::vector<std::uint8_t>>{return {};});
         {

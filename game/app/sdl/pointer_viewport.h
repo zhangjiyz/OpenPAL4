@@ -1,6 +1,8 @@
 #pragma once
 #include <SDL.h>
-#ifdef __SWITCH__
+#ifdef __ANDROID__
+#include "../../ports/android/android_surface_size.h"
+#elif defined(__SWITCH__)
 #include "../../ports/switch/tap.h"
 #endif
 
@@ -12,6 +14,8 @@ inline void PointerSize(SDL_Window *window, int *width, int *height) {
     (void)window;
     *width = switch_game::touchWidth;
     *height = switch_game::touchHeight;
+#elif defined(__ANDROID__)
+    if(!android::surfaceSize.Read(*width,*height))SDL_GetWindowSize(window,width,height);
 #else
     SDL_GetWindowSize(window, width, height);
 #endif

@@ -2,6 +2,8 @@
 
 #include "vulkan_host.h"
 
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <span>
 
@@ -11,7 +13,25 @@ struct HostPolicy {
     std::uint32_t apiVersion;
     bool recoverSurfaceLoss{};
     bool compositorHandlesOrientation{};
+    bool followDrawableSize{};
 };
+
+// Android's compositor may keep presenting an old buffer scaled to a newly
+// laid-out SurfaceView. Request the measured size within the WSI limits.
+// Preserve fixed desktop extents and never turn a suspended surface into 1x1.
+constexpr VkExtent2D SwapchainSize(const VkSurfaceCapabilitiesKHR& caps,VkExtent2D drawable,
+                                   bool followDrawableSize) noexcept {
+    const auto current=caps.currentExtent;
+    if(!current.width || !current.height)return {};
+    if(!followDrawableSize && current.width!=std::numeric_limits<std::uint32_t>::max())return current;
+    if(!drawable.width || !drawable.height || caps.minImageExtent.width>caps.maxImageExtent.width ||
+       caps.minImageExtent.height>caps.maxImageExtent.height)return {};
+    return {std::clamp(drawable.width,caps.minImageExtent.width,caps.maxImageExtent.width),
+            std::clamp(drawable.height,caps.minImageExtent.height,caps.maxImageExtent.height)};
+}
+constexpr bool DrawableChanged(VkExtent2D previous,VkExtent2D next) noexcept {
+    return previous.width!=next.width || previous.height!=next.height;
+}
 
 // A compositor rotating an identity swapchain may report SUBOPTIMAL on
 // every frame. Recreating an identical swapchain cannot change that.

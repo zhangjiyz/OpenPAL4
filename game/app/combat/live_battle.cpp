@@ -146,5 +146,8 @@ void ChapterCombatLiveBattle::AdvanceActors(float dt){
 }
 void ChapterCombatLiveBattle::ReleaseConsoleActivity(){impl_->ReleaseConsoleActivity();}
 void ChapterCombatLiveBattle::CloseFlow(){impl_->CloseFlow();}
+void ChapterCombatLiveBattle::BindPrepare(std::function<void(std::uint32_t)> callback){
+    impl_->flow->BindPrepare(std::move(callback));
+}
 void ChapterCombatLiveBattle::Close(){impl_->Close();}
 }

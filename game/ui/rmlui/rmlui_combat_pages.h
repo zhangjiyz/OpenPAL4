@@ -28,6 +28,8 @@ public:
     void SecondaryAction(const portable::ControlPointerEvent& event);
 #endif
     void SetVisible(Page,bool);
+    // Read-only target hint; zero clears selection. Does not acquire input or a modal.
+    void ShowMonsterInfo(const portable::CombatActorRegistry&,std::uint32_t target);
     void SetModal(std::shared_ptr<portable::ControlPageView>);
     void Draw(float elapsed);
     void PointerMove(float x,float y);
@@ -41,6 +43,7 @@ private:
     std::array<Input,4> inputs_;
     std::shared_ptr<portable::ControlPageView> modal_;
     std::optional<std::size_t> hovered_,captured_;
+    std::optional<std::int32_t> monsterInfoRecord_;
     bool modalCaptured_{};
 };
 }

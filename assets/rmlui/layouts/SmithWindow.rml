@@ -3,10 +3,20 @@
     <link type="text/rcss" href="../side_captions.rcss" />
     <link type="text/rcss" href="../inventory_list.rcss" />
     <link type="text/rcss" href="../text_sprites.rcss" />
+    <style>
+      /* Keep the 800x600 offsets at 4:3 and move the stacks independently
+         on wider screens without stretching their text or skins. */
+      #canvas.smith-viewport .source-layer { left:0; margin-left:0; width:100%; }
+      #canvas [data-name="WindowEquipment"] { left:32%; margin-left:-248dp; }
+      #canvas [data-name="WindowEquipmentInfo"], #canvas [data-name="WindowEquipmentAttr"] { left:32%; margin-left:-217dp; }
+      #canvas [data-name="WindowPrescription"] { left:68%; margin-left:-206dp; }
+      #canvas [data-name="WindowPrescriptionInfo"], #canvas [data-name="WindowPrescriptionAttr"] { left:68%; margin-left:-175dp; }
+      #canvas [data-name="StaticImageSystemBar"] { width:auto; right:68dp; }
+    </style>
   </head>
   <body>
     <div id="viewport">
-      <div id="canvas" class="viewport-canvas">
+      <div id="canvas" class="viewport-canvas smith-viewport">
         <div data-source-control="Root" class="widget image fill-viewport" data-layout-owned="left top width height">
           <div class="source-layer">
             <div data-source-control="WindowEquipmentInfo" />

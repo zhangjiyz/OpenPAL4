@@ -1,4 +1,5 @@
 #include "core/characters/player_free_movement.h"
+#include "core/session/modern_gamepad.h"
 #include "core/compat/rw_math_compat.h"
 #include "core/characters/actor_vector_movement.h"
 #include "core/characters/actor_control_discrete_movement.h"
@@ -167,8 +168,11 @@ bool PlayerFreeMovement::AdvanceVector(Point3 direction,float elapsed,bool moder
     Require(*s.controller.State().actor==s.players.Leader(),"free movement controller and leader differ");
     Require(modern || s.controller.State().input.event_mode==0,"free movement called in event input mode");
     s.index=*s.controller.State().actor;s.direction=direction;s.direct_direction=direct;++s.dispatches;
-    const bool accepted=pal4::DispatchActorVectorMovement(elapsed,s);
-    if(accepted){++s.accepted;s.phase="accepted";if(modern)s.services.UpdateGrid(s.players.Slots()[s.index].position,s.players.Slots()[s.index].rotation);}else{++s.rejected;s.phase="rejected";}
+    const bool stick=modern && !direct;
+    const bool accepted=stick?DispatchModernGamepadStep(elapsed,s):pal4::DispatchActorVectorMovement(elapsed,s);
+    if(accepted){++s.accepted;s.phase="accepted";}else{++s.rejected;s.phase="rejected";}
+    if(modern && (accepted || stick))
+        s.services.UpdateGrid(s.players.Slots()[s.index].position,s.players.Slots()[s.index].rotation);
     return accepted;
 }
 bool PlayerFreeMovement::AdvanceDiscrete(std::uint32_t command,float elapsed,bool any_input){

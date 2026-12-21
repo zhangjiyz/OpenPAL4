@@ -40,6 +40,7 @@ public:
     CombatStuntActions& Stunt();
     CombatPropertyActions* Property() noexcept;
     void DrainSummons();
+    void BindPrepare(std::function<void(std::uint32_t)> callback);
     void Close();
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };

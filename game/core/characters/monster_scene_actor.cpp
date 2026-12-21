@@ -95,6 +95,8 @@ MonsterEncounterStorage& MonsterSceneActor::Encounter(){impl_->RequireOpen();ret
 std::uint32_t MonsterSceneActor::EnterPursuit(std::uint32_t target){
     auto& s=*impl_;s.RequireOpen();
     if(s.rendering || s.frame->Busy() || s.motion->Busy())throw std::logic_error("monster pursuit entry during actor activity");
+    // Nearby allies can also be recruited directly, without a proximity check.
+    if(s.frame->ChaseDisabled())return 0u;
     return s.behavior->EnterPursuit(s.state,s.manager,target,s.storage,[&s](auto record){return s.encounter->ReleaseHistoryRecord(record);});
 }
 std::uint32_t MonsterSceneActor::ManagerToken() const noexcept{return impl_->manager;}

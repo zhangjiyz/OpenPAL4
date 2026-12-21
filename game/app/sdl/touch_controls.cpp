@@ -21,14 +21,12 @@ void TouchControls::Configure(int width, int height, TouchControlMode mode, bool
     const float scale = static_cast<float>(std::min(width, height));
     const float buttonX = width - .245f * scale;
     const float buttonY = height - .250f * scale;
-    const float pitch = .105f * scale;
-    const float stickX = mode == TouchControlMode::combat ? .23f : .445f;
-    layout_ = {width, height, .095f * scale, .045f * scale,
-               {stickX * scale, height - .225f * scale},
+    const float pitch = (largerButtons_ ? .125f : .105f) * scale;
+    layout_ = {width, height, .095f * scale, (largerButtons_ ? .055f : .045f) * scale,
                {{{buttonX, buttonY + pitch}, {buttonX + pitch, buttonY},
                  {buttonX - pitch, buttonY}, {buttonX, buttonY - pitch}}}};
     if(mode==TouchControlMode::field){
-        layout_.buttonRadius=.052f*scale;
+        layout_.buttonRadius=(largerButtons_ ? .06f : .052f)*scale;
         layout_.buttonCenters[0]={width-.16f*scale,height-.20f*scale};
         layout_.buttonCenters[3]={width-.30f*scale,height-.20f*scale};
     }
@@ -73,6 +71,7 @@ void TouchControls::Cancel() {
         Pointer(SDL_MOUSEBUTTONUP, {-1.f, -1.f});
     }
     pointer_.reset();
+    assistedButton_.reset();
     stick_.reset();
     look_.reset();
     buttons_ = {};
@@ -81,19 +80,20 @@ void TouchControls::Cancel() {
 }
 
 void TouchControls::MoveStick(TouchControlPoint point) {
-    const float x = point.x - stickOrigin_.x, y = point.y - stickOrigin_.y;
+    const float x = point.x - stick_->start.x, y = point.y - stick_->start.y;
     const float distance = std::hypot(x, y);
     const float radius = layout_.stickRadius;
     const float travel = .72f * radius;
     const float visualScale = distance > travel ? travel / distance : 1.f;
-    knob_ = {stickCenter_.x + x * visualScale, stickCenter_.y + y * visualScale};
+    knob_ = {stick_->start.x + x * visualScale, stick_->start.y + y * visualScale};
     const float strength = std::clamp(distance / travel, 0.f, 1.f);
     // The gameplay analog path already has a radial dead zone.
     movement_ = distance > 0.f ? TouchControlPoint{x / distance * strength, -y / distance * strength}
                                : TouchControlPoint{};
 }
 
-bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer) {
+bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer,
+                           std::optional<TouchControlPoint> assistedButton) {
     const bool down = event.type == SDL_FINGERDOWN;
     const bool up = event.type == SDL_FINGERUP;
     if (!down && !up && event.type != SDL_FINGERMOTION) return false;
@@ -104,9 +104,19 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer) {
         std::clamp(touch.x * layout_.width, 0.f, static_cast<float>(layout_.width - 1)),
         std::clamp(touch.y * layout_.height, 0.f, static_cast<float>(layout_.height - 1))};
 
-    if (stick_ && stick_->Matches(touch)) {
-        if (up) { stick_.reset(); movement_ = {}; }
-        else if (!down) MoveStick(point);
+    if (stick_ && stick_->finger.Matches(touch)) {
+        auto& gesture = *stick_;
+        if (Distance(point, gesture.start) > .08f * layout_.stickRadius) gesture.moved = true;
+        if (up) {
+            // A left-side enemy or command can still be tapped. Once dragged,
+            // even returning to the origin must never confirm a combat target.
+            if (mode_ == TouchControlMode::combat && !gesture.moved && !pointer_) {
+                Pointer(SDL_MOUSEBUTTONDOWN, gesture.start);
+                Pointer(SDL_MOUSEBUTTONUP, point);
+            }
+            stick_.reset();
+            movement_ = {};
+        } else if (!down && gesture.moved) MoveStick(point);
         return true;
     }
     for (auto& button : buttons_) {
@@ -133,15 +143,26 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer) {
         return true;
     }
     if (pointer_ && pointer_->Matches(touch)) {
-        if (up) { Pointer(SDL_MOUSEBUTTONUP, point); pointer_.reset(); }
-        else if (!down) Pointer(SDL_MOUSEMOTION, point);
+        // A slight finger tremor should not cancel a near miss, but a real
+        // drag must be free to leave the button. Never retarget on release.
+        if (assistedButton_ && Distance(point,pointerStart_)>.16f*layout_.stickRadius)
+            assistedButton_.reset();
+        const auto routed=assistedButton_.value_or(point);
+        if (up) { Pointer(SDL_MOUSEBUTTONUP, routed); pointer_.reset(); assistedButton_.reset(); }
+        else if (!down) Pointer(SDL_MOUSEMOTION, routed);
         return true;
     }
     if (!down) return true;
 
     const Finger finger{touch.touchId, touch.fingerId};
     if(mode_==TouchControlMode::field && preferHudPointer){
-        if(!pointer_){pointer_=finger;Pointer(SDL_MOUSEBUTTONDOWN,point);}
+        if(!pointer_){
+            pointer_=finger;
+            // HUD contacts bypass MobileButtonTarget. Give them the same
+            // small tremor tolerance without turning a real drag into a tap.
+            if(largerButtons_){pointerStart_=point;assistedButton_=point;}
+            Pointer(SDL_MOUSEBUTTONDOWN,point);
+        }
         return true;
     }
     if (mode_ != TouchControlMode::pointer) {
@@ -153,19 +174,28 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer) {
                 return true;
             }
         }
+    }
+    // Overlay buttons are in front of the document, but a document button
+    // (including its touch margin) takes precedence over movement gestures.
+    if(assistedButton){
+        if(!pointer_){
+            pointer_=finger;
+            pointerStart_=point;
+            assistedButton_=assistedButton;
+            Pointer(SDL_MOUSEBUTTONDOWN,*assistedButton);
+        }
+        return true;
+    }
+    if (mode_ != TouchControlMode::pointer) {
+        const bool field = mode_ == TouchControlMode::field;
         const float scale = std::min(layout_.width, layout_.height);
-        const auto origin = layout_.stickCenter;
-        // Field input clears the minimap; combat input clears the party UI.
-        if (point.x >= (field ? .32f : .08f) * scale && point.x <= (field ? .80f : .44f) * scale &&
-            point.x < .45f * layout_.width && point.y >= layout_.height - .43f * scale &&
-            point.y <= layout_.height - .08f * scale) {
-            if (!stick_) {
-                stick_ = finger;
-                stickOrigin_ = point;
-                stickCenter_ = {std::clamp(point.x, origin.x - .03f * scale, origin.x + .14f * scale),
-                                std::clamp(point.y, origin.y - .13f * scale, origin.y + .07f * scale)};
-                knob_ = stickCenter_;
-            }
+        // HUD and action buttons take priority. First contact owns the stick
+        // until release, even across the screen midpoint; never snap its base.
+        if (point.x < .5f * layout_.width) {
+            if (stick_) return true;
+            stick_ = Gesture{finger, point, point};
+            knob_ = point;
+            movement_ = {};
             return true;
         }
         // Keep the upper-right HUD buttons on the normal pointer path.
@@ -180,7 +210,7 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer) {
 }
 
 TouchControlsVisual TouchControls::Visual() const {
-    const auto center = stick_ ? stickCenter_ : layout_.stickCenter;
+    const auto center = stick_ ? stick_->start : TouchControlPoint{};
     TouchControlsVisual result{mode_ != TouchControlMode::pointer, stick_.has_value(), center,
                                stick_ ? knob_ : center, {}, mode_ == TouchControlMode::combat,
                                mode_==TouchControlMode::field && (fieldJumpAvailable_ || buttons_[3].has_value())};

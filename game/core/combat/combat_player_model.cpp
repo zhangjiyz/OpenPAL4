@@ -37,7 +37,7 @@ struct CombatPlayerModel::Impl {
     CombatSkillCollection skills;
     std::uint32_t facet_state{},turn_count{};
     std::unique_ptr<CombatDamageProperty> damage;
-    bool rebuilding{};
+    bool rebuilding{},debug_one_hit_kill{};
     std::unique_ptr<CombatPlayerModelCache> cache;
     bool cache_claimed{};
     Impl(const PlayerSlot& player,std::span<const EquipmentInstance> inventory,std::string name,ICombatLiveStatEvents& events)
@@ -207,6 +207,8 @@ void CombatPlayerModel::SetIndexedStat(std::uint32_t index,std::int32_t value) {
 void CombatPlayerModel::LockCurrentHealthForTest(std::int32_t value) {
     impl_->stats.LockCurrentHealthForTest(value);
 }
+void CombatPlayerModel::SetDebugOneHitKill(bool enabled) noexcept{impl_->debug_one_hit_kill=enabled;}
+bool CombatPlayerModel::DebugOneHitKill() const noexcept{return impl_->debug_one_hit_kill;}
 void CombatPlayerModel::SetDebugHealthFloor(std::int32_t value) {
     impl_->stats.SetDebugHealthFloor(value);
 }

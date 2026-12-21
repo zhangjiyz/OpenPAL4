@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <functional>
 namespace pal4 {class NativeScriptEventRouter;}
 namespace pal4::portable {
 class ChapterCombatSystemOwner;class CombatActorActionEvents;class CombatActorStateQueries;
@@ -28,6 +29,7 @@ public:
     CombatActionEndOwner& operator=(const CombatActionEndOwner&)=delete;
     void BindDeath(ChapterCombatStatsActors&,ICombatDeathExitServices&);
     void MonsterFled(std::uint32_t actor);
+    void BindPrepare(std::function<void(std::uint32_t)> callback);
     void Close();
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };

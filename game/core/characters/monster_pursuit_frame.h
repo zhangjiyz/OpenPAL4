@@ -31,6 +31,10 @@ public:
     // Original 433830/433800: stopping an active chase enters its real return
     // path immediately; clearing the flag does not reset the movement state.
     void SetPursuitStopped(bool stopped,float elapsed);
+    // Independent from temporary script/controller protection. Applied on the
+    // next AI tick, before path motion or pursuit contact can run.
+    void SetChaseDisabled(bool disabled) noexcept;
+    [[nodiscard]] bool ChaseDisabled() const noexcept;
     bool Failed() const;
     bool Busy() const noexcept;
     bool UsesWorld(const MonsterMovementWorld&) const noexcept;

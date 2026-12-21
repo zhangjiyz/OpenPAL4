@@ -40,7 +40,42 @@ int main() {
     Check(!controls.PopPointer(event) && !controls.Visual().visible, "menu was treated as a field control");
 
     controls.Configure(1600, 720, TouchControlMode::field);
-    const auto stick = controls.Layout().stickCenter;
+    for (auto origin : {TouchControlPoint{15, 610}, TouchControlPoint{790, 170}, TouchControlPoint{95, 350}}) {
+        Finger(controls, SDL_FINGERDOWN, 1, origin.x, origin.y);
+        const auto view = controls.Visual();
+        Check(view.stickActive && std::abs(view.stickCenter.x-origin.x)<.01f &&
+              std::abs(view.stickCenter.y-origin.y)<.01f && view.stickCenter==view.stickKnob &&
+              controls.Movement()==TouchControlPoint{}, "floating stick snapped or drifted on press");
+        Finger(controls, SDL_FINGERMOTION, 1, origin.x+90, origin.y);
+        Check(controls.Visual().stickCenter==view.stickCenter && controls.Movement().x>.99f,
+              "floating stick lost its origin");
+        Finger(controls, SDL_FINGERUP, 1, origin.x+90, origin.y);
+        Check(!controls.Visual().stickActive && !controls.PopPointer(event), "drag leaked into UI");
+    }
+    const TouchControlPoint stick{300,550};
+    TouchControls large(true);
+    large.Configure(1600,720,TouchControlMode::field,true);
+    Check(large.Layout().buttonRadius>controls.Layout().buttonRadius,"mobile buttons did not grow");
+    SDL_Event press{};press.type=SDL_FINGERDOWN;
+    press.tfinger.x=large.Layout().buttonCenters[0].x/1600.f;
+    press.tfinger.y=large.Layout().buttonCenters[0].y/720.f;
+    large.Handle(press,false,TouchControlPoint{20,20});
+    Check(large.TakePress(TouchButton::a) && !large.PopPointer(event),"assist stole overlaid interact button");
+    large.Cancel();
+    press.tfinger.touchId=1;press.tfinger.x=.0625f;press.tfinger.y=.125f;
+    large.Handle(press,true);
+    Check(large.PopPointer(event) && event.type==SDL_MOUSEBUTTONDOWN && event.button.x==100,
+          "HUD press was swallowed by stick");
+    Finger(large,SDL_FINGERUP,0,98,90);
+    Check(large.PopPointer(event) && event.type==SDL_MOUSEBUTTONUP && event.button.x==100,
+          "edge jitter lost HUD release");
+    large.Handle(press,true);
+    CheckPointer(large,SDL_MOUSEBUTTONDOWN);
+    Finger(large,SDL_FINGERMOTION,0,160,90);
+    CheckPointer(large,SDL_MOUSEMOTION);
+    Finger(large,SDL_FINGERUP,0,98,90);
+    Check(large.PopPointer(event) && event.type==SDL_MOUSEBUTTONUP && event.button.x==98,
+          "returning from a drag reattached the original HUD button");
     const auto a = controls.Layout().buttonCenters[0];
     Finger(controls, SDL_FINGERDOWN, 1, stick.x, stick.y);
     Finger(controls, SDL_FINGERDOWN, 2, 1020, 290);
@@ -76,14 +111,19 @@ int main() {
     Check(controls.Movement().y == 0.f && !controls.Visual().visible, "opening a modal did not release touch controls");
 
     controls.Configure(1600, 720, TouchControlMode::combat);
-    const auto battleStick = controls.Layout().stickCenter;
+    const TouchControlPoint battleStick{620,190};
+    Finger(controls, SDL_FINGERDOWN, 7, battleStick.x, battleStick.y);
+    Finger(controls, SDL_FINGERUP, 7, battleStick.x, battleStick.y);
+    CheckPointer(controls, SDL_MOUSEBUTTONDOWN);
+    CheckPointer(controls, SDL_MOUSEBUTTONUP);
     const auto battleB = controls.Layout().buttonCenters[1];
     Finger(controls, SDL_FINGERDOWN, 7, battleStick.x, battleStick.y);
     Finger(controls, SDL_FINGERMOTION, 7, battleStick.x + 80, battleStick.y);
     Check(controls.Visual().combat && controls.Movement().x > .99f, "combat stick cannot select to the right");
     Finger(controls, SDL_FINGERMOTION, 7, battleStick.x - 80, battleStick.y);
     Check(controls.Movement().x < -.99f, "combat stick cannot select to the left");
-    Finger(controls, SDL_FINGERUP, 7, battleStick.x - 80, battleStick.y);
+    Finger(controls, SDL_FINGERUP, 7, battleStick.x, battleStick.y);
+    Check(!controls.PopPointer(event), "combat drag confirmed an enemy");
     Finger(controls, SDL_FINGERDOWN, 8, battleB.x, battleB.y);
     Finger(controls, SDL_FINGERUP, 8, battleB.x, battleB.y);
     Check(controls.TakePress(TouchButton::b), "combat B tap was not delivered");

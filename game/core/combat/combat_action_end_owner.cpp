@@ -20,6 +20,7 @@
 namespace pal4::portable {
 struct CombatActionEndOwner::Impl final:pal4::ICombatActorActionEndRuntime,
     pal4::ICombatActorReplacementRuntime,pal4::ICombatActorReadyRosterRuntime {
+    std::function<void(std::uint32_t)> prepare;
     struct Cursor{std::vector<std::uint32_t> actors;std::size_t pos{};};
     ChapterCombatSystemOwner& system;CombatStartOwner& start;CombatActorActionEvents& events;
     CombatActorStateQueries& states;CombatActorTurnServices& turns;CombatSystemManagerEvents& manager;pal4::NativeScriptEventRouter& router;
@@ -29,7 +30,13 @@ struct CombatActionEndOwner::Impl final:pal4::ICombatActorActionEndRuntime,
          CombatActorTurnServices& t,CombatSystemManagerEvents& m,pal4::NativeScriptEventRouter& r):system(s),start(st),events(e),states(q),turns(t),manager(m),router(r){
         owner=system.Memory().Allocate(140u);
         try{subscription=router.Subscribe(router.Key("ae_end_action"),2u,[this](auto p){Handle(p);});
-            prepare_subscription=router.Subscribe(router.Key("combat_prepare"),3u,[this](auto){if(closed || busy)throw std::logic_error("Combat outcome prepare reentered");system.Memory().WriteByte(owner+136u,0u);});
+            prepare_subscription=router.Subscribe(router.Key("combat_prepare"),3u,[this](auto token){
+                if(closed || busy)throw std::logic_error("Combat outcome prepare reentered");
+                busy=true;
+                struct Guard{bool& busy;~Guard(){busy=false;}} guard{busy};
+                system.Memory().WriteByte(owner+136u,0u);
+                if(prepare)prepare(token);
+            });
         }catch(...){if(subscription)(void)router.Unsubscribe(subscription);(void)system.Memory().Free(owner);throw;}
     }
     ~Impl(){try{Close();}catch(...){std::terminate();}}
@@ -165,5 +172,9 @@ CombatActionEndOwner::CombatActionEndOwner(ChapterCombatSystemOwner& s,CombatSta
 CombatActionEndOwner::~CombatActionEndOwner()=default;
 void CombatActionEndOwner::BindDeath(ChapterCombatStatsActors& records,ICombatDeathExitServices& services){impl_->BindDeath(records,services);}
 void CombatActionEndOwner::MonsterFled(std::uint32_t actor){impl_->MonsterFled(actor);}
+void CombatActionEndOwner::BindPrepare(std::function<void(std::uint32_t)> callback){
+    if(!callback || impl_->closed || impl_->prepare)throw std::logic_error("Combat prepare already bound or unavailable");
+    impl_->prepare=std::move(callback);
+}
 void CombatActionEndOwner::Close(){impl_->Close();}
 }

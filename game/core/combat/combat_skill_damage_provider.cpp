@@ -45,6 +45,9 @@ struct CombatSkillDamageProvider::Impl final:ICombatNumericActorAccess,IActorDam
     double Reduction(CombatNumericActorHandle a,std::uint32_t i)override{return ActorDamageAccessors::GetFloat440(Address(a),std::bit_cast<std::int32_t>(i),*this);}
     std::uint32_t Race(CombatNumericActorHandle a)override{return Word(Id(a),0u);}
     bool HalfDamage(CombatNumericActorHandle a)override{return Word(Id(a),80u)==1u;}
+    std::int32_t AddAttackHealth(CombatNumericActorHandle source,CombatNumericActorHandle target,std::int64_t delta)override{
+        return skills.Property(Id(target)).AddAttackHealth(Id(source),delta);
+    }
     std::int32_t AddCurrentStat(CombatNumericActorHandle a,std::uint32_t i,std::int64_t delta)override{
         const auto id=Id(a);
         const auto sum=std::bit_cast<std::uint32_t>(CurrentStat(a,i))+static_cast<std::uint32_t>(delta);

@@ -19,7 +19,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.content.pm.ApplicationInfo;
 import android.os.Build;
 import android.system.ErrnoException;
@@ -31,6 +30,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -38,7 +38,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Locale;
 
 public final class VulkanActivity extends SDLActivity {
     // JNI (I)V. Cache the supported sample bits, never the temporary launch choice.
@@ -64,35 +63,89 @@ public final class VulkanActivity extends SDLActivity {
     private boolean allowMenu, feedbackVisible, librariesLoaded;
     private static final String STORY_AUTO_ADVANCE = "story_auto_advance";
     private static final String STORY_AUTO_SPEED = "story_auto_speed";
+    private static native void nativeSetMobileUi(boolean enabled);
+    private static native void nativeSurfaceSize(int width, int height);
+
+    @Override
+    protected SDLSurface createSDLSurface(android.content.Context context) {
+        nativeSurfaceSize(0, 0);
+        return new SDLSurface(context) {
+            @Override
+            protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+                super.onSizeChanged(w, h, oldW, oldH);
+                nativeSurfaceSize(w, h);
+            }
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                // SDL normalizes MotionEvent using the last buffer size. During
+                // immersive/inset changes that buffer can lag behind the view.
+                if (getWidth() <= 0 || getHeight() <= 0) return true;
+                mWidth = getWidth();
+                mHeight = getHeight();
+                return super.onTouch(view, event);
+            }
+        };
+    }
+    static native void nativeCombatTilt(long session, int direction);
+    private CombatTiltSensor combatTilt;
+    private long combatTiltSession;
+
+    // The game thread sends transitions only. Sensor callbacks and registration
+    // share the UI thread, including pause/focus-loss cancellation.
+    public void updateCombatTiltFromNative(long session) {
+        runOnUiThread(() -> {
+            combatTiltSession = session;
+            syncCombatTilt();
+        });
+    }
+
+    private void syncCombatTilt() {
+        if (combatTilt != null) combatTilt.select(movieActivityResumed && hasWindowFocus()
+            && !isFinishing() && !isDestroyed() ? combatTiltSession : 0);
+    }
+
     private static native void nativeSetStoryAutoAdvance(boolean enabled);
     private static native void nativeSetStoryAutoSpeed(boolean enabled);
     private static final String DEBUG_EXPANDED = "debug.expanded";
     private static final String DEBUG_LOCKED = "debug.locked";
+    private static final String DEBUG_NO_CHASE = "debug.no_chase", DEBUG_LETHAL = "debug.lethal";
+    private boolean noChase, oneHit;
     private boolean debugExpanded, healthLocked, restoreLock;
     private static native void nativeDebugAction(int action);
     private long displayedStorySpeedToken;
     private static native void nativeSetStorySpeedHeld(long token, boolean held);
     private long displayedMovieId;
     private boolean movieActivityResumed;
-    private TextView fpsView;
-    private boolean showFps;
+    private FrameRateOverlay fpsView;
+    // RmlUi provides viewport fractions, not Android density-independent pixels.
+    private float hudWidth, hudHeight;
+
+    public void reserveHudCornerFromNative(float width, float height) {
+        runOnUiThread(() -> {
+            hudWidth = width;
+            hudHeight = height;
+            positionFps();
+        });
+    }
+
+    private void positionFps() {
+        if (fpsView != null && fpsView.getParent() instanceof View) {
+            View parent = (View) fpsView.getParent();
+            float right = hudWidth * parent.getWidth() + dp(6);
+            fpsView.setTranslationX(hudWidth > 0 ? Math.max(0, right - fpsView.getLeft()) : 0);
+        }
+        if (debugMenu != null) debugMenu.position();
+    }
+
+    private boolean showFps, showGraph;
     private boolean fpsSampling;
-    private long fpsSampleTime;
-    private int fpsSampleFrames;
     private static native int nativePresentedFrameCount();
-    private static final long FPS_SAMPLE_MS = 500;
     private final Runnable sampleFps = new Runnable() {
         @Override public void run() {
             if (!fpsSampling || fpsView == null) return;
-            final long now = SystemClock.elapsedRealtime();
-            final int frames = nativePresentedFrameCount();
-            final long elapsed = now - fpsSampleTime;
-            // Integer subtraction wraps along with the unsigned native counter.
-            if (elapsed > 0) fpsView.setText(String.format(Locale.ROOT, "%.1f FPS",
-                (frames - fpsSampleFrames) * 1000.0 / elapsed));
-            fpsSampleTime = now;
-            fpsSampleFrames = frames;
-            fpsView.postDelayed(this, FPS_SAMPLE_MS);
+            fpsView.sample(nativePresentedFrameCount(), SystemClock.elapsedRealtime());
+            fpsView.postDelayed(this, FrameRateHistory.SAMPLE_MS);
         }
     };
     private static native void nativeRequestMovieSkip(long movieId);
@@ -150,6 +203,8 @@ public final class VulkanActivity extends SDLActivity {
         if (savedInstanceState != null) {
             debugExpanded = savedInstanceState.getBoolean(DEBUG_EXPANDED);
             restoreLock = savedInstanceState.getBoolean(DEBUG_LOCKED);
+            noChase = savedInstanceState.getBoolean(DEBUG_NO_CHASE);
+            oneHit = savedInstanceState.getBoolean(DEBUG_LETHAL);
         }
         scheduleImmersive();
     }
@@ -158,6 +213,8 @@ public final class VulkanActivity extends SDLActivity {
     protected void onSaveInstanceState(Bundle state) {
         state.putBoolean(DEBUG_EXPANDED, debugExpanded);
         state.putBoolean(DEBUG_LOCKED, healthLocked || restoreLock);
+        state.putBoolean(DEBUG_NO_CHASE, noChase);
+        state.putBoolean(DEBUG_LETHAL, oneHit);
         super.onSaveInstanceState(state);
     }
 
@@ -165,6 +222,10 @@ public final class VulkanActivity extends SDLActivity {
     protected void onResume() {
         super.onResume();
         movieActivityResumed = true;
+        syncCombatTilt();
+        showFps = AndroidLauncherActivity.showFps(this);
+        showGraph = AndroidLauncherActivity.displaySettings(this)
+            .getBoolean(AndroidLauncherActivity.SHOW_FPS_GRAPH, false);
         if (allowMenu && librariesLoaded && !isFinishing()) {
             if (secondary == null && AndroidLauncherActivity.secondaryScreenEnabled(this))
                 secondary = new SecondaryScreen(this);
@@ -177,7 +238,6 @@ public final class VulkanActivity extends SDLActivity {
             if (secondary != null) secondary.start();
         }
         syncMovieSkipVisibility();
-        showFps = AndroidLauncherActivity.showFps(this);
         syncFpsVisibility();
         scheduleImmersive();
     }
@@ -186,6 +246,7 @@ public final class VulkanActivity extends SDLActivity {
     protected void onPause() {
         if (secondary != null) secondary.stop();
         movieActivityResumed = false;
+        syncCombatTilt();
         if (returnToTitleDialog != null) returnToTitleDialog.dismiss();
         syncMovieSkipVisibility();
         syncFpsVisibility();
@@ -226,29 +287,30 @@ public final class VulkanActivity extends SDLActivity {
             addOverlay(v, lp);
             v.requestApplyInsets();
         }
+        debugMenu.bringToFront();
     }
 
     private void syncFpsVisibility() {
-        final boolean visible = showFps && startupError == null &&
+        final boolean visible = (showFps || showGraph) && librariesLoaded && startupError == null &&
             movieActivityResumed && hasWindowFocus() && !isFinishing();
+        if (fpsView != null) fpsView.configure(showFps, showGraph);
         if (visible == fpsSampling) return;
         fpsSampling = visible;
         if (!visible) {
             fpsView.removeCallbacks(sampleFps);
             fpsView.setVisibility(View.GONE);
+            positionFps();
             return;
         }
         if (fpsView == null) {
-            fpsView = new TextView(this);
-            fpsView.setTextColor(0xffffffff);
-            fpsView.setBackgroundColor(0x99000000);
-            fpsView.setTextSize(14f);
-            fpsView.setPadding(dp(7), dp(3), dp(7), dp(3));
-            fpsView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            fpsView = new FrameRateOverlay(this);
+            fpsView.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> positionFps());
+            fpsView.configure(showFps, showGraph);
             final FrameLayout.LayoutParams lp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
             lp.setMargins(dp(12), dp(12), 0, 0);
             addOverlay(fpsView, lp);
+            if (debugMenu != null) debugMenu.bringToFront();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 fpsView.setOnApplyWindowInsetsListener((view, insets) -> {
                     final android.view.DisplayCutout cutout = insets.getDisplayCutout();
@@ -264,11 +326,10 @@ public final class VulkanActivity extends SDLActivity {
                 fpsView.requestApplyInsets();
             }
         }
-        fpsSampleFrames = nativePresentedFrameCount();
-        fpsSampleTime = SystemClock.elapsedRealtime();
-        fpsView.setText("— FPS");
+        fpsView.reset(nativePresentedFrameCount(), SystemClock.elapsedRealtime());
         fpsView.setVisibility(View.VISIBLE);
-        fpsView.postDelayed(sampleFps, FPS_SAMPLE_MS);
+        positionFps();
+        fpsView.postDelayed(sampleFps, FrameRateHistory.SAMPLE_MS);
     }
 
     // Called by the SDL thread only when a movie starts, changes or finishes.
@@ -335,7 +396,8 @@ public final class VulkanActivity extends SDLActivity {
         private float xFraction = prefs.getFloat(MENU_X, 0f), yFraction = prefs.getFloat(MENU_Y, .35f);
         private final Arrow arrow = new Arrow();
         private final LinearLayout panel = new LinearLayout(getContext());
-        private final LinearLayout stats, extra;
+        private final LinearLayout stats, extra, combat;
+        private final CheckBox number, curve, chase, lethal;
         private final Button lock;
 
         DebugMenu() {
@@ -362,20 +424,57 @@ public final class VulkanActivity extends SDLActivity {
                 nativeDebugAction(6);
             });
             button(shortcuts, "返回主界面").setOnClickListener(v -> confirmReturnToTitle());
+            // Keep a way back inside the panel even if an edge gesture or
+            // a cutout makes the floating handle hard to reach.
+            Button collapse = button(shortcuts, "收起");
+            LinearLayout.LayoutParams collapseParams = (LinearLayout.LayoutParams) collapse.getLayoutParams();
+            collapseParams.width = dp(36);
+            collapseParams.weight = 0;
+            collapse.setOnClickListener(v -> {
+                debugExpanded = false;
+                refresh();
+            });
             storyOption("自动剧情推进", STORY_AUTO_ADVANCE, VulkanActivity::nativeSetStoryAutoAdvance);
             storyOption("自动10倍速", STORY_AUTO_SPEED, VulkanActivity::nativeSetStoryAutoSpeed)
                 .setTooltipText("同时勾选自动剧情推进时生效");
+            LinearLayout display = row();
+            number = option(display, "显示帧率");
+            curve = option(display, "帧率曲线");
+            number.setOnCheckedChangeListener((button, value) -> {
+                showFps = value;
+                prefs.edit().putBoolean(AndroidLauncherActivity.SHOW_FPS, value).apply();
+                syncFpsVisibility();
+            });
+            curve.setOnCheckedChangeListener((button, value) -> {
+                showGraph = value;
+                prefs.edit().putBoolean(AndroidLauncherActivity.SHOW_FPS_GRAPH, value).apply();
+                syncFpsVisibility();
+            });
             stats = row();
             extra = row();
             String[] labels = {"精", "气", "神"};
             for (int i = 0; i < labels.length; i++) {
                 final int action = i + 1;
-                Button add = button(i == 2 ? extra : stats, labels[i] + " +100");
+                Button add = button(stats, labels[i] + " +100");
                 add.setContentDescription("全队" + labels[i] + "加100");
                 add.setOnClickListener(v -> nativeDebugAction(action));
             }
+            button(extra, "加钱 +1000").setOnClickListener(v -> nativeDebugAction(7));
             lock = button(extra, "");
             lock.setOnClickListener(v -> lockHealth(!healthLocked));
+            combat = row();
+            chase = option(combat, "怪物不再追击");
+            lethal = option(combat, "1击毙命");
+            chase.setOnCheckedChangeListener((button, value) -> {
+                noChase = value;
+                nativeDebugAction(value ? 8 : 9);
+                refresh();
+            });
+            lethal.setOnCheckedChangeListener((button, value) -> {
+                oneHit = value;
+                nativeDebugAction(value ? 10 : 11);
+                refresh();
+            });
         }
 
         private void confirmReturnToTitle() {
@@ -394,6 +493,16 @@ public final class VulkanActivity extends SDLActivity {
         }
 
         private CheckBox storyOption(String label, String key, java.util.function.Consumer<Boolean> apply) {
+            CheckBox option = option(row(), label);
+            option.setChecked(prefs.getBoolean(key, false));
+            option.setOnCheckedChangeListener((button, enabled) -> {
+                apply.accept(allowMenu && enabled);
+                prefs.edit().putBoolean(key, enabled).apply();
+            });
+            return option;
+        }
+
+        private CheckBox option(LinearLayout parent, String label) {
             CheckBox option = new CheckBox(getContext());
             option.setText(label);
             option.setTextColor(0xffedf8fa);
@@ -401,12 +510,8 @@ public final class VulkanActivity extends SDLActivity {
             option.setSingleLine();
             option.setHorizontallyScrolling(false);
             option.setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, TypedValue.COMPLEX_UNIT_DIP);
-            option.setChecked(prefs.getBoolean(key, false));
-            option.setOnCheckedChangeListener((button, enabled) -> {
-                apply.accept(allowMenu && enabled);
-                prefs.edit().putBoolean(key, enabled).apply();
-            });
-            row().addView(option, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            option.setPadding(0, 0, 0, 0);
+            parent.addView(option, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
             return option;
         }
 
@@ -445,6 +550,12 @@ public final class VulkanActivity extends SDLActivity {
             }
             stats.setVisibility(enabled ? VISIBLE : GONE);
             extra.setVisibility(enabled ? VISIBLE : GONE);
+            combat.setVisibility(enabled ? VISIBLE : GONE);
+            number.setChecked(showFps);
+            curve.setChecked(showGraph);
+            chase.setChecked(enabled && noChase);
+            lethal.setChecked(enabled && oneHit);
+            if (!enabled) noChase = oneHit = false;
             refresh();
         }
 
@@ -472,9 +583,9 @@ public final class VulkanActivity extends SDLActivity {
             boolean debug = stats.getVisibility() == VISIBLE;
             LayoutParams p = (LayoutParams)panel.getLayoutParams();
             // Always fit on the roomier side of the handle, including mid-drag.
-            p.width = Math.max(1, Math.min(dp(158), (w - dp(32)) / 2));
-            int rows = debug ? 5 : 3;
-            p.height = Math.max(1, Math.min(dp(4 + rows * 38), h));
+            p.width = Math.max(1, Math.min(dp(debug ? 220 : 184), (w - dp(32)) / 2));
+            int rows = debug ? 7 : 4;
+            p.height = Math.max(1, Math.min(dp(4 + rows * 36), h));
             super.onMeasure(widthSpec, heightSpec);
         }
 
@@ -490,10 +601,21 @@ public final class VulkanActivity extends SDLActivity {
         private void position() {
             float x = getPaddingLeft() + xFraction * travelX();
             float y = getPaddingTop() + yFraction * travelY();
+            // Apply a temporary offset without overwriting the saved drag position.
+            if (hudWidth > 0 && x < hudWidth * getWidth() + dp(6)) {
+                y = Math.min(getPaddingTop() + travelY(), Math.max(y, hudHeight * getHeight() + dp(6)));
+            }
+            if (hudWidth > 0 && fpsView != null && fpsView.getVisibility() == VISIBLE &&
+                    x + arrow.getWidth() > fpsView.getX() && x < fpsView.getX() + fpsView.getWidth() &&
+                    y + arrow.getHeight() > fpsView.getY()) {
+                y = Math.min(getPaddingTop() + travelY(), Math.max(y, fpsView.getBottom() + dp(6)));
+            }
             arrow.setX(x);
             arrow.setY(y);
             boolean opensRight = xFraction <= .5f;
-            arrow.setScaleX(opensRight != debugExpanded ? 1f : -1f);
+            // Reverse the glyph, not the View. The handle keeps the same
+            // unmirrored bounds for drawing, hit testing and dragging.
+            arrow.setPointsRight(opensRight != debugExpanded);
             if (!debugExpanded) return;
             panel.setX(opensRight ? x + arrow.getWidth() : x - panel.getWidth());
             float centered = y + (arrow.getHeight() - panel.getHeight()) / 2f;
@@ -505,8 +627,8 @@ public final class VulkanActivity extends SDLActivity {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path chevron = new Path();
             private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            private float startX, startY, originX, originY;
-            private boolean dragging, canceled;
+            private float startX, startY, originX, originY, displayedY;
+            private boolean dragging, canceled, pointsRight = true;
 
             Arrow() {
                 super(VulkanActivity.this);
@@ -516,21 +638,28 @@ public final class VulkanActivity extends SDLActivity {
                 });
             }
 
+            void setPointsRight(boolean value) {
+                if (pointsRight == value) return;
+                pointsRight = value;
+                invalidate();
+            }
+
             @Override
             protected void onDraw(Canvas canvas) {
                 float x = getWidth() / 2f, y = getHeight() / 2f;
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(healthLocked ? 0xe6985713 : 0xbb142d35);
+                paint.setColor(healthLocked || oneHit || noChase ? 0xe6985713 : 0xbb142d35);
                 canvas.drawCircle(x, y, dp(11), paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(2.5f));
                 paint.setStrokeJoin(Paint.Join.ROUND);
                 paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setColor(healthLocked ? 0xffffdc80 : 0xffebfffa);
+                paint.setColor(healthLocked || oneHit || noChase ? 0xffffdc80 : 0xffebfffa);
                 chevron.rewind();
-                chevron.moveTo(x - dp(2), y - dp(5));
-                chevron.lineTo(x + dp(3), y);
-                chevron.lineTo(x - dp(2), y + dp(5));
+                float direction = pointsRight ? 1f : -1f;
+                chevron.moveTo(x - direction * dp(2), y - dp(5));
+                chevron.lineTo(x + direction * dp(3), y);
+                chevron.lineTo(x - direction * dp(2), y + dp(5));
                 canvas.drawPath(chevron, paint);
             }
 
@@ -542,6 +671,7 @@ public final class VulkanActivity extends SDLActivity {
                     startY = event.getRawY();
                     originX = xFraction;
                     originY = yFraction;
+                    displayedY = (getY() - DebugMenu.this.getPaddingTop()) / Math.max(1, travelY());
                     dragging = canceled = false;
                 } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
                     canceled = true;
@@ -555,7 +685,7 @@ public final class VulkanActivity extends SDLActivity {
                     if (dx * dx + dy * dy > slop * slop) dragging = true;
                     if (dragging) {
                         xFraction = Math.min(1f, Math.max(0f, originX + dx / Math.max(1, travelX())));
-                        yFraction = Math.min(1f, Math.max(0f, originY + dy / Math.max(1, travelY())));
+                        yFraction = Math.min(1f, Math.max(0f, displayedY + dy / Math.max(1, travelY())));
                         position();
                         if (action == MotionEvent.ACTION_UP) {
                             prefs.edit().putFloat(MENU_X, xFraction).putFloat(MENU_Y, yFraction).apply();
@@ -580,6 +710,7 @@ public final class VulkanActivity extends SDLActivity {
                     new FrameLayout.LayoutParams(dp(HOLD_BUTTON_SIZE_DP), dp(HOLD_BUTTON_SIZE_DP), Gravity.TOP | Gravity.RIGHT);
                 lp.setMargins(0, dp(12), dp(12), 0);
                 addOverlay(storyHoldButton, lp);
+                if (debugMenu != null) debugMenu.bringToFront();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     storyHoldButton.setOnApplyWindowInsetsListener((view, insets) -> {
                         final android.view.DisplayCutout c = insets.getDisplayCutout();
@@ -840,6 +971,7 @@ public final class VulkanActivity extends SDLActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        syncCombatTilt();
         syncMovieSkipVisibility();
         syncFpsVisibility();
         if (hasFocus) scheduleImmersive();
@@ -899,6 +1031,9 @@ public final class VulkanActivity extends SDLActivity {
         super.loadLibraries();
         // Synchronize before SDL starts its game thread, without affecting parity runs.
         SharedPreferences prefs = AndroidLauncherActivity.displaySettings(this);
+        nativeSetMobileUi(allowMenu && prefs.getBoolean(AndroidLauncherActivity.MOBILE_UI, true));
+        if (allowMenu && prefs.getBoolean(AndroidLauncherActivity.COMBAT_TILT, true))
+            combatTilt = new CombatTiltSensor(this);
         nativeSetStoryAutoAdvance(allowMenu && prefs.getBoolean(STORY_AUTO_ADVANCE, false));
         nativeSetStoryAutoSpeed(allowMenu && prefs.getBoolean(STORY_AUTO_SPEED, false));
         librariesLoaded = true;

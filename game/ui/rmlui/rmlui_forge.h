@@ -18,6 +18,8 @@ namespace pal4::sdl_game {
 struct ForgeMaterialChoice {
     std::uint32_t sequence{};
     std::string name;
+    bool equipped{};
+    std::string level;
 };
 struct ForgePresentationCallbacks {
     // The owning session supplies inventory instance choices and display names.

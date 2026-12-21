@@ -387,7 +387,7 @@ struct CombatPropertyChainOwner::Impl final : IScriptObjectFactoryRuntime,
             return registry.Monster(actor_id).CurrentStat(index);
         return registry.Player(actor_id).CurrentStat(index);
     }
-    std::int32_t SetCurrentStat(std::uint32_t index, std::int32_t value) {
+    std::int32_t SetCurrentStat(std::uint32_t index, std::int32_t value, std::uint32_t attacker=0u) {
         const auto root=memory.ReadDword(actor_image+kPropertyRootOffset);
         RequireRoot(root);
         if(index==7u){
@@ -401,6 +401,11 @@ struct CombatPropertyChainOwner::Impl final : IScriptObjectFactoryRuntime,
                 const auto delta=std::bit_cast<std::uint32_t>(value)-current;
                 if(std::bit_cast<std::int32_t>(delta)<0)value=std::bit_cast<std::int32_t>(current-delta);
             }
+            // Check only the final HP loss, after barriers and damage-to-healing conversions.
+            const auto hp=std::bit_cast<std::int32_t>(current);
+            if(attacker && hp>0 && value<hp && registry.Kind(actor_id)==CombatActorKind::monster &&
+               registry.Kind(attacker)==CombatActorKind::player && registry.Player(attacker).DebugOneHitKill())
+                value=0;
         }
         if (registry.Kind(actor_id) == CombatActorKind::monster)
             return registry.Monster(actor_id).SetCurrentStat(index, value);
@@ -601,6 +606,11 @@ std::uint32_t CombatPropertyChainOwner::SetSecondaryStatus(
         ResetStatusGroup(2u);
     }else (void)CreateStatus(2u,result);
     return result;
+}
+std::int32_t CombatPropertyChainOwner::AddAttackHealth(std::uint32_t attacker,std::int64_t delta){
+    impl_->CheckActor(impl_->actor_id);
+    const auto sum=std::bit_cast<std::uint32_t>(impl_->ReadCurrentStat(7u))+static_cast<std::uint32_t>(delta);
+    return impl_->SetCurrentStat(7u,std::bit_cast<std::int32_t>(sum),delta<0?attacker:0u);
 }
 std::int32_t CombatPropertyChainOwner::SetCurrentStat(std::uint32_t index,std::int32_t value){
     impl_->CheckActor(impl_->actor_id);

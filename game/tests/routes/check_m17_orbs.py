@@ -14,9 +14,13 @@ def check(roots):
         objects = {obj["name"]: obj for obj in scene["objects"]}
         for index, color in enumerate(colors):
             complete = index <= step
-            lamps = [objects[f"{color}Ball{i:02}"]["visible"] for i in (1, 2, 3)]
-            if lamps != [int(complete)] * 3 or objects[color]["interaction_enabled"] == complete:
-                raise ValueError(f"{root}: {color} lamps or interaction state incorrect")
+            for i in (1, 2, 3):
+                lamp = objects[f"{color}Ball{i:02}"]
+                for field in ("visible", "world", "drawable"):
+                    if bool(lamp[field]) != complete:
+                        raise ValueError(f"{root}: {lamp['name']} {field} expected {complete}")
+            if objects[color]["interaction_enabled"] == complete:
+                raise ValueError(f"{root}: {color} interaction state incorrect")
         if step == len(colors):
             continue
         receipt = json.loads((logs / "test-machine.json").read_bytes())

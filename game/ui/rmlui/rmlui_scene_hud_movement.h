@@ -1,17 +1,22 @@
 #pragma once
+#include "ui/game/hud_layout.h"
 
 #include "ui/game/dialog_assets.h"
 #include <memory>
 
 namespace Rml { class Context; }
-namespace pal4::portable { struct ChapterHost; }
+namespace pal4::portable { struct ChapterHost; class ControlPageView; }
 
 namespace pal4::sdl_game {
+
+// The marker page shares minimap.xml but presents only the two skill controls.
+HudCorner LayoutSceneSkillPane(portable::ControlPageView&,HudLayoutMode,int width,int height);
 
 class RmlSceneHudMovement final {
 public:
     RmlSceneHudMovement(portable::ChapterHost&, Rml::Context&, const std::string&, portable::UiReader);
     ~RmlSceneHudMovement();
+    HudCorner SyncLayout(HudLayoutMode);
     void Sync();
     void Draw(float elapsed);
     void Hide();

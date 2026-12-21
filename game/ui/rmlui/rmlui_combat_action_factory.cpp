@@ -17,6 +17,7 @@
 #include "core/combat/combat_skill_execution.h"
 #include "core/combat/combat_stage_entry.h"
 #include "core/combat/combat_start_owner.h"
+#include "core/combat/combat_target_command_owner.h"
 #include "core/scripting/tutorial.h"
 #include <stdexcept>
 #include <utility>
@@ -223,9 +224,20 @@ std::unique_ptr<RmlCombatSession> CreateRmlCombatSessionWithAction(
     }
     auto& main=pages.View(Page::main);
     auto sequence=std::make_shared<RmlCombatSequence>(main,std::move(reader));
-    services.update=[sequence,&main,&start,&settings,next=std::move(services.update)](float elapsed){
+    services.update=[sequence,binding,&main,&start,&settings,next=std::move(services.update)](float elapsed){
         next(elapsed);
         if(main.Presented() && start.StageEntry())sequence->Refresh(start,settings);
+#ifdef __ANDROID__
+        if(binding->main && main.Presented()){
+            std::uint32_t actor{};
+            if(auto* battle=binding->owners.battle();battle && start.StageEntry()){
+                const auto& targets=battle->Targets();
+                if(targets.Active() && targets.CurrentTarget() && targets.IsValidTarget(targets.CurrentTarget()))
+                    actor=targets.CurrentTarget();
+            }
+            binding->pages.ShowMonsterInfo(start.Registry(),actor);
+        }
+#endif
     };
     return std::make_unique<RmlCombatSession>(ui,pages,system,router,std::move(services));
 }

@@ -4,7 +4,8 @@
 #include <span>
 #include <string_view>
 namespace pal4::portable {
-enum class ActorDffGeometryPolicy { strict, effect_clump };
+// Scene objects retain strict parsing; their rigid parts can depend on world ambient light.
+enum class ActorDffGeometryPolicy { strict, effect_clump, scene_object };
 // The callback provides decoded textures from the user's original resource package.
 // Shadow loading preserves serialized samplers and binds palettes through the
 // explicit main HAnim mapping. The shadow's own frame tree remains unchanged;

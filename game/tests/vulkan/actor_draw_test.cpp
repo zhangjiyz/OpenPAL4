@@ -30,6 +30,64 @@ void Check(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+
+// Original PALObject archive: these 17 rigid models contain 48 geometries
+// with opaque zero RGB prelight. OJ36 is the unaffected painting on OJ37.
+void CheckObjectAmbient(RenderBackend& backend,ArenaSource& assets) {
+    auto& device=backend.device();
+    std::string error;
+    auto target=backend.createRenderTexture({192,192,RenderTextureFormat::rgba8},error);
+    Check(bool(target),error);
+    const auto previous=device.ambientLight();
+    for(const std::string name:{"OJ37","OJ36","CS41","CSAF","CSQ","DF21","DFD","DGR","H_065",
+                                "JQR","JQV","OJ31","OJ32","PN","SWD","XM12","XM13","ZZA"}){
+        auto actor=assets.ReadOriginalActorResource("gamedata\\PALObject\\"+name+"\\",name,{},true);
+        Check(actor.dff_source && actor.dff_source->scene_object,name+" object provenance lost");
+        PrepareActorInstanceRoot(actor);
+        auto renderer=backend.createActor();
+        renderer->Build(actor);
+        const auto sphere=ActorBindSphere(actor);
+        Check(sphere && (*sphere)[3]>0,name+" invalid bounds");
+        const float r=(*sphere)[3];
+        auto draw=[&](float intensity){
+            Check(device.setAmbientLight({intensity,intensity,intensity,1.f},error),error);
+            Check(device.setRenderTarget(target.get(),error),error);
+            Check(device.beginFrame({0,0,0,255},error),error);
+            SceneRenderQueue queue;
+            ActorRenderOptions options;
+            options.alpha_queue=&queue;
+            renderer->Render({},options);
+            queue.Flush();
+            Check(device.endFrame(error) && device.present(error) && device.setRenderTarget(nullptr,error),error);
+            return target->CapturePixels().rgba;
+        };
+        unsigned lit{},changed{};
+        // Thin signs and scrolls can be back-facing or edge-on.
+        for(int axis:{2,0,1}){
+            for(float sign:{1.f,-1.f}){
+                RenderCamera c;
+                c.projection=RenderProjection::parallel;
+                c.viewWindow={r*1.1f,r*1.1f};c.farPlane=r*8;
+                c.eye={(*sphere)[0],(*sphere)[1],(*sphere)[2]};
+                c.eye[axis]-=sign*r*3;
+                c.at={};c.at[axis]=sign;
+                c.right={};c.right[(axis+1)%3]=sign;
+                c.up={};c.up[(axis+2)%3]=1;
+                Check(device.setCamera(c,error),error);
+                const auto dark=draw(0.f),light=draw(1.f);
+                for(std::size_t i=0;i<light.size();i+=4){
+                    if(light[i]+light[i+1]+light[i+2]>30)++lit;
+                    if(light[i]+light[i+1]+light[i+2]>dark[i]+dark[i+1]+dark[i+2]+30)++changed;
+                }
+            }
+            if(lit && (changed || name=="OJ36"))break;
+        }
+        Check(lit && (name=="OJ36" ? !changed : changed>0),name+" object ambient readback mismatch");
+    }
+    Check(previous ? device.setAmbientLight(*previous,error) : device.clearAmbientLight(error),error);
+    std::cout<<"17 original PALObject ambient readbacks and OJ36 unaffected control passed\n";
+}
+
 void CheckLargePalette(RenderBackend& backend) {
     constexpr Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     constexpr unsigned bones=256;
@@ -268,6 +326,7 @@ int main(int argc, char** argv) try {
     CheckNpcBlendOriginal(*backend,actor);
     CheckOriginalHandEffect(*backend,assets,argv[1]);
     CheckOriginal495MissingTexture(*backend,assets);
+    CheckObjectAmbient(*backend,assets);
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

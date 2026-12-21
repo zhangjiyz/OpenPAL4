@@ -32,6 +32,9 @@ public:
     [[nodiscard]] virtual std::int32_t Value7(std::uint32_t actor) = 0;
     [[nodiscard]] virtual bool HasProperty12(std::uint32_t actor) = 0;
     [[nodiscard]] virtual std::int32_t FloatToInt(float value) = 0;
+    virtual void AddAttackHealth(std::uint32_t /*attacker*/,std::uint32_t target,std::int32_t delta){
+        AddValue7(target,delta);
+    }
     virtual void AddValue7(std::uint32_t actor, std::int32_t value) = 0;
     [[nodiscard]] virtual bool BlocksReflectedDamage(
         std::uint32_t attacker) = 0;

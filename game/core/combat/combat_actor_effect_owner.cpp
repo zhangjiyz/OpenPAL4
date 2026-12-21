@@ -219,8 +219,22 @@ void CombatActorEffectOwner::MarkSkillChanged(std::uint32_t actor){
     auto& entry=*impl_->entries.at(actor);
     entry.WriteByte(entry.image+892u,1u);
 }
+void CombatActorEffectOwner::ReplaceDynamicSkill(std::uint32_t actor,std::int32_t key,
+                                                 std::string_view resource,std::string_view hook){
+    ReleaseDynamicSkill(actor,key);
+    if(resource.empty())return;
+    auto& entry=*impl_->entries.at(actor);
+    auto handle=Handle(entry.Create(resource,hook));
+    if(!impl_->effects.Contains(handle))return;
+    try{RegisterDynamic(actor,key,handle.id,handle.system);}
+    catch(...){entry.Release(handle,true);throw;}
+}
 void CombatActorEffectOwner::ReleaseDynamicSkill(std::uint32_t actor,std::int32_t key){
-    auto& e=*impl_->entries.at(actor);
+    // Roster retirement releases the effect group before removing the
+    // remaining skill records. Do not recreate an already retired owner.
+    const auto owner=impl_->entries.find(actor);
+    if(owner==impl_->entries.end())return;
+    auto& e=*owner->second;
     const auto it=e.dynamic.find(key);
     if(it==e.dynamic.end())return;
     const auto node=it->second;

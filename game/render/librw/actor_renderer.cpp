@@ -197,6 +197,8 @@ void LibrwActorRenderer::Build(const portable::Actor& source) {
     next->stats.frames=portable::ActorSkinFrameCount(source);next->stats.source_palettes=source.palettes.size();
     if(source.dff_source){
         next->native=std::make_unique<NativeActorResource>(next->world,next->actor,next->root);
+        if(const auto& map=source.dff_source->environment)
+            next->native->SetEnvironmentMap(*map,source.dff_source->environment_coefficient,false);
         next->stats.native_dff=true;next->stats.textures=source.mesh.textures.size();
         next->stats.atomics=next->native->AtomicCount();
         next->stats.original_alpha_queue=next->native->AlphaQueueBindings();

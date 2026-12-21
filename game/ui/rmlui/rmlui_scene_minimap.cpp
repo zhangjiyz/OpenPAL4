@@ -210,8 +210,70 @@ struct RmlSceneMinimap::Impl final : IMinimapSceneUiToggleRuntime {
     rmlui::Session session;
     MinimapSceneUiState state;
     MinimapCanvas* canvas{};
+    Rml::Element* rim{};
     std::string title;
     bool shown{};
+    HudLayoutMode layout{HudLayoutMode::Classic};
+
+    // Override only this live document, including on already installed UI packs.
+    // Removing the overrides restores the authored PC styles and the bottom anchor.
+    void ApplyLayout() {
+        const auto style=[&](Rml::Element& element,const char* property,const char* value){
+            if(layout==HudLayoutMode::VirtualPad)element.SetProperty(property,value);
+            else element.RemoveProperty(property);
+        };
+        auto& root=session.Element(page,"Root");
+        style(root,"top","0dp");
+        style(root,"bottom","auto");
+        style(session.Element(page,"zhuoxia1"),"top","0dp");
+        // Mirror the ornamental plate only. The compass face, north glyph,
+        // scene text, map canvas and input rectangles remain upright.
+        auto& plate=session.Element(page,"zuoxia1");
+        if(auto* sprite=plate.QuerySelector(".sprite.normal")){
+            style(*sprite,"transform","scaleY(-1)");
+            // The source plate contains part of the legacy north glyph in its
+            // first rows. Do not show it upside down below the live compass.
+            style(*sprite,"height","50dp");
+            if(layout==HudLayoutMode::VirtualPad)sprite->SetAttribute("rect",Rml::String("0 9 229 50"));
+            else sprite->RemoveAttribute("rect");
+            // Retain the curved, unlettered left end of those nine rows.
+            if(!rim && layout==HudLayoutMode::VirtualPad){
+                auto end=session.Document(page).CreateElement("img");
+                end->SetAttribute("src",sprite->GetAttribute<Rml::String>("src",""));
+                end->SetAttribute("rect",Rml::String("0 0 32 9"));
+                end->SetProperty("position","absolute");
+                end->SetProperty("left","0dp");
+                end->SetProperty("top","50dp");
+                end->SetProperty("width","32dp");
+                end->SetProperty("height","9dp");
+                end->SetProperty("transform","scaleY(-1)");
+                end->SetProperty("pointer-events","none");
+                rim=plate.InsertBefore(std::move(end),sprite);
+            }
+            if(rim)rim->SetProperty("display",layout==HudLayoutMode::VirtualPad?"block":"none");
+        }
+        // Mirror the original 37+16 title and 176dp map within their 59/203dp parents.
+        style(session.Element(page,"StaticScene"),"top","6dp");
+        style(session.Element(page,"ImgMinimap"),"top","27dp");
+        // In the original layout the compass hides the bottom strip. Align
+        // stretched frame sprites to their boxes rather than the text baseline.
+        Rml::ElementList strips;
+        session.Element(page,"ImgMinimap").QuerySelectorAll(strips,".frame-image");
+        for(auto* strip:strips)style(*strip,"vertical-align","top");
+    }
+
+    std::array<float,4> Bounds(const char* control) {
+        const auto dimensions=context.GetDimensions();
+        auto& element=session.Element(page,control);
+        const auto offset=element.GetAbsoluteOffset(Rml::BoxArea::Border);
+        const auto size=element.GetBox().GetSize(Rml::BoxArea::Border);
+        return rmlui::UiViewport(dimensions.x,dimensions.y).ToSourceRectangle(offset.x,offset.y,size.x,size.y);
+    }
+    void UpdateHitBoxes() {
+        const auto dimensions=context.GetDimensions();
+        session.Resize(dimensions.x,dimensions.y);
+        context.Update();
+    }
 
     Impl(portable::ChapterHost& chapter, Rml::Context& shared, std::string path)
         :host(chapter),context(shared),assets(std::move(path)),session(context) {
@@ -238,6 +300,7 @@ struct RmlSceneMinimap::Impl final : IMinimapSceneUiToggleRuntime {
             auto* inserted=static_cast<MinimapCanvas*>(frame.InsertBefore(std::move(child),frame.GetChild(0)));
             session.Document(page).SetProperty("pointer-events","none");
             session.SetVisible(page,"dituanniudi1",false);
+            if(layout==HudLayoutMode::VirtualPad)ApplyLayout();
             canvas=inserted;
         } catch (...) {
             session.Close(page);
@@ -288,30 +351,42 @@ bool RmlSceneMinimap::Presented() const noexcept { return impl_->shown; }
 bool RmlSceneMinimap::MapVisible() const noexcept {
     return impl_->shown && impl_->canvas && impl_->canvas->active;
 }
+HudCorner RmlSceneMinimap::SyncLayout(HudLayoutMode mode) {
+    auto& p=*impl_;
+    if(p.layout!=mode) {
+        p.layout=mode;
+        if(p.canvas)p.ApplyLayout();
+        if(p.shown && mode==HudLayoutMode::VirtualPad)p.UpdateHitBoxes();
+    }
+    if(mode!=HudLayoutMode::VirtualPad || !p.shown)return {};
+    // Reuse the last composed boxes; input queries below force fresh bounds.
+    const auto dimensions=p.context.GetDimensions();
+    if(dimensions.x<=0 || dimensions.y<=0)return {};
+    auto& header=p.session.Element(page,"zuoxia1");
+    auto& bottom=MapVisible()?p.session.Element(page,"ImgMinimap"):header;
+    const float right=header.GetAbsoluteOffset().x+header.GetBox().GetSize().x;
+    const float lower=bottom.GetAbsoluteOffset().y+bottom.GetBox().GetSize().y;
+    return {right/dimensions.x,lower/dimensions.y};
+}
 std::array<float,4> RmlSceneMinimap::ToggleButtonRectangle() {
-    auto& p=*impl_;
-    if (!p.shown) return {};
-    const auto dimensions=p.context.GetDimensions();
-    p.session.Resize(dimensions.x,dimensions.y);
-    p.context.Update();
-    auto& button=p.session.Element(page,"BtnMinimap");
-    const auto offset=button.GetAbsoluteOffset(Rml::BoxArea::Border);
-    const auto size=button.GetBox().GetSize(Rml::BoxArea::Border);
-    return rmlui::UiViewport(dimensions.x,dimensions.y).ToSourceRectangle(offset.x,offset.y,size.x,size.y);
+    if(!Presented())return {};
+    impl_->UpdateHitBoxes();
+    return impl_->Bounds("BtnMinimap");
 }
-#ifdef __ANDROID__
 std::array<float,4> RmlSceneMinimap::TouchMapRectangle() {
-    auto& p=*impl_;
     if(!MapVisible())return {};
-    const auto dimensions=p.context.GetDimensions();
-    p.session.Resize(dimensions.x,dimensions.y);
-    p.context.Update();
-    auto& map=p.session.Element(page,"ImgMinimap");
-    const auto offset=map.GetAbsoluteOffset(Rml::BoxArea::Border);
-    const auto size=map.GetBox().GetSize(Rml::BoxArea::Border);
-    return rmlui::UiViewport(dimensions.x,dimensions.y).ToSourceRectangle(offset.x,offset.y,size.x,size.y);
+    impl_->UpdateHitBoxes();
+    return impl_->Bounds("ImgMinimap");
 }
-#endif
+bool RmlSceneMinimap::ContainsPoint(float x,float y) {
+    if(!Presented())return false;
+    impl_->UpdateHitBoxes();
+    const auto contains=[&](const char* control){
+        const auto r=impl_->Bounds(control);
+        return x>=r[0] && x<r[0]+r[2] && y>=r[1] && y<r[1]+r[3];
+    };
+    return contains("zuoxia1") || (MapVisible() && contains("ImgMinimap"));
+}
 bool RmlSceneMinimap::Toggle() {
     auto& p=*impl_;
     if (!p.shown) return false;

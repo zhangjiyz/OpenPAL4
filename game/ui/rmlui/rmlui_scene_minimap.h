@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/game/hud_layout.h"
 
 #include <array>
 #include <memory>
@@ -13,14 +14,14 @@ public:
     RmlSceneMinimap(portable::ChapterHost&, Rml::Context&, std::string asset_root);
     ~RmlSceneMinimap();
 
+    HudCorner SyncLayout(HudLayoutMode);
     void Sync(bool scene_hud_visible);
     bool Presented() const noexcept;
     bool MapVisible() const noexcept;
     bool Toggle();
     std::array<float,4> ToggleButtonRectangle();
-#ifdef __ANDROID__
     std::array<float,4> TouchMapRectangle();
-#endif
+    bool ContainsPoint(float x,float y);
 
 private:
     struct Impl;

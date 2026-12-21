@@ -52,7 +52,7 @@ struct SurfaceHost::Impl {
     VkSwapchainKHR swapchain{};
     VkFormat format{};
     VkPresentModeKHR presentMode=VK_PRESENT_MODE_FIFO_KHR;
-    VkExtent2D extent{};
+    VkExtent2D extent{},createdDrawable{};
 #ifdef __ANDROID__
     bool canRestore{};
 #endif
@@ -111,11 +111,7 @@ struct SurfaceHost::Impl {
         if (!drawable.width || !drawable.height) return false;
         VkSurfaceCapabilitiesKHR caps{};
         if (!SurfaceQuery(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface, &caps), "surface capabilities")) return false;
-        VkExtent2D size = caps.currentExtent;
-        if (size.width == std::numeric_limits<std::uint32_t>::max()) {
-            size.width = std::clamp(drawable.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-            size.height = std::clamp(drawable.height, caps.minImageExtent.height, caps.maxImageExtent.height);
-        }
+        const auto size=SwapchainSize(caps,drawable,policy.followDrawableSize);
         if (!size.width || !size.height) return false;
         std::uint32_t count{};
         if (!SurfaceQuery(vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &count, nullptr), "surface format count")) return false;
@@ -183,6 +179,7 @@ struct SurfaceHost::Impl {
             Check(vkCreateSemaphore(device, &semaphoreInfo, nullptr, &semaphore), "create image presentation semaphore");
             finished.push_back(semaphore);
         }
+        createdDrawable=drawable;
         needsResize=false;
         return true;
     }
@@ -237,6 +234,9 @@ bool SurfaceHost::BeginFrame() {
     const auto drawable=s.drawableExtent();
     if (!s.surface || !drawable.width || !drawable.height) return false;
     Check(vkWaitForFences(s.device, 1, &s.fence, VK_TRUE, UINT64_MAX), "wait frame fence");
+    // Compare against the requested size, not the clamped result: a device
+    // limit or continuous SUBOPTIMAL rotation must not stall every frame.
+    if(s.policy.followDrawableSize && DrawableChanged(s.createdDrawable,drawable))s.needsResize=true;
     if (!s.swapchain || s.needsResize) { Check(vkDeviceWaitIdle(s.device), "wait before resize"); if (!s.CreateSwapchain()) return false; }
     auto result=vkAcquireNextImageKHR(s.device, s.swapchain, UINT64_MAX, s.acquired, VK_NULL_HANDLE, &s.imageIndex);
     if (result==VK_ERROR_OUT_OF_DATE_KHR) {

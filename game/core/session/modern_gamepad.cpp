@@ -1,9 +1,17 @@
 #include "core/session/modern_gamepad.h"
+#include "core/characters/actor_vector_movement.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 namespace pal4::portable {
 bool ModernGamepadEnabled() noexcept {return PAL4_MODERN_GAMEPAD!=0;}
+bool DispatchModernGamepadStep(float elapsed,IActorVectorMovementRuntime& runtime) {
+    if(DispatchActorVectorMovement(elapsed,runtime))return true;
+    // The original solver steps along the old facing before applying the
+    // stick's rate-limited turn. At a ledge that step may never be accepted.
+    runtime.FaceInput();
+    return false;
+}
 std::array<float,2> ModernGamepadCameraDelta(float x,float y,float elapsed) {
     if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(elapsed)||elapsed<0)
         throw std::invalid_argument("invalid modern camera stick input");

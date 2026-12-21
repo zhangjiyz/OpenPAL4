@@ -170,6 +170,10 @@ std::uint32_t ScriptPlayerAction::End(std::uint32_t actor) {
 
 void ScriptPlayerAction::UpdateEnd(PlayerEndActionWaitState& state) {
     if (!runtime_.GetFlag(state.actor)) return;
+    FinishEnd(state);
+}
+
+void ScriptPlayerAction::FinishEnd(PlayerEndActionWaitState& state) {
     if (runtime_.SetAction(state.actor, "C01") == 0)
         static_cast<void>(runtime_.SetAction(state.actor, "Z01"));
     runtime_.SetFlag(state.actor, 1u);

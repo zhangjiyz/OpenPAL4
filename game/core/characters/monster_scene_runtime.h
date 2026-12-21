@@ -79,6 +79,8 @@ public:
     void BindLifecycle(IMonsterSceneLifecycle&);
     void UnbindLifecycle(IMonsterSceneLifecycle&);
     void SetPursuitStopped(bool stopped,float elapsed);
+    // Field AI only: manual collision encounters and scripted battles remain enabled.
+    void SetChaseDisabled(bool disabled);
     MonsterSceneRenderResult Render(std::uint32_t camera,IMonsterSceneRenderServices&);
     // Call before releasing package, collision, orientation, or scene-service
     // owners borrowed by MonsterSceneActor; then Close() the runtime itself.
@@ -96,7 +98,7 @@ private:
     std::unique_ptr<MonsterMovement> movement_;
     std::unique_ptr<MonsterOrientation> orientation_;
     std::unique_ptr<MonsterSceneActors> actors_;
-    bool actors_closed_{},failed_{};
+    bool actors_closed_{},failed_{},chase_disabled_{};
     IMonsterSceneLifecycle* lifecycle_{};
 };
 

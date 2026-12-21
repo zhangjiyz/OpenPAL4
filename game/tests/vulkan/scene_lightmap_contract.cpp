@@ -6,25 +6,264 @@
 #include "../../render/vulkan/vulkan_scene_renderer.h"
 #include "../../render/vulkan/environment_culling.h"
 #include "core/scene/bsp_world_source.h"
+#include "core/scene/scene_dff_source.h"
 #include "core/scene/arena_source.h"
 #include "core/scene/water_sequence.h"
+#include "water_audit_inventory.h"
 #include <fstream>
 #include "core/effects/scene_render_queue.h"
+#include "core/effects/world_uv_animation.h"
 #include <iostream>
 #include <bit>
 #include <cmath>
 #include <stdexcept>
+#include <algorithm>
+#include <sstream>
 using namespace pal4::vulkan;
 using namespace pal4::portable;
 namespace {void Check(bool ok,const std::string& msg){if(!ok)throw std::runtime_error(msg);}}
+
+namespace {
+void AuditWaterMaterials(Host& host,RenderDevice& device,const char* data) {
+    // These textures are verified water art in other passes. Do not infer
+    // that all materials with a water-like name are water (e.g. M03 shui2).
+    struct Instance {
+        const char* world;
+        const char* scene;
+        const char* layer;
+        const char* texture;
+        bool animated{};
+    };
+    const Instance instances[]={
+        {"M09","1","clipNA","pb01",true},{"M09","2","clipNA","pb01",true},{"M09","3","clipNA","pb01",true},
+        {"M09","1","clipNA","pb02"},{"M09","2","clipNA","pb02"},{"M09","3","clipNA","pb02"},
+        {"Q02","Q02","clipNA","pb01"},{"Q10","N01","clipNA","water 01"},{"Q10","Q10","bsp","jbptga23"}
+    };
+    std::string error;
+    auto target=CreateVulkanRenderTexture(host,device,{192,192,RenderTextureFormat::rgba8},error);
+    Check(bool(target),error);
+    using Vec=std::array<float,3>;
+    const auto subtract=[](const float* a,const float* b){return Vec{a[0]-b[0],a[1]-b[1],a[2]-b[2]};};
+    const auto cross=[](const Vec& a,const Vec& b){
+        return Vec{a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
+    };
+    const auto length=[](const Vec& v){return std::hypot(v[0],v[1],v[2]);};
+    for(const auto& item:instances){
+        ArenaSource source(data);
+        const bool bsp=std::string_view(item.layer)=="bsp";
+        const auto mesh=bsp?source.ReadOriginalWorld(item.world,item.scene):
+                            source.ReadOriginalEnvironment(item.world,item.scene,item.layer);
+        const auto wanted=test::UpperAscii(item.texture);
+        const auto matches=[&](int index){
+            if(index<0)return false;
+            if(bsp)return test::UpperAscii(mesh.bsp_source->texture_names.at(index))==wanted;
+            return std::ranges::any_of(mesh.dff_source->textures,[&](const auto& texture){
+                return texture.texture==std::uint32_t(index) && test::UpperAscii(texture.name)==wanted;
+            });
+        };
+        std::vector<std::uint8_t> selected;
+        float largest_area{};
+        Vec center{},normal{};
+        for(const auto& draw:mesh.draws){
+            selected.push_back(matches(draw.diffuse));
+            if(!selected.back())continue;
+            for(std::size_t i=draw.first;i<draw.first+draw.count;i+=3){
+                const auto *a=mesh.vertices[i].position,*b=mesh.vertices[i+1].position,*c=mesh.vertices[i+2].position;
+                const auto face=cross(subtract(b,a),subtract(c,a));
+                const auto area=length(face);
+                if(area<=largest_area)continue;
+                largest_area=area;
+                for(unsigned k=0;k<3;++k){
+                    normal[k]=face[k]/area;
+                    center[k]=(a[k]+b[k]+c[k])/3;
+                }
+            }
+        }
+        const auto label=std::string(item.world)+"/"+item.scene+" "+item.texture;
+        Check(largest_area>0,label+": water material geometry not found");
+        if(bsp && normal[1]<0)for(auto& v:normal)v=-v;
+        RenderCamera camera;
+        const auto span=std::sqrt(largest_area);
+        for(unsigned k=0;k<3;++k){
+            camera.eye[k]=center[k]+normal[k]*span*2;
+            camera.at[k]=-normal[k];
+        }
+        camera.right=cross(std::abs(normal[1])>.92f?Vec{0,0,1}:Vec{0,1,0},camera.at);
+        const auto rightLength=length(camera.right);
+        for(auto& v:camera.right)v/=rightLength;
+        camera.up=cross(camera.at,camera.right);
+        camera.viewWindow={.48f,.48f};camera.nearPlane=.1f*span;camera.farPlane=5*span;
+        Check(device.setCamera(camera,error),error);
+        auto renderer=CreateVulkanSceneRenderer();
+        renderer->Build(mesh);
+        std::optional<Scene> terrain;
+        if(!bsp)terrain=source.ReadOriginalWorld(item.world,item.scene);
+        const WorldUvLayer layer{item.layer,&mesh};
+        WorldUvAnimations animation(bsp?mesh:*terrain,bsp?std::span<const WorldUvLayer>{}:std::span{&layer,1},
+                                    [](std::string_view){return std::nullopt;});
+        const auto render=[&]{
+            auto state=animation.Appearance(bsp?"":item.layer);
+            if(state.empty()){
+                state.resize(mesh.draws.size());
+                for(std::size_t i=0;i<state.size();++i){
+                    const auto& color=mesh.draws[i].color;
+                    state[i].color={color[0],color[1],color[2],color[3]};
+                    state[i].preserve_native_uv=true;
+                }
+            }
+            for(std::size_t i=0;i<state.size();++i)state[i].visible=selected[i]!=0;
+            Check(device.setRenderTarget(target.get(),error),error);
+            Check(device.beginFrame({253,1,222,255},error),error);
+            SceneRenderQueue alpha;
+            SceneRenderOptions options;
+            options.alpha_cutoff=0;
+            options.culling=EnvironmentLayerCulling(item.world,item.scene,item.layer);
+            options.alpha_queue=&alpha;
+            options.world_alpha_sort_eye=camera.eye;
+            renderer->Render(state,options);
+            alpha.Flush();
+            Check(device.endFrame(error) && device.present(error) && device.setRenderTarget(nullptr,error),error);
+            return target->CapturePixels().rgba;
+        };
+        const auto first=render();
+        unsigned pixels{};
+        for(std::size_t i=0;i<first.size();i+=4)
+            pixels+=first[i]!=253 || first[i+1]!=1 || first[i+2]!=222;
+        Check(pixels>16,label+": water material did not draw through its normal pass");
+        animation.Advance(.125f);
+        const bool moved=first!=render();
+        if(item.animated)Check(moved,label+": waterfall UV did not move");
+        std::clog<<"water material "<<label<<" pixels="<<pixels<<" animated="<<moved<<'\n';
+    }
+}
+
+// One hidden Vulkan device and one reusable offscreen target for the entire
+// inventory. No BSP, sky or thumbnails: measure only the authored clump.
+int AuditWater(Host& host,RenderDevice& device,const char* data,const char* inventory){
+    std::vector<test::WaterAuditEntry> entries;
+    if(inventory){
+        std::ifstream input(inventory);
+        Check(bool(input),"cannot open water inventory");
+        for(std::string line;std::getline(input,line);){
+            if(line.empty() || line.front()=='#')continue;
+            std::istringstream row(line);
+            test::WaterAuditEntry entry;
+            Check(bool(row>>entry.world>>entry.scene>>entry.static_layer>>entry.sequence),"invalid inventory row: "+line);
+            entries.push_back(std::move(entry));
+        }
+        Check(input.eof(),"unreadable inventory");
+    }else entries=test::DiscoverWaterAuditEntries(data);
+    ArenaSource source(data);
+    std::string error;
+    constexpr unsigned side=256;
+    auto target=CreateVulkanRenderTexture(host,device,{side,side,RenderTextureFormat::rgba8},error);
+    Check(bool(target),error);
+    unsigned rows=0,failures=0;
+    std::cout<<"world\tscene\tlayer\tmode\tcw_px\ttwo_sided_px\tcw_lost\toverlap_changed\tpartial_alpha_px\tdepth_leaks\trecommendation\n";
+    const auto inspect=[&](const std::string& world,const std::string& scene,const Scene& mesh,
+                           std::string_view layer,SceneCulling mode,bool shadowed){
+        Check(!mesh.vertices.empty() && !mesh.draws.empty(),"empty water geometry");
+        auto water=CreateVulkanSceneRenderer();
+        water->Build(mesh);
+        if(layer!="static")dynamic_cast<SequenceMaterial&>(*water).SelectFrame(0);
+        auto lo=mesh.minimum,hi=mesh.maximum;
+        const float span=std::max({1.f,hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1]});
+        RenderCamera camera;
+        camera.eye={(lo[0]+hi[0])*.5f,hi[1]+span,(lo[2]+hi[2])*.5f};
+        camera.at={0,-1,0};camera.right={1,0,0};camera.up={0,0,1};
+        camera.viewWindow={.55f,.55f};camera.nearPlane=.1f*span;camera.farPlane=3*span;
+        Check(device.setCamera(camera,error),error);
+
+        // An opaque sheet between camera and water checks depth testing,
+        // not whether any particular original cliff actually covers a river.
+        Scene shield;
+        shield.saturation={1,1,1};
+        const auto point=[&](float x,float z){
+            return Vertex{{camera.eye[0]+span*x,hi[1]+span*.5f,camera.eye[2]+span*z},
+                          {0,0},{0,0},{1,1,1,1}};
+        };
+        shield.vertices={point(-1,-1),point(1,-1),point(1,1),point(-1,-1),point(1,1),point(-1,1)};
+        shield.draws.push_back({0,6,0,-1,{1,1,1,1}});
+        Texture solid;solid.width=solid.height=1;solid.rgba={47,133,211,255};
+        shield.textures.push_back(std::move(solid));
+        auto cover=CreateVulkanSceneRenderer();cover->Build(shield);
+        const auto render=[&](SceneCulling cull,std::uint8_t background,bool covered=false,bool draw=true){
+            Check(device.setRenderTarget(target.get(),error),error);
+            Check(device.beginFrame({background,background,background,255},error),error);
+            if(covered)cover->Render();
+            SceneRenderOptions options;options.alpha_cutoff=0;options.culling=cull;
+            if(draw)water->Render({},options);
+            Check(device.endFrame(error),error);Check(device.present(error),error);
+            Check(device.setRenderTarget(nullptr,error),error);
+            auto capture=target->CapturePixels();
+            Check(capture.rgba.size()==side*side*4,"invalid water readback");
+            return std::move(capture.rgba);
+        };
+        // Two clear colors distinguish transparent fragments from opaque
+        // black or white pixels. Compare masks, not just aggregate counts.
+        const auto cwBlack=render(SceneCulling::clockwise,0),cwWhite=render(SceneCulling::clockwise,255);
+        const auto black=render(SceneCulling::none,0),white=render(SceneCulling::none,255);
+        const auto shieldOnly=render(SceneCulling::none,0,true,false);
+        const auto shieldWater=render(SceneCulling::none,0,true);
+        unsigned cw=0,both=0,lost=0,overlapChanged=0,partial=0,leaks=0;
+        for(std::size_t i=0;i<black.size();i+=4){
+            bool front=false,visible=false,changed=false,transmitted=false,leak=false,blocked=false;
+            for(unsigned j=0;j<3;++j){
+                const auto k=i+j;
+                front|=cwBlack[k]!=0 || cwWhite[k]!=255;
+                visible|=black[k]!=0 || white[k]!=255;
+                changed|=std::abs(int(black[k])-cwBlack[k])>2 || std::abs(int(white[k])-cwWhite[k])>2;
+                transmitted|=black[k]!=white[k];
+                blocked|=shieldOnly[k]!=0;
+                leak|=shieldOnly[k]!=shieldWater[k];
+            }
+            Check(blocked,"opaque depth probe failed to cover target");
+            cw+=front;both+=visible;lost+=visible&&!front;overlapChanged+=front&&changed;
+            partial+=visible&&transmitted;leaks+=leak;
+        }
+        // Confirm the three intentionally layered surfaces still have
+        // near-complete coverage without the extra alpha compositing.
+        const bool layered=layer=="static" && PreservesLayeredWaterWinding(world,scene) &&
+                           lost*100<=both && overlapChanged*2>cw;
+        const bool needsFix=!shadowed && mode==SceneCulling::clockwise && lost && !layered;
+        std::cout<<world<<'\t'<<scene<<'\t'<<layer<<'\t'
+                 <<(shadowed?"replaced":mode==SceneCulling::none?"none":"cw")<<'\t'
+                 <<cw<<'\t'<<both<<'\t'<<lost<<'\t'<<overlapChanged<<'\t'<<partial<<'\t'<<leaks<<'\t'
+                 <<(needsFix?"none":layered?"layered":"-")<<std::endl;
+        ++rows;
+        if(!both || leaks || needsFix)++failures;
+    };
+    for(const auto& [world,scene,hasStatic,hasSequence]:entries){
+        std::shared_ptr<const WaterSequence> sequence;
+        if(hasSequence){
+            sequence=ReadWaterSequence(source,world,scene);
+            if(!sequence){
+                std::cerr<<world<<'/'<<scene<<" Water0001 not bound\n";
+                ++failures;
+            }
+        }
+        if(hasStatic)inspect(world,scene,source.ReadOriginalEnvironment(world,scene,"water"),
+                            "static",EnvironmentLayerCulling(world,scene,"water"),
+                            sequence && sequence->uses_environment_clump);
+        if(sequence)inspect(world,scene,sequence->mesh,sequence->uses_environment_clump?"_water":"_shui",
+                            SceneCulling::none,false);
+    }
+    Check(rows>0,"empty water inventory");
+    if(!inventory)AuditWaterMaterials(host,device,data);
+    std::cerr<<"water audit: "<<rows<<" layers, "<<failures<<" failures\n";
+    return failures?1:0;
+}
+}
 int main(int argc,char** argv)try{
-    Check(argc>=3&&argc<=5,"usage: scene-lightmap-contract VERT_SPV FRAG_SPV [GAME_DATA [CAPTURE_PREFIX]]");SDL_SetMainReady();Check(SDL_Init(SDL_INIT_VIDEO)==0,SDL_GetError());
+    const bool audit=argc>=5 && argc<=6 && std::string_view(argv[4])=="--water-audit";
+    Check(audit || (argc>=3&&argc<=5),"usage: scene-lightmap-contract VERT_SPV FRAG_SPV [GAME_DATA [CAPTURE_PREFIX | --water-audit [INDEX.tsv]]]");SDL_SetMainReady();Check(SDL_Init(SDL_INIT_VIDEO)==0,SDL_GetError());
     struct Quit{~Quit(){SDL_Quit();}} quit;
     const std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(SDL_CreateWindow("Vulkan lightmap",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,320,240,SDL_WINDOW_VULKAN|SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
     Check(bool(window),SDL_GetError());auto host=CreateSdlHost(window.get());auto device=CreateRenderDevice(*host);AtomicRaster raster(*host,*device,argv[1],argv[2]);AtomicSubmission submission(raster,*device);
     struct Engine{~Engine(){if(rw::Engine::state==rw::Engine::Started)rw::Engine::stop();if(rw::Engine::state==rw::Engine::Opened)rw::Engine::close();if(rw::Engine::state==rw::Engine::Initialized)rw::Engine::term();}} engine;
     Check(rw::Engine::init(),"engine init");rw::registerMeshPlugin();rw::registerHAnimPlugin();rw::registerSkinPlugin();rw::registerMatFXPlugin();rw::registerUVAnimPlugin();rw::registerUserDataPlugin();
     auto params=MakeLibrwVulkanOpenParams(submission.Callback());Check(rw::Engine::open(&params),"engine open");Check(rw::Engine::start(),"engine start");
+    if(audit)return AuditWater(*host,*device,argv[3],argc==6?argv[5]:nullptr);
     static_assert(EnvironmentLayerCulling("M08","1","clipNA")==SceneCulling::none);
     static_assert(EnvironmentLayerCulling("M08","2","clipNA")==SceneCulling::none);
     static_assert(EnvironmentLayerCulling("Q01","Q01","clipNA")==SceneCulling::none);
@@ -33,11 +272,12 @@ int main(int argc,char** argv)try{
     static_assert(EnvironmentLayerCulling("Q01","Q01","trans")==SceneCulling::clockwise);
     static_assert(EnvironmentLayerCulling("M08","1","clip")==SceneCulling::clockwise);
     static_assert(EnvironmentLayerCulling("M02","1","water")==SceneCulling::none);
-    static_assert(EnvironmentLayerCulling("M02","3","water")==SceneCulling::clockwise);
+    static_assert(EnvironmentLayerCulling("M02","3","water")==SceneCulling::none);
     static_assert(EnvironmentLayerCulling("Q01","Q01","water")==SceneCulling::clockwise);
     static_assert(EnvironmentLayerCulling("M02","1","clip")==SceneCulling::clockwise);
     static_assert(EnvironmentLayerCulling("Q06","Q06Q","clip")==SceneCulling::clockwise);
-    static_assert(EnvironmentLayerCulling("Q06","Q06S","water")==SceneCulling::clockwise);
+    static_assert(EnvironmentLayerCulling("Q11","Q11Z","water")==SceneCulling::clockwise);
+    static_assert(EnvironmentLayerCulling("Q11","Q11W","water")==SceneCulling::none);
     if(argc>=4){
         ArenaSource source(argv[3]);
         std::string error;
@@ -51,6 +291,7 @@ int main(int argc,char** argv)try{
                              View{"Q01","N01",20.2f,6.96f,1.95f,100,"clipNA"},
                              View{"Q01","N02",43.23f,6.27f,32.76f,100,"clipNA"},
                              View{"Q01","N02Y",43.23f,6.27f,32.76f,100,"clipNA"},
+                             View{"Q03","Q03X",343,-26,-1430,710},
                              View{"Q06","Q06Q",11879,-1721,-10559,1478},
                              View{"Q06","Q06QY",11879,-1721,-10559,1478},
                              View{"Q08","Q08",-872,-252,1117,2617},
@@ -106,6 +347,23 @@ int main(int argc,char** argv)try{
                 return covered;
             };
             const auto old=coverage(SceneCulling::clockwise);
+            if(std::string_view(view.scene)=="Q03X"){
+                const auto sequence=ReadWaterSequence(source,view.world,view.scene);
+                Check(sequence && sequence->uses_environment_clump && sequence->mesh.textures.size()==30,
+                      "Q03X _water sequence starting at w0002 was not bound");
+                clump->Build(sequence->mesh);
+                auto& material=dynamic_cast<SequenceMaterial&>(*clump);
+                material.SelectFrame(0);
+                const auto current=coverage(SceneCulling::none);
+                Check(current>1000,"Q03X canal is dry");
+                const auto first=pixels;
+                material.SelectFrame(1);
+                Check(coverage(SceneCulling::none)==current && pixels!=first,"Q03X canal animation");
+                material.SelectFrame(0);
+                Check(coverage(SceneCulling::none)==current && pixels==first,"Q03X water frame restoration");
+                std::cout<<"Q03/Q03X canal pixels "<<old<<" -> "<<current<<"; two distinct frames\n";
+                continue;
+            }
             const auto oldCurtain=treehouse?doorway():0;
             const auto current=coverage(EnvironmentLayerCulling(view.world,view.scene,view.layer));
             std::cout<<view.world<<"/"<<view.scene<<" "<<view.layer<<" pixels "<<old<<" -> "<<current<<"\n";

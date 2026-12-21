@@ -660,7 +660,11 @@ void RmlChapterUi::SuspendDialogGraphics() { views_.impl_->hud->Hide(); views_.C
 void RmlChapterUi::PrepareDialog() {
     portable::profile::Scope stage("hud.scene.prepare_dialog");
     ValidateCurrentState();
-    views_.impl_->hud->HideMinimapIfBlocked();
+    // Combat renders the same Rml context without calling DrawDialog/SyncSceneHud.
+    // Retire the field portrait, help button and pointer capture before rendering.
+    if(host_.application_states && host_.application_states->CurrentStateId()==3u)
+        views_.impl_->hud->Hide();
+    else views_.impl_->hud->HideMinimapIfBlocked();
     // Combat suppresses scenario dialogue, but the tutorial document shares
     // that presentation. Retire it as soon as the tutorial owner closes;
     // Rml renders every still-open document, even from the Combat draw path.
@@ -678,6 +682,7 @@ void RmlChapterUi::DrawDialog(float elapsed, bool hideFieldHud) {
     if (((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) && !hideFieldHud)
         views_.impl_->hud->Draw(elapsed);
 }
+HudCorner RmlChapterUi::SyncHudLayout(HudLayoutMode mode) { return views_.impl_->hud->SyncLayout(mode); }
 void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
 void RmlChapterUi::HudPointerMove(float x,float y
 #ifdef __ANDROID__

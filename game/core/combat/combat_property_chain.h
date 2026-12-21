@@ -47,6 +47,8 @@ public:
     std::uint32_t SetSecondaryStatus(std::uint32_t value,
         const std::function<void(std::uint32_t)>& cleanup,
         const std::function<void(std::uint32_t,std::uint32_t)>& notify);
+    // Only for direct attack hits. Resource drains, scripts and recoil use SetCurrentStat.
+    std::int32_t AddAttackHealth(std::uint32_t attacker,std::int64_t delta);
     std::int32_t SetCurrentStat(std::uint32_t index,std::int32_t value);
     [[nodiscard]] std::uint32_t Query252() const;
     [[nodiscard]] std::uint32_t Query268() const;

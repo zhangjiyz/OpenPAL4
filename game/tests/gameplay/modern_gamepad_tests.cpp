@@ -1,4 +1,6 @@
 #include "core/session/modern_gamepad.h"
+#include "core/characters/actor_vector_movement.h"
+#include "core/scene/scene_movement.h"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -10,9 +12,52 @@ using namespace pal4::portable;
 namespace {
 void Check(bool value){if(!value)throw std::runtime_error("modern gamepad contract failed");}
 bool Near(float a,float b){return std::fabs(a-b)<.00003f;}
+// A flat ledge: old facing points off the edge, opposite stick points inland.
+struct Ledge final:pal4::IActorVectorMovementRuntime {
+    using Vec=pal4::ActorControlVec3;
+    using Bounds=pal4::ActorMovementRadii;
+    CollisionTriangle triangle{{Point3{-100,0,0},Point3{100,0,0},Point3{0,0,-100}}};
+    SceneMovement floor{std::span(&triangle,1)};
+    Vec position{0,0,-.05f},forward{0,0,1};
+    ModernGamepadPlan plan;
+    unsigned writes{},turns{},attributes{};
+    void Begin()override{}
+    Vec Position()override{return position;}
+    float Speed()override{return 100*plan.speed_multiplier;}
+    Vec Forward()override{return forward;}
+    Bounds PrepareBounds(Vec)override{return {5,5};}
+    std::uint32_t Mode()override{return plan.mode;}
+    void SelectMoveAnimation(std::string_view)override{}
+    void Preprocess(Vec&)override{}
+    void UpdateGround(Vec& p,Bounds b)override{floor.SelectAndUpdate({p.x,p.y,p.z},b.lower,b.upper);}
+    bool CanMove(Vec& p,Bounds b)override{
+        Point3 point{p.x,p.y,p.z};
+        if(!floor.CheckAndAdjust(point,b.lower,b.upper))return false;
+        p={point[0],point[1],point[2]};return true;
+    }
+    void SetPosition(Vec p)override{++writes;position=p;}
+    void FaceInput()override{++turns;forward={plan.direction[0],0,plan.direction[2]};}
+    void UpdateFloor()override{++attributes;}
+};
+void CheckLedge(const ControlCameraBasis& camera){
+    Ledge edge;
+    edge.plan=PlanModernGamepad(0,-1,camera,0,.05f);
+    Check(!pal4::DispatchActorVectorMovement(.05f,edge)); // Legacy rejection stays unchanged.
+    Check(edge.turns==0 && edge.writes==0 && edge.attributes==0);
+    Check(!DispatchModernGamepadStep(.05f,edge));
+    Check(edge.turns==1 && edge.writes==0 && edge.attributes==0 && edge.position.z==-.05f);
+    for(unsigned frame=1;frame<12;++frame){
+        const auto yaw=std::atan2(edge.forward.x,edge.forward.z)*57.29577951308232f;
+        edge.plan=PlanModernGamepad(0,-1,camera,yaw,.05f);
+        (void)DispatchModernGamepadStep(.05f,edge);
+        Check(edge.position.z<=0 && edge.attributes==edge.writes && edge.turns==frame+1);
+    }
+    Check(edge.position.z<-1 && edge.writes>0);
+}
 }
 int main(){try{
     const ControlCameraBasis camera{{1,0,0},{0,0,1}};
+    CheckLedge(camera);
     Check(!PlanModernGamepad(.1f,.1f,camera,0,.05f).active);
     Check(ModernGamepadCameraDelta(.1f,.1f,.05f)==std::array<float,2>{});
     Check(Near(ModernGamepadCameraDelta(1,0,.05f)[0],-6));

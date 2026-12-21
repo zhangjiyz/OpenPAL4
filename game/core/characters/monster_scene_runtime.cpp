@@ -93,6 +93,8 @@ void MonsterSceneRuntime::AdoptActors(std::vector<std::unique_ptr<MonsterSceneAc
         if(actors[i]->Handle()!=Monsters().Handle(order[i]))
             throw std::invalid_argument("monster actors are not in original MST traversal order");
     }
+    if(chase_disabled_)
+        for(auto& actor:actors)actor->Frame().SetChaseDisabled(true);
     actors_=std::make_unique<MonsterSceneActors>(*world_,*movement_,std::move(obstacles),std::move(actors));
 }
 
@@ -159,6 +161,14 @@ void MonsterSceneRuntime::CreateActors(const MonsterSceneActorBindings& bindings
     }
     AdoptActors(std::move(actors),bindings.obstacles);
     orientation_=std::move(orientation);
+}
+void MonsterSceneRuntime::SetChaseDisabled(bool disabled) {
+    RequireOpen();
+    if(chase_disabled_==disabled)return;
+    if(ActorsBound())
+        for(std::size_t i=0;i<actors_->Size();++i)
+            actors_->At(i).Frame().SetChaseDisabled(disabled);
+    chase_disabled_=disabled;
 }
 void MonsterSceneRuntime::SetPursuitStopped(bool stopped,float elapsed) {
     RequireOpen();

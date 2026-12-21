@@ -4,6 +4,7 @@
 
 namespace pal4::vulkan {
 std::unique_ptr<Host> CreateSdlSurfaceHost(SDL_Window*, HostPolicy,
-                                           SurfaceHost::CreateSurface createSurface = {});
+                                           SurfaceHost::CreateSurface createSurface = {},
+                                           SurfaceHost::DrawableExtent drawable = {});
 void HandleSdlSurfaceResize(Host&, SDL_Window*, const SDL_Event&);
 }

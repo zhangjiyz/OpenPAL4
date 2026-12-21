@@ -98,9 +98,10 @@ public:
     std::uint32_t CreateRepeatFollowup(std::uint32_t actor);
     std::uint32_t RegisterRepeatFollowup(std::uint32_t task);
     void DiscardRepeatFollowup(std::uint32_t task);
-    // AI publishes a single normal attack; it does not assign a Player replay child.
+    // Both Player and Monster AI can publish Flee without a Player replay child.
     std::uint32_t CreateAiFlee(std::uint32_t source);
     bool IsAiFlee(std::uint32_t task) const;
+    // AI publishes a single normal attack; it does not assign a Player replay child.
     std::uint32_t CreateAiAttack(std::uint32_t source,std::uint32_t target);
     std::uint32_t RegisterAiAttack(std::uint32_t task);
     void DiscardAiAttack(std::uint32_t task);

@@ -1,4 +1,6 @@
 #include "core/scene/arena_source.h"
+#include "core/characters/actor_dff_source.h"
+#include "core/resources/clump_environment.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -14,6 +16,27 @@ int main(int argc,char** argv){try{
             Check(actor.mesh.textures[0].filter==TextureFilter::linear,"original object did not receive resource filter override");
             Check(actor.mesh.textures[0].rgba.size()==128*128*4,"OJ29 atlas changed");
         }
+        const auto config=source.ReadObjectMember("gamedata\\PALObject\\JQV\\","JQV_JQV1.eff");
+        Check(config && config->size()>=32,"JQV reflection config missing");
+        const auto env=ReadClumpEnvironment(*config);
+        Check(env && env->member=="ReflectionTexture\\glossred.png","JQV reflection path changed");
+        auto other=*config;other[8]=1;
+        Check(!ReadClumpEnvironment(other,true),"unsupported mixed pipeline bound as reflection");
+        const auto rejects=[](auto bytes){
+            try{(void)ReadClumpEnvironment(bytes,true);}catch(const std::runtime_error&){return true;}
+            return false;
+        };
+        auto bad=*config;bad.pop_back();
+        Check(rejects(bad),"truncated effect config accepted");
+        bad=*config;std::fill_n(bad.begin()+24,4,0xff);
+        Check(rejects(bad),"nonfinite reflection coefficient accepted");
+        for(const auto& [variant,coefficient]:{std::pair{"JQV1",.39f},std::pair{"JQV2",.18f},std::pair{"JQV3",.2f}}){
+            const auto orb=source.ReadOriginalActorResource("gamedata\\PALObject\\JQV\\","JQV",variant,true);
+            Check(orb.dff_source && orb.dff_source->environment && orb.dff_source->environment->width &&
+                  orb.dff_source->environment->filter==TextureFilter::linear &&
+                  orb.dff_source->environment_coefficient==coefficient,"JQV reflection binding changed");
+        }
+        std::cout<<"JQV1/2/3 original reflection bindings passed\n";
         std::cout<<"original OJ29 eager/lazy resource texture filter passed\n";return 0;
     }
     if(argc!=4)return 2;

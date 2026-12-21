@@ -1,5 +1,5 @@
 #include "atomic_submission.h"
-#include "item_preview_light.h"
+#include "atomic_ambient.h"
 #include "effect_pixel_center.h"
 #if defined(__SWITCH__) || defined(__ANDROID__)
 #include "atomic_clip_visibility.h"
@@ -173,14 +173,14 @@ void AtomicSubmission::Submit(void* context, rw::Atomic* atomic, rw::vulkan::Ato
             if(profiling)portable::profile::actor_skin_ms+=portable::profile::Now()-started;
 #endif
         }else dynamicMesh=pipeline==rw::vulkan::AtomicPipeline::MatFX ? CopyUvMatFxAtomic(*atomic,!currentUvOverride,cameraPtr,&ambient) : CopyStaticAtomic(*atomic);
-        // Rigid props can use the Skin pipeline too. Only batches with
-        // an actual env map have already received the UI world's light.
-        if(ScopedItemPreviewLight::Active()){
+        // Rigid objects also use the Skin pipeline. Apply the current
+        // world's ambient to the upload copy only, never to shadow masks.
+        if(ScopedAtomicAmbient::Active() && self.device_ && !IsShadowMaskPass(*self.device_)){
             const auto& geometry=*atomic->geometry;
             constexpr auto lit=rw::Geometry::PRELIT|rw::Geometry::LIGHT;
             if((geometry.flags&lit)==lit && geometry.colors){
                 const auto* meshes=geometry.meshHeader->getMeshes();
-                ApplyPreviewAmbient(*selected,ambient,[&](std::size_t i){
+                ApplyAtomicAmbient(*selected,ambient,[&](std::size_t i){
                     return meshes[i].material->surfaceProps.ambient;
                 });
             }

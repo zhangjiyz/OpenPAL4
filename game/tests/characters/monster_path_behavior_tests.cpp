@@ -888,7 +888,24 @@ void PursuitFrames(bool immediate_stop_return=false){
     Check(f.behavior[0]->Stats().constructed>=2);
     std::ostringstream report;f.behavior[0]->WriteReport(report);Check(report.str().find("\"event_deletions\":1")!=std::string::npos && report.str().find("\"fuzzy_reloads\":1")!=std::string::npos && report.str().find("\"condition_documents\":2")!=std::string::npos);
     services.player.position=f.actors.MotionTransform(h).position;services.player.position[0]+=10;services.player.collision_position=services.player.position;
-    (void)tick(1.f/60);Check(state.words[0x6e0/4]==1);services.interaction=true;(void)tick(1.f/60);
+    frame.SetChaseDisabled(true);
+    frame.SetPursuitStopped(true,0);
+    frame.SetPursuitStopped(false,0);
+    (void)tick(1.f/60);
+    Check(!state.words[0x6e0/4] && !state.words[0x704/4] && f.behavior[0]->SchedulingEnabled());
+    frame.SetChaseDisabled(false);
+    (void)tick(1.f/60);Check(state.words[0x6e0/4]==1);
+    const auto interactions=services.interactions;
+    frame.SetChaseDisabled(true);
+    services.interaction=true;
+    (void)tick(1.f/60);
+    Check(state.words[0x6e0/4]!=1 && !state.words[0x6e4/4] &&
+          services.interactions==interactions && services.combat.empty());
+    for(unsigned i=0;i<100 && state.words[0x6e0/4];++i)(void)tick(1.f/60);
+    Check(!state.words[0x6e0/4] && f.behavior[0]->SchedulingEnabled());
+    services.player.position=f.actors.MotionTransform(h).position;services.player.position[0]+=10;services.player.collision_position=services.player.position;
+    frame.SetChaseDisabled(false);
+    (void)tick(1.f/60);Check(state.words[0x6e0/4]==1);(void)tick(1.f/60);
     Check(services.combat==std::vector<unsigned>{1,2} && !state.words[0x1f0/4]);const auto visits=services.visits;(void)tick(1.f/60);Check(services.visits==visits);
     state.words[0x1f0/4]=1;services.interaction=false;services.fail_visit=true;Reject([&]{(void)tick(1.f/60);});Check(frame.Failed() && f.behavior[0]->Failed() && scheduler.Failed() && candidates>0);Reject([&]{scheduler.Advance(0,1,frames);});
     Reject([&]{frame.SetPursuitStopped(false,0);});

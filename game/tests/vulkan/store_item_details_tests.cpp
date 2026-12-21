@@ -1,6 +1,6 @@
 #include "ui/rmlui/item_details.h"
 #include "ui/rmlui/equipment_level.h"
-#include "render/vulkan/item_preview_light.h"
+#include "render/vulkan/atomic_ambient.h"
 #include "render/vulkan/item_preview_pose.h"
 #include "core/characters/original_player_data.h"
 #include "core/characters/player_equipment.h"
@@ -126,6 +126,23 @@ void Fixture() {
     Check(DescribeStoreItem(host, view, row).description.empty(), "unknown recipe");
 }
 
+void ObjectLight() {
+    using namespace pal4::vulkan;
+    struct Color { unsigned char red,green,blue,alpha; };
+    Color colors[]={{0,0,0,255},{0,0,0,255}};
+    const auto eligible=[&]{return NeedsObjectAmbient(std::span<const Color>(colors));};
+    Check(eligible() && !NeedsObjectAmbient(std::span<const Color>{}), "ambient-only prop");
+    colors[1].green=1;
+    Check(!eligible(), "preserve authored prelight");
+    colors[1]={0,0,0,0};
+    Check(!eligible(), "preserve invisible vertices");
+    AtomicMesh m;
+    m.vertices.resize(2);m.batches.resize(1);
+    m.vertices[0].color=m.vertices[1].color={0,0,0,1};
+    ApplyAtomicAmbient(m,{.7f,.6f,.5f,1.f},[](auto){return 1.f;});
+    Check(m.vertices[1].color==std::array{.7f,.6f,.5f,1.f}, "prop uses tinted scene light");
+}
+
 void PreviewLight() {
     using namespace pal4::vulkan;
     AtomicMesh mesh;
@@ -133,18 +150,18 @@ void PreviewLight() {
     mesh.vertices.resize(1);
     mesh.vertices[0].color = {0.f, .25f, .9f, .5f};
     const std::array light{1.f, 1.f, 1.f, 1.f};
-    Check(!ScopedItemPreviewLight::Active(), "preview light leaked into scene");
+    Check(!ScopedAtomicAmbient::Active(), "preview light leaked into scene");
     {
-        ScopedItemPreviewLight scope;
-        Check(ScopedItemPreviewLight::Active(), "preview lighting disabled");
-        ApplyPreviewAmbient(mesh, light, [](auto i){return i ? 1.f : .5f;});
+        ScopedAtomicAmbient scope;
+        Check(ScopedAtomicAmbient::Active(), "preview lighting disabled");
+        ApplyAtomicAmbient(mesh, light, [](auto i){return i ? 1.f : .5f;});
         Check(mesh.vertices[0].color[0] == 0.f, "different material coefficients cannot share a bake");
-        ApplyPreviewAmbient(mesh, light, [](auto){return .5f;});
+        ApplyAtomicAmbient(mesh, light, [](auto){return .5f;});
         Check(mesh.vertices[0].color == std::array{.5f, .75f, 1.f, .5f}, "preview colour and alpha");
     }
-    Check(!ScopedItemPreviewLight::Active(), "preview light not restored");
+    Check(!ScopedAtomicAmbient::Active(), "preview light not restored");
     mesh.batches[1].environment = true;
-    ApplyPreviewAmbient(mesh, light, [](auto){return 1.f;});
+    ApplyAtomicAmbient(mesh, light, [](auto){return 1.f;});
     Check(mesh.vertices[0].color[0] == .5f, "do not light environment batches twice");
 }
 
@@ -210,6 +227,7 @@ void Original(const char *root) {
 int main(int argc, char **argv) try {
     Check(argc <= 2, "usage: store_item_details_tests [original gamedata]");
     Fixture();
+    ObjectLight();
     PreviewLight();
     PreviewPose();
     if (argc == 2)

@@ -1,0 +1,5 @@
+# Q03/Q03X story 31300, start -25.1226 -0.6711063 555.6702.
+# Walk through func1047 into XN04; wait for the pre-ready turn, dialogue
+# and street cutscene. End on Q03/Q03X at story 31400 with input enabled.
+scene Q03X
+-25 339

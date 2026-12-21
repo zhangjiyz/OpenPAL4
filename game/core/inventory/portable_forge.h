@@ -13,7 +13,7 @@ enum class ForgeOrigin { shop, system };
 enum class ForgeStatus {
     ready, unknown_recipe, wrong_type, not_learned, insufficient_money,
     missing_material, product_limit, missing_product, material_selection_required,
-    invalid_material, material_equipped_unsupported
+    invalid_material, material_owner_unavailable
 };
 struct ForgeMaterial {
     std::uint32_t id{},quantity{};

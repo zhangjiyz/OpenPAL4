@@ -100,7 +100,7 @@ final class AndroidLauncherView extends ScrollView {
 
         play = action("启动游戏", "进入游戏主菜单", onPlay);
         check = action("检查更新", "检查并安装新版程序", onCheck);
-        Button settings = action("设置", "帧率、抗锯齿与调试", onSettings);
+        Button settings = action("设置", "移动端 UI、画质、陀螺仪与调试", onSettings);
         importData = action("导入游戏数据", "从本机选择 .pal4data", onImport);
         append(content, pair(play, check), 14);
         append(content, pair(settings, importData), 8);
@@ -156,7 +156,7 @@ final class AndroidLauncherView extends ScrollView {
     }
 
     interface SaveDisplaySettings {
-        void save(boolean fps, boolean debug, boolean secondary, int samples);
+        void save(boolean fps, boolean graph, boolean debug, boolean tilt, boolean mobile, boolean secondary, int samples);
     }
 
     AlertDialog showUpdateDetails(AndroidUpdateClient.UpdateInfo update, Runnable onDownload) {
@@ -188,7 +188,7 @@ final class AndroidLauncherView extends ScrollView {
         return dialog;
     }
 
-    void showDisplaySettings(boolean showFps, boolean debugMenu, boolean secondary, int samples, int mask, SaveDisplaySettings save) {
+    void showDisplaySettings(boolean showFps, boolean showGraph, boolean debugMenu, boolean combatTilt, boolean mobileUi, boolean secondary, int samples, int mask, SaveDisplaySettings save) {
         Context context = getContext();
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column();
@@ -199,11 +199,28 @@ final class AndroidLauncherView extends ScrollView {
         fps.setChecked(showFps);
         fps.setMinHeight(dp(48));
         append(content, fps, 0);
+        CheckBox graph = new CheckBox(context);
+        graph.setText("显示帧率曲线");
+        graph.setChecked(showGraph);
+        graph.setMinHeight(dp(48));
+        append(content, graph, 0);
         CheckBox dual = new CheckBox(context);
         dual.setText("双屏模式（副屏显示地图和队伍）");
         dual.setChecked(secondary);
         dual.setMinHeight(dp(48));
         append(content, dual, 0);
+        CheckBox mobile = new CheckBox(context);
+        mobile.setText("移动端 UI 优化");
+        mobile.setChecked(mobileUi);
+        mobile.setMinHeight(dp(48));
+        append(content, mobile, 0);
+        append(content, label("加粗游戏文字，扩大按钮和滑条的触摸范围。下次启动游戏时生效。", 14, MUTED), 0);
+        CheckBox tilt = new CheckBox(context);
+        tilt.setText("陀螺仪切换战斗目标");
+        tilt.setChecked(combatTilt);
+        tilt.setMinHeight(dp(48));
+        append(content, tilt, 0);
+        append(content, label("选目标时左右倾斜手机，回正后可再次切换。仍需手动确认。", 14, MUTED), 0);
         CheckBox debug = new CheckBox(context);
         debug.setText("在悬浮箭头中启用调试功能");
         debug.setChecked(debugMenu);
@@ -231,7 +248,7 @@ final class AndroidLauncherView extends ScrollView {
             .setNegativeButton("取消", null)
             .setPositiveButton("确定", (dialog, which) -> {
                 View selected = choices.findViewById(choices.getCheckedRadioButtonId());
-                save.save(fps.isChecked(), debug.isChecked(), dual.isChecked(), (Integer)selected.getTag());
+                save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), tilt.isChecked(), mobile.isChecked(), dual.isChecked(), (Integer)selected.getTag());
             }).show();
     }
 

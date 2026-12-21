@@ -12,10 +12,12 @@ enum class TouchControlMode { pointer, field, combat };
 
 class TouchControls {
 public:
+    explicit TouchControls(bool largerButtons=false) : largerButtons_(largerButtons) {}
     void Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable=false);
     // Only finger events are consumed. UI contacts yield pointer events for the
     // same dispatch path as a mouse. Each other contact owns one field action.
-    bool Handle(const SDL_Event& event, bool preferHudPointer=false);
+    bool Handle(const SDL_Event& event, bool preferHudPointer=false,
+                std::optional<TouchControlPoint> assistedButton={});
     bool PopPointer(SDL_Event& event);
     void Cancel();
 
@@ -43,12 +45,14 @@ private:
 
     TouchControlsLayout layout_;
     TouchControlMode mode_{TouchControlMode::pointer};
-    bool fieldJumpAvailable_{};
-    std::optional<Finger> stick_, pointer_;
-    std::optional<Gesture> look_;
+    bool largerButtons_{}, fieldJumpAvailable_{};
+    std::optional<Finger> pointer_;
+    std::optional<TouchControlPoint> assistedButton_;
+    TouchControlPoint pointerStart_{};
+    std::optional<Gesture> stick_, look_;
     std::array<std::optional<Finger>, 4> buttons_{};
     std::array<bool, 4> presses_{};
-    TouchControlPoint movement_, stickOrigin_, stickCenter_, knob_, camera_;
+    TouchControlPoint movement_, knob_, camera_;
     // A contact event emits at most two pointer events, drained before the
     // next contact. Cancellation can append motion and release for the UI.
     std::array<SDL_Event, 4> pending_{};

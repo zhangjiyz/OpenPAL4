@@ -681,6 +681,25 @@ int main(int argc,char** argv){try{if(argc==3 && std::string_view(argv[1])=="--m
         Check(!restored.States()[0].world_attached && !restored.States()[0].movement_registered);
         restored.TouchFromScript("entry",0,scripts);Check(inventory.Count(3000)==2);
     }
+    {
+        // M17 sockets are initially hidden normal objects, not pickup GOBs.
+        auto scene=CollisionFixture();auto& socket=scene.catalog.gobs[0];
+        socket.type=0;socket.flags[0]=0;scene.actors[0].gob_type=0;
+        auto map=Minimap();SceneObjects live(scene,map,Read);
+        const auto off=live.CaptureSaveChildren();
+        Check(off.size()==1 && !live.Drawable(0) && live.SetVisible("entry",true));
+        const auto on=live.CaptureSaveChildren();
+        Check(on.size()==1 && live.Drawable(0));
+        auto reloadMap=Minimap();SceneCollision collision;SceneObjects reload(scene,reloadMap,Read);
+        reload.BindMovement(collision,[](auto,auto){return true;});
+        for(int repeat=0;repeat<2;++repeat){
+            Check(reload.ApplySavedState("entry",0,on[0].document));
+            Check(reload.Drawable(0) && reload.States()[0].movement_registered && reload.States()[0].camera_registered);
+        }
+        Check(reload.ApplySavedState("entry",0,off[0].document));
+        Check(!reload.Drawable(0) && !reload.States()[0].world_attached &&
+              !reload.States()[0].movement_registered && !reload.States()[0].camera_registered);
+    }
     const auto table=ReadAnimationTable(Bytes("// comment\n{first$Z.anm}\n{se/*ignored*/cond$A.anm}\n"));
     Check(table.size()==2 && table[0].first=="first" && table[0].second=="Z.anm" && table[1].first=="second");
     auto arena=Fixture();auto map=Minimap();SceneObjects objects(arena,map,Read);
