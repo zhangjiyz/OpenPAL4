@@ -12,26 +12,40 @@ float Distance(TouchControlPoint a, TouchControlPoint b) {
 }
 }
 
+#ifdef PAL4_IOS
 void TouchControls::Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable, TouchInsets insets) {
+#else
+void TouchControls::Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable) {
+#endif
     if (width <= 0 || height <= 0) mode = TouchControlMode::pointer;
     fieldJumpAvailable_=mode==TouchControlMode::field && fieldJumpAvailable;
+#ifdef PAL4_IOS
     if (layout_.width == width && layout_.height == height && mode_ == mode && insets_ == insets) return;
-    Cancel();
     insets_ = insets;
+#else
+    if (layout_.width == width && layout_.height == height && mode_ == mode) return;
+#endif
+    Cancel();
     mode_ = mode;
     const float scale = static_cast<float>(std::min(width, height));
-    const float right = width - insets.right, bottom = height - insets.bottom;
-    const float buttonX = right - .245f * scale;
-    const float buttonY = bottom - .250f * scale;
+    const float buttonX = width - .245f * scale;
+    const float buttonY = height - .250f * scale;
     const float pitch = (largerButtons_ ? .125f : .105f) * scale;
     layout_ = {width, height, .095f * scale, (largerButtons_ ? .055f : .045f) * scale,
                {{{buttonX, buttonY + pitch}, {buttonX + pitch, buttonY},
                  {buttonX - pitch, buttonY}, {buttonX, buttonY - pitch}}}};
     if(mode==TouchControlMode::field){
         layout_.buttonRadius=(largerButtons_ ? .06f : .052f)*scale;
-        layout_.buttonCenters[0]={right-.16f*scale,bottom-.20f*scale};
-        layout_.buttonCenters[3]={right-.30f*scale,bottom-.20f*scale};
+        layout_.buttonCenters[0]={width-.16f*scale,height-.20f*scale};
+        layout_.buttonCenters[3]={width-.30f*scale,height-.20f*scale};
     }
+#ifdef PAL4_IOS
+    // Keep the full SDL coordinate space for pointers and the floating stick.
+    for (auto& center : layout_.buttonCenters) {
+        center.x -= insets.right;
+        center.y -= insets.bottom;
+    }
+#endif
 }
 
 bool TouchControls::Finger::Matches(const SDL_TouchFingerEvent& event) const {

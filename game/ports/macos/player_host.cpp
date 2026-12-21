@@ -36,12 +36,16 @@ public:
 }
 
 int RunPlayerHost(int argc, char** argv, RunPlayer run) {
-    MacPlayerHost host;
     try {
         // Keep explicit data paths, self-tests and automated routes non-interactive.
         const bool interactive = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--play");
-        if (interactive && !PrepareMacResources(host.Defaults().saves)) return 0;
-        return interactive ? RunAppleGame(argc, argv, host, run) : run(argc, argv, host);
+        for (;;) {
+            MacPlayerHost host;
+            if (!interactive) return run(argc, argv, host);
+            if (!PrepareMacResources(host.Defaults().saves)) return 0;
+            const int result = RunAppleGame(argc, argv, host, run);
+            if (result || !host.returnToLauncher) return result;
+        }
     } catch (const std::exception& error) {
         std::cerr << "OpenPAL4: " << error.what() << '\n';
         if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenPAL4", error.what(), nullptr);

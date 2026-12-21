@@ -1,4 +1,6 @@
 #import <UIKit/UIKit.h>
+#import <CoreMotion/CoreMotion.h>
+#include "../apple/combat_tilt.h"
 
 #include "../apple/apple_player.h"
 #include "ios_window.h"
@@ -11,6 +13,13 @@ namespace {
 namespace fs = std::filesystem;
 using pal4::launcher::DataLocations;
 __weak UIWindowScene *gameScene;
+__weak CMMotionManager *sceneMotion;
+
+void StopMotion() {
+    [sceneMotion stopDeviceMotionUpdates];
+    [sceneMotion stopGyroUpdates];
+    sceneMotion = nil;
+}
 
 void WaitForActiveScene() {
     while (!gameScene || gameScene.activationState != UISceneActivationStateForegroundActive) {
@@ -31,7 +40,45 @@ std::string PathKey(std::string_view component, bool fromDisk) {
 }
 
 class IOSPlayerHost final : public pal4::sdl_game::ApplePlayerHost {
+    CMMotionManager *motion_{};
+    pal4::sdl_game::CombatTilt tilt_;
+    double started_{};
 public:
+    ~IOSPlayerHost() override { StopMotion(); }
+
+    int PollCombatTilt(bool active) override {
+        if (!active || !pal4::sdl_game::appleSettings.combatTilt ||
+            gameScene.activationState != UISceneActivationStateForegroundActive) {
+            if (sceneMotion) StopMotion();
+            return 0;
+        }
+        // Poll the latest sample on SDL's main thread. Nothing is queued
+        // across a target change, modal dialog or background transition.
+        if (!sceneMotion) {
+            if (!motion_) motion_ = [CMMotionManager new];
+            sceneMotion = motion_;
+            tilt_ = {};
+            started_ = NSProcessInfo.processInfo.systemUptime;
+            if (motion_.deviceMotionAvailable) {
+                motion_.deviceMotionUpdateInterval = .02;
+                [motion_ startDeviceMotionUpdates];
+            } else if (motion_.gyroAvailable) {
+                motion_.gyroUpdateInterval = .02;
+                [motion_ startGyroUpdates];
+            }
+            return 0;
+        }
+        if (motion_.deviceMotionActive) {
+            CMDeviceMotion *sample = motion_.deviceMotion;
+            if (!sample || sample.timestamp < started_) return 0;
+            const auto q = sample.attitude.quaternion;
+            return tilt_.Rotation(sample.timestamp, q.x, q.y, q.z, q.w);
+        }
+        CMGyroData *sample = motion_.gyroData;
+        if (!sample || sample.timestamp < started_) return 0;
+        return tilt_.Gyro(sample.timestamp, sample.rotationRate.z);
+    }
+
     fs::path root;
     DataLocations locations;
 
@@ -75,6 +122,9 @@ public:
 @end
 
 @implementation PAL4SceneDelegate
+- (void)sceneWillResignActive:(UIScene *)scene {
+    if (scene == gameScene) StopMotion();
+}
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session
         options:(UISceneConnectionOptions *)options {
     gameScene = (UIWindowScene *)scene;
@@ -104,15 +154,21 @@ TouchInsets IosTouchInsets(SDL_Window* window) {
 
 int RunPlayerHost(int, char**, RunPlayer run) {
     try {
-        IOSPlayerHost host;
-        WaitForActiveScene();
-        host.PrepareResources();
-        if (!ShowAppleLauncher(host.locations, (__bridge void *)gameScene)) return 0;
-        WaitForActiveScene();
-        // UIKit can append launch arguments. Use the private sandbox defaults.
-        char name[] = "OpenPAL4";
-        char *args[] = {name, nullptr};
-        return RunAppleGame(1, args, host, run);
+        // Returning from SDL_main leaves UIKit running without a visible window.
+        // Tear down one complete session before showing the launcher again.
+        for (;;) @autoreleasepool {
+            IOSPlayerHost host;
+            WaitForActiveScene();
+            host.PrepareResources();
+            if (!ShowAppleLauncher(host.locations, (__bridge void *)gameScene)) return 0;
+            WaitForActiveScene();
+            // UIKit can append launch arguments. Use the private sandbox defaults.
+            char name[] = "OpenPAL4";
+            char *args[] = {name, nullptr};
+            const int result = RunAppleGame(1, args, host, run);
+            ((PAL4SceneDelegate *)gameScene.delegate).window = nil;
+            if (result || !host.returnToLauncher) return result;
+        }
     } catch (const std::exception& error) {
         NSLog(@"OpenPAL4: %s", error.what());
         return 1;

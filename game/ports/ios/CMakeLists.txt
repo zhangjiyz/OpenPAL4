@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "16.0" CACHE STRING "Minimum iOS version")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum iOS version")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # Leave selection of a signing team to the developer deploying to a device.
 set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO CACHE STRING "Enable signing in Xcode")
@@ -35,7 +35,7 @@ pal4_add_sdl_vulkan_player(OpenPAL4)
 target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="${PAL4_APPLE_VERSION}-c${PAL4_APPLE_BUILD}-ios-vulkan")
 set_source_files_properties(player_host.mm ios_panel.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_link_libraries(OpenPAL4 PRIVATE SDL2::SDL2main SDL2_mixer::SDL2_mixer-static
-    pal4_ios_ffmpeg "-framework UniformTypeIdentifiers")
+    pal4_ios_ffmpeg "-framework UniformTypeIdentifiers" "-framework CoreMotion")
 # SDL's UIKit Vulkan loader locates this entry point via dlsym(RTLD_DEFAULT).
 target_link_options(OpenPAL4 PRIVATE "LINKER:-u,_vkGetInstanceProcAddr" "LINKER:-export_dynamic")
 set(PAL4_IOS_BUNDLE_ID "org.openpal4.ios" CACHE STRING "iOS application identifier")

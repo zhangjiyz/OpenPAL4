@@ -13,7 +13,7 @@ AppleGameSettings appleSettings;
 namespace {
 // SDL events, simulation and overlay draws all run on the game thread.
 enum Action { None, Tab, Feedback, Title, Advance, AutoSpeed, HP, Rage, MP, Lock, Money, Chase, Lethal, Fps, Graph,
-              Confirm, Cancel, Hold, Block };
+              Confirm, Cancel, Hold, Block, Collapse };
 struct Control {
     Action action;
     float x,y,w,h;
@@ -106,6 +106,7 @@ struct ApplePanel::Impl {
     void Activate(Action action) {
         switch(action){
         case Tab: open=!open;confirm=false;break;
+        case Collapse: open=false;break;
         case Feedback: panel.feedback=true;open=false;break;
         case Title: if(playing)confirm=true;break;
         case Cancel: confirm=false;break;
@@ -213,7 +214,10 @@ struct ApplePanel::Impl {
                 add(Block,x,y,2*col-2*s,row-2*s,"返回主界面？未存档进度会丢失");
                 button(Cancel,2,"取消");button(Confirm,3,"确认返回");
             }else{
-                button(Feedback,0,"问题反馈");button(Title,1,"返回主界面");
+                const float shortcut=col-24*s;
+                add(Feedback,x,y,shortcut-2*s,row-2*s,"问题反馈");
+                add(Title,x+shortcut,y,shortcut-2*s,row-2*s,"返回主界面");
+                add(Collapse,x+2*shortcut,y,46*s,row-2*s,"收起");
                 auto check=[](bool on,std::string label){return (on?"[x] ":"[ ] ")+label;};
                 add(Advance,x,y+row,2*col-2*s,row-2*s,check(appleSettings.advance,"自动剧情推进"),appleSettings.advance);
                 add(AutoSpeed,x,y+2*row,2*col-2*s,row-2*s,check(appleSettings.speed,"自动10倍速"),appleSettings.speed);

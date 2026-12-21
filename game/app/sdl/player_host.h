@@ -55,6 +55,10 @@ public:
     // Called after SDL video initialization and before window creation.
     virtual std::optional<PlayerTestDisplay> SelectTestDisplay() const { return {}; }
     virtual void PresentedTitle(std::ostream&) {}
+#ifdef __APPLE__
+    // Explicit title menu exit only. Window close and SDL_QUIT exit the app.
+    virtual void OnTitleExit() {}
+#endif
     virtual void PresentedScene(std::string_view, std::string_view, int, bool, std::ostream&) {}
 };
 

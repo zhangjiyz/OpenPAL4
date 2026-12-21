@@ -598,7 +598,7 @@ bool RmlCombatFactory::DispatchTargetPointer(const SDL_Event& event){
     if(!actor)return false;
     targets.Select(*actor);targets.Confirm();return true;
 }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
 bool RmlCombatFactory::CanCycleTarget() const {
     auto* p=impl_->current.get();
     if(!p || !p->application || impl_->targetPointerPressed || p->choice.Visible() ||

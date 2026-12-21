@@ -89,10 +89,13 @@
 #include "frame_platform.h"
 #include "graphics_context.h"
 #include "ui_frame_service.h"
-#if !defined(PAL4_DESKTOP_LINUX)
+#ifndef PAL4_DESKTOP_LINUX
 #include "game_feedback.h"
 #ifdef __APPLE__
 #include "../../ports/apple/apple_player.h"
+#ifdef PAL4_DESKTOP_MACOS
+#include "../../ports/macos/controller_tilt.h"
+#endif
 #endif
 #include "vulkan_frame_capture.h"
 #endif
@@ -289,14 +292,14 @@ int Run(const LaunchOptions& o,PlayerHost& host){
     constexpr auto windowTitle="PAL4Vulkan";
     try{
         testDisplay=host.SelectTestDisplay();
+        graphicsContext=CreateVulkanGraphicsContext(windowTitle,o.width,o.height,
 #ifdef PAL4_IOS
-        // UIKit already fills the scene. SDL2's desktop fullscreen restore can
-        // overwrite the landscape view size with the cached portrait mode.
-        const Uint32 windowFlags=SDL_WINDOW_HIDDEN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_BORDERLESS;
+            // UIKit already fills the scene. SDL2's desktop fullscreen restore can
+            // overwrite the landscape view size with the cached portrait mode.
+            SDL_WINDOW_HIDDEN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_BORDERLESS,
 #else
-        const Uint32 windowFlags=(o.hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN)|(o.fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0);
+            (o.hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN)|(o.fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0),
 #endif
-        graphicsContext=CreateVulkanGraphicsContext(windowTitle,o.width,o.height,windowFlags,
             testDisplay?std::optional{testDisplay->index}:std::nullopt);
 #ifdef PAL4_IOS
         AttachIosWindow(graphicsContext->Window());
@@ -591,6 +594,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             bool iosInactive{};
             std::optional<SDL_TouchFingerEvent> movieTap;
 #endif
+#ifdef __APPLE__
+            pal4::portable::PartyDebugActions previousDebug{};
+#endif
             bool stopStoryAfterGameOver{};
             const auto playMenuMusic=[&]{
                 try{std::ifstream input(ResolveOriginalPath(o.data/"Music/p01-1.smp"),std::ios::binary);if(!input)throw std::runtime_error("menu music package missing");PackageReader p(input);MusicPlayback m;m.member="p01-1.mp3";m.loop=true;m.fade_in_seconds=3;menu_audio=std::make_unique<Audio>(MakeAudioBindings(h));menu_audio->PlayMusic(p.Read(m.member),m);}
@@ -632,21 +638,33 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             }else
 #endif
                 controller.Open();
+#ifdef PAL4_DESKTOP_MACOS
+            ControllerTilt controllerTilt;
+            const auto pollCombatTilt=[&](bool active){
+                const bool enabled=active && appleSettings.combatTilt &&
+                    (SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS) && controller.Attached();
+                return controllerTilt.Poll(enabled?controller.Instance():-1);
+            };
+#endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
             TouchControls touchControls{pal4::rmlui::MobileUiEnabled()};
             std::optional<TouchControlsView> touchView;
             if(!o.hidden)touchView.emplace(vulkanPlatform->UiContext());
-            bool touchPadAttached=false;
-            const auto refreshTouchGamepad=[&]{
+            bool androidPadAttached=false;
+            const auto refreshAndroidGamepad=[&]{
                 if(!controller.Attached())controller.Open();
                 const bool attached=controller.Attached();
-                if(attached!=touchPadAttached){
-                    touchPadAttached=attached;
+                if(attached!=androidPadAttached){
+                    androidPadAttached=attached;
+#ifdef __APPLE__
                     h.trace<<"external gamepad "<<(attached?"attached":"detached")
+#else
+                    h.trace<<"android external gamepad "<<(attached?"attached":"detached")
+#endif
                            <<" mapped="<<controller.Mapped()<<std::endl;
                 }
             };
-            if(controller.Attached())refreshTouchGamepad();
+            if(controller.Attached())refreshAndroidGamepad();
 #endif
             std::unique_ptr<pal4::graphics::test::SdlNormalRouteInput> route;
             std::ofstream route_trace;
@@ -974,7 +992,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             if(o.profile_frames)pal4::vulkan::SetVulkanAtomicProfiling(vulkanPlatform->Backend(),true);
 #endif
 #endif
-#if !defined(PAL4_DESKTOP_LINUX)
+#ifndef PAL4_DESKTOP_LINUX
             std::unique_ptr<GameFeedback> feedback;
 #ifdef __APPLE__
             std::unique_ptr<ApplePanel> applePanel;
@@ -2142,7 +2160,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 rmlStore.SetGamepadHints(controller.Attached());
                 rmlStore.Sync();
                 rmlQuest.Sync();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
                 bool manualCombatInput=false;
 #endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
@@ -2169,21 +2187,29 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         h.application_states->CurrentStateId()==3u && ui.CombatInputActive() &&
                         !ui.TutorialVisible() && rmlCombatFactory && rmlCombatFactory->CanUseTouchCommands();
                     const auto mode=combat?TouchControlMode::combat:field?TouchControlMode::field:TouchControlMode::pointer;
-                    TouchInsets insets{};
 #ifdef PAL4_IOS
-                    insets=IosTouchInsets(window);
-#endif
+                    const auto insets=IosTouchInsets(window);
                     if(mode!=touchControls.Mode() || width!=touchControls.Layout().width ||
                        height!=touchControls.Layout().height || insets!=touchControls.Insets())
                         cancelTouchJump();
                     touchControls.Configure(width,height,mode,field &&
                         (h.scene_ui.jump_hint_visible || h.scene_ui.progress_visible || h.controller.AlwaysJump()),insets);
+#else
+                    if(mode!=touchControls.Mode() || width!=touchControls.Layout().width || height!=touchControls.Layout().height)
+                        cancelTouchJump();
+                    touchControls.Configure(width,height,mode,field &&
+                        (h.scene_ui.jump_hint_visible || h.scene_ui.progress_visible || h.controller.AlwaysJump()));
+#endif
                 };
                 configureTouch();
 #endif
 #if defined(__ANDROID__) || defined(__APPLE__)
                 if(media && host.ConsumeMovieSkip(media->MoviePlaybackId())){
+#ifdef __APPLE__
                     if(!media->SkipMovie("hold_button"))
+#else
+                    if(!media->SkipMovie("android_hold_button"))
+#endif
                         throw std::logic_error("active movie could not be skipped");
                     host.PresentMovieSkip(0);
                 }
@@ -2202,13 +2228,21 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     taps.pop(event) ||
 #endif
                     SDL_PollEvent(&event)){
-#if !defined(PAL4_DESKTOP_LINUX)
+#ifdef PAL4_DESKTOP_MACOS
+                    controllerTilt.Handle(event);
+                    if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERFOREGROUND ||
+                       (event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST)){
+                        (void)pollCombatTilt(false);
+                        manualCombatInput=true;
+                    }
+#endif
+#ifndef PAL4_DESKTOP_LINUX
 #ifdef __APPLE__
                     if(applePanel && feedback && !feedback->IsOpen() && applePanel->HandleEvent(event,window))continue;
 #endif
                     if(feedback && feedback->HandleEvent(event,window))continue;
 #endif
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
                     if(event.type==SDL_KEYDOWN || event.type==SDL_MOUSEBUTTONDOWN ||
                        event.type==SDL_MOUSEBUTTONUP || event.type==SDL_FINGERDOWN ||
                        event.type==SDL_FINGERUP || event.type==SDL_CONTROLLERBUTTONDOWN)
@@ -2218,14 +2252,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(event.type==SDL_CONTROLLERDEVICEADDED || event.type==SDL_CONTROLLERDEVICEREMOVED ||
                        event.type==SDL_JOYDEVICEADDED || event.type==SDL_JOYDEVICEREMOVED ||
                        event.type==SDL_APP_DIDENTERFOREGROUND)
-                        refreshTouchGamepad();
+                        refreshAndroidGamepad();
                     if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERFOREGROUND ||
                        (event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST))
                     {
-#ifdef __ANDROID__
                         (void)host.PollCombatTilt(false);
                         manualCombatInput=true;
-#endif
                         cancelTouchJump();
                         touchControls.Cancel();
                     }
@@ -2758,7 +2790,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         else switch(event.key.keysym.sym){case SDLK_q:running=false;break;case SDLK_RETURN:case SDLK_SPACE:key_a=true;break;case SDLK_ESCAPE:key_b=true;break;case SDLK_x:key_x=true;break;case SDLK_F12:capture=true;break;case SDLK_UP:key_direction=-1;break;case SDLK_DOWN:key_direction=1;break;case SDLK_LEFT:key_menu_horizontal=-1;break;case SDLK_RIGHT:key_menu_horizontal=1;break;default:break;}
                     }
                 }
-#if !defined(PAL4_DESKTOP_LINUX)
+#ifndef PAL4_DESKTOP_LINUX
 #ifdef PAL4_IOS
                 if(!running)break;
                 if(iosInactive){SDL_Delay(16);continue;}
@@ -2770,7 +2802,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #ifdef PAL4_IOS
                         cancelTouchJump();
                         touchControls.Cancel();
-#elif defined(__ANDROID__)
+#endif
+#ifdef PAL4_DESKTOP_MACOS
+                        (void)pollCombatTilt(false);
+#elif defined(__ANDROID__) || defined(PAL4_IOS)
                         (void)host.PollCombatTilt(false);
 #endif
                         if(!running)break;
@@ -2792,7 +2827,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 // never carry over to a newly loaded game.
                 if(pal4::sdl_game::TakeReturnToTitleRequest() && started){
                     vulkanLogoRequested=true;
+#ifdef __APPLE__
                     h.trace<<"Panel requested return to title"<<std::endl;
+#else
+                    h.trace<<"Android panel requested return to title"<<std::endl;
+#endif
                 }
 #endif
                 if(savePointOwner && savePointOwner->Active() && savePointRequest){const auto slot=*savePointRequest;savePointRequest.reset();SaveChapter(h,o.save_root,slot,EncodeSaveThumbnail(presenter.LatestSceneRgba()));rmlSavePoint->Refresh(slot);h.trace<<"SavePoint saved slot="<<slot<<std::endl;if(o.test_save_point_slot>=0){if(slot!=o.test_save_point_slot)throw std::runtime_error("test SavePoint saved wrong slot");testSavePointPhase=4;}}
@@ -2993,7 +3032,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 const bool help_input=rmlHelpState && rmlHelpState->Active();
                 const bool foundry_input=shopFoundry && shopFoundry->Active();
                 const bool trade_input=rmlStore.Active() || foundry_input || rmlQuest.Active() || rmlInn.Active() || rmlCommon.Active();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
                 // Keep the sensor off outside a live target picker. Manual input
                 // wins this frame, including a touch that already changed pages.
                 const bool tiltPicker=!o.hidden && combat_input && !ui.TutorialVisible() &&
@@ -3002,9 +3041,14 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     !jigsawModal.Visible() && media && !media->PlayingMovie() &&
                     h.application_states && h.application_states->CurrentStateId()==3u &&
                     rmlCombatFactory && rmlCombatFactory->CanCycleTarget();
+#ifdef PAL4_DESKTOP_MACOS
+                const int tiltStep=pollCombatTilt(tiltPicker);
+                if(tiltPicker && tiltStep && !manualCombatInput && !a && !b && !x &&
+#else
                 const int tiltStep=host.PollCombatTilt(tiltPicker);
                 if(tiltPicker && tiltStep && !manualCombatInput && !touchControls.Visual().stickActive &&
                    !a && !b && !x && !touchX &&
+#endif
                    !pad_left && !pad_right && !pad_up && !pad_down)
                     (void)ui.DispatchCombatKey(tiltStep<0?203u:205u);
 #endif
@@ -3070,7 +3114,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         if(combat_attack_handled)h.trace<<"Combat attack shortcut source=Switch X"<<std::endl;
 #else
                         if(combat_attack_handled)h.trace<<"Combat attack shortcut source="
+#ifdef __APPLE__
                             <<(x_pressed?"gamepad X":"touch X")<<std::endl;
+#else
+                            <<(x_pressed?"Android gamepad X":"Android touch X")<<std::endl;
+#endif
 #endif
                     }
 #endif
@@ -3120,7 +3168,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 };
                 const bool storyPanelSpeed=panelSpeedRequested(storySpeedVisible);
                 if(storyPanelSpeed!=previousStoryPanelSpeed){
+#ifdef __APPLE__
                     h.trace<<"Story panel speed="<<(storyPanelSpeed?10:1)<<std::endl;
+#else
+                    h.trace<<"Android story panel speed="<<(storyPanelSpeed?10:1)<<std::endl;
+#endif
                     nextStorySpeedConfirm=0;
                     previousStoryPanelSpeed=storyPanelSpeed;
                 }
@@ -3740,7 +3792,16 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     {if(menu->LoadWindowVisible()){
                         if(menuMove)menu->MoveSelection(menuMove);if(menuPage)menu->MoveLoadPage(menuPage);
                     }else if(menuMove||menuPage)menu->MoveSelection(menuMove?menuMove:menuPage);
-                    if(confirm)menu->ActivateSelection();if(back){if(menu->LoadWindowVisible())menu->CloseLoadWindow();else running=false;}
+                    if(confirm)menu->ActivateSelection();
+                    if(back){
+                        if(menu->LoadWindowVisible())menu->CloseLoadWindow();
+                        else {
+#ifdef __APPLE__
+                            if(running)host.OnTitleExit();
+#endif
+                            running=false;
+                        }
+                    }
                         if(const auto action=menu->TakeAction())try{
                             if(*action==MainMenuAction::new_game){menu_audio.reset();menu.reset();
                                 logoPresentation.reset();
@@ -3760,6 +3821,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             else if(*action==MainMenuAction::exit){
 #if defined(_WIN32)
                                 observedTitleExit=true;
+#elif defined(__APPLE__)
+                                if(running)host.OnTitleExit();
 #endif
                                 running=false;
                             }
@@ -3931,14 +3994,32 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     unsigned completedSteps{};
                     // Keep the normal collision step and stop at render/state boundaries.
                     for(unsigned step=0;step<simulationSteps;++step){
-#if PAL4_SDL_DESKTOP_INPUT
+#ifdef PAL4_DESKTOP_MACOS
                         if(step && fastForward && !keyboardSpeed && !storySpeedAvailable()) break;
+#elif PAL4_SDL_DESKTOP_INPUT
+                        if(step && gamepadStorySpeed && !keyboardSpeed && !storySpeedAvailable()) break;
 #endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
                         if(step && fastForward && !stillFastForwarding())break;
 #endif
                         if(vulkanLogoRequested)break;
-#if defined(__ANDROID__) || defined(__APPLE__)
+#ifdef __ANDROID__
+                        if(!step)pal4::portable::ApplyPartyDebug(h,pal4::sdl_game::TakePartyDebugActions(),
+                                                               rmlCombatFactory.get());
+#elif defined(__APPLE__)
+                        // Apply queued taps once per frame, even during story fast-forward.
+                        if(!step){
+                            const auto actions=pal4::sdl_game::TakePartyDebugActions();
+                            // Keep the last change in the local interruption report, not every frame.
+                            if(actions.stats || actions.money || actions.lock_health!=previousDebug.lock_health ||
+                               actions.no_chase!=previousDebug.no_chase || actions.one_hit_kill!=previousDebug.one_hit_kill){
+                                h.trace<<"party debug combat="<<(initialState==3u)<<" stats="<<actions.stats
+                                       <<" money="<<actions.money<<" lock="<<actions.lock_health
+                                       <<" no_chase="<<actions.no_chase<<" lethal="<<actions.one_hit_kill<<std::endl;
+                                previousDebug=actions;
+                            }
+                            pal4::portable::ApplyPartyDebug(h,actions,rmlCombatFactory.get());
+                        }
 #endif
                         const auto stateBefore=h.application_states?h.application_states->CurrentStateId():0u;
                         chapter_frame=AdvanceChapterHost(h,stepPlan.seconds);
@@ -3963,10 +4044,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         storyAutoAdvance.Reset();
                         previousStoryPanelSpeed=false;
                         nextStorySpeedConfirm=0;
-                        (void)pal4::sdl_game::TakePartyDebugActions();
-#endif
 #if defined(__ANDROID__) || defined(PAL4_IOS)
                         touchControls.Cancel();
+#endif
+                        (void)pal4::sdl_game::TakePartyDebugActions();
 #endif
                         const auto completedStory=h.game_globals[0];
                         leaveVulkanGameOver();

@@ -16,11 +16,29 @@ namespace {
 // drawable's resolution. Both the UIKit event pump and SDL_main run on main.
 constexpr CGFloat HandleSize = 32, HoldSize = 64, Row = 36, Slop = 8;
 constexpr double HoldSeconds = .8;
-enum Item { Feedback, Title, Advance, AutoSpeed, Fps, Graph, Hp, Rage, Mana, Money, Lock, Chase, Lethal };
+enum Item { Feedback, Title, Advance, AutoSpeed, Fps, Graph, Hp, Rage, Mana, Money, Lock, Chase, Lethal, Collapse };
+
+CGRect PanelSafeFrame(UIView *view) {
+    const CGRect bounds = view.bounds;
+    UIEdgeInsets insets = view.safeAreaInsets;
+    // SDL can have landscape bounds while UIKit still reports the portrait
+    // notch and home indicator insets. Keep either landscape orientation safe.
+    if (view.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone &&
+        bounds.size.width > bounds.size.height && !insets.left && !insets.right) {
+        const UIEdgeInsets window = view.window.safeAreaInsets;
+        const CGFloat top = MAX(insets.top, window.top);
+        const CGFloat bottom = MAX(insets.bottom, window.bottom);
+        const CGFloat cutout = top > 0 && bottom > 0 ? MAX(top, bottom) : 0;
+        insets.left = MAX(window.left, cutout);
+        insets.right = MAX(window.right, cutout);
+    }
+    return UIEdgeInsetsInsetRect(bounds, insets);
+}
 
 struct {
     bool feedback{}, title{}, locked{}, noChase{}, oneHit{}, story{}, fast{};
     std::uint64_t movie{}, skip{};
+    float hudWidth{}, hudHeight{};
 } state;
 pal4::portable::PartyDebugQueue debug;
 
@@ -135,6 +153,7 @@ bool Enabled(Item item) {
 
 @interface PAL4MenuHandle : UIControl {
     CGPoint _down, _origin;
+    CGFloat _displayedY;
     BOOL _dragging, _handleDown;
 }
 @property(nonatomic) BOOL expanded;
@@ -174,6 +193,8 @@ bool Enabled(Item item) {
     _dragging = NO;
     _down = point;
     _origin = CGPointMake(appleSettings.position, appleSettings.height);
+    CGRect safe = PanelSafeFrame(self.superview);
+    _displayedY = (self.frame.origin.y-safe.origin.y) / MAX(1, safe.size.height-HandleSize);
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if ([event touchesForView:self].count != 1) { [self cancelDrag]; return; }
@@ -184,9 +205,9 @@ bool Enabled(Item item) {
     CGFloat dx = point.x - _down.x, dy = point.y - _down.y;
     if (dx*dx + dy*dy > Slop*Slop) _dragging = YES;
     if (_dragging) {
-        CGRect safe = self.superview.safeAreaLayoutGuide.layoutFrame;
+        CGRect safe = PanelSafeFrame(self.superview);
         appleSettings.position = std::clamp(_origin.x + dx / MAX(1, safe.size.width-HandleSize), 0., 1.);
-        appleSettings.height = std::clamp(_origin.y + dy / MAX(1, safe.size.height-HandleSize), 0., 1.);
+        appleSettings.height = std::clamp(_displayedY + dy / MAX(1, safe.size.height-HandleSize), 0., 1.);
         [self.superview setNeedsLayout];
     }
     if (!ending) return;
@@ -393,6 +414,9 @@ bool Enabled(Item item) {
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _fps = [PAL4FrameRate new];
         [self addSubview:_fps];
+        // The menu and its handle must stay tappable over the story hold button.
+        _hold = [PAL4HoldButton new];
+        [self addSubview:_hold];
         _menu = [UIControl new];
         _menu.backgroundColor = Color(0xed13232d);
         _menu.layer.cornerRadius = 9;
@@ -400,8 +424,6 @@ bool Enabled(Item item) {
         _arrow = [PAL4MenuHandle new];
         [_arrow addTarget:self action:@selector(toggle) forControlEvents:UIControlEventPrimaryActionTriggered];
         [self addSubview:_arrow];
-        _hold = [PAL4HoldButton new];
-        [self addSubview:_hold];
 
         auto button = [self](Item item, NSString *title) {
             PAL4MenuButton *b = [[PAL4MenuButton alloc] initWithItem:item title:title];
@@ -413,7 +435,7 @@ bool Enabled(Item item) {
         autoSpeed.accessibilityHint = @"同时勾选自动剧情推进时生效";
         [autoSpeed addGestureRecognizer:[[UILongPressGestureRecognizer alloc]
             initWithTarget:self action:@selector(showHint:)]];
-        _rows = @[@[button(Feedback,@"问题反馈"),button(Title,@"返回主界面")],
+        _rows = @[@[button(Feedback,@"问题反馈"),button(Title,@"返回主界面"),button(Collapse,@"收起")],
                   @[button(Advance,@"自动剧情推进")], @[autoSpeed],
                   @[button(Fps,@"显示帧率"),button(Graph,@"帧率曲线")],
                   @[button(Hp,@"精 +100"),button(Rage,@"气 +100"),button(Mana,@"神 +100")],
@@ -429,13 +451,28 @@ bool Enabled(Item item) {
     UIView *target = [super hitTest:point withEvent:event];
     return target == self ? nil : target;
 }
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGRect safe = self.safeAreaLayoutGuide.layoutFrame;
+    CGRect safe = PanelSafeFrame(self);
     CGFloat w = safe.size.width, h = safe.size.height;
     if (w < HandleSize || h < HandleSize) return;
     CGFloat x = safe.origin.x + appleSettings.position*(w-HandleSize);
     CGFloat y = safe.origin.y + appleSettings.height*(h-HandleSize);
+    // The minimap reports viewport fractions, not safe-area fractions.
+    // Avoid it only while visible, retaining the user's saved drag position.
+    CGFloat right = state.hudWidth*self.bounds.size.width + 6;
+    CGFloat lower = state.hudHeight*self.bounds.size.height + 6;
+    _fps.frame = (CGRect){CGPointMake(MAX(safe.origin.x+12,right),safe.origin.y+12),[_fps sizeThatFits:safe.size]};
+    if (state.hudWidth > 0) {
+        if (x < right) y = MAX(y,lower);
+        if (!_fps.hidden && CGRectIntersectsRect(CGRectMake(x,y,HandleSize,HandleSize),_fps.frame))
+            y = CGRectGetMaxY(_fps.frame)+6;
+        y = MIN(y,CGRectGetMaxY(safe)-HandleSize);
+    }
     _arrow.frame = CGRectMake(x,y,HandleSize,HandleSize);
     [_arrow setNeedsDisplay];
     int count = appleSettings.debug ? 7 : 4;
@@ -447,15 +484,16 @@ bool Enabled(Item item) {
     CGFloat rh = (ph-4)/count;
     for (int i=0; i<count; ++i) {
         NSArray<PAL4MenuButton *> *row = _rows[i];
-        CGFloat col = (pw-4)/row.count;
+        const CGFloat collapseWidth = 36;
+        CGFloat col = i == 0 ? (pw-4-collapseWidth)/2 : (pw-4)/row.count;
         for (NSUInteger j=0; j<row.count; ++j) {
-            CGRect frame = CGRectMake(2+j*col,2+i*rh,col,rh);
+            CGFloat width = row[j].tag == Collapse ? collapseWidth : col;
+            CGRect frame = CGRectMake(2+j*col,2+i*rh,width,rh);
             row[j].frame = row[j].option ? frame : CGRectInset(frame,2,2);
         }
     }
     _hold.frame = CGRectMake(CGRectGetMaxX(safe)-HoldSize-(_hold.movie ? 16 : 12),
                              safe.origin.y+(_hold.movie ? 14 : 12),HoldSize,HoldSize);
-    _fps.frame = (CGRect){CGPointMake(safe.origin.x+12,safe.origin.y+12),[_fps sizeThatFits:safe.size]};
     if (_shade) {
         _shade.frame = self.bounds;
         _shade.subviews.firstObject.center = CGPointMake(CGRectGetMidX(safe),CGRectGetMidY(safe));
@@ -486,7 +524,7 @@ bool Enabled(Item item) {
     _tip.textAlignment = NSTextAlignmentCenter;
     _tip.layer.cornerRadius = 6;
     _tip.clipsToBounds = YES;
-    CGRect safe = self.safeAreaLayoutGuide.layoutFrame;
+    CGRect safe = PanelSafeFrame(self);
     _tip.frame = CGRectMake(CGRectGetMidX(safe)-101,CGRectGetMaxY(safe)-37,202,30);
     [self addSubview:_tip];
     UILabel *label = _tip;
@@ -502,6 +540,7 @@ bool Enabled(Item item) {
     switch (Item(button.tag)) {
         case Feedback: state.feedback = true; _arrow.expanded = NO; break;
         case Title: [self confirmReturn]; return;
+        case Collapse: _arrow.expanded = NO; break;
         case Advance: appleSettings.advance = !appleSettings.advance; SavePanelSettings(); break;
         case AutoSpeed: appleSettings.speed = !appleSettings.speed; SavePanelSettings(); break;
         case Fps: appleSettings.fps = !appleSettings.fps; SavePanelSettings(); break;
@@ -611,6 +650,12 @@ void ApplePanel::Draw(int,int,SDL_Window *window,bool feedbackOpen,bool) {
         [root addSubview:impl->view];
     }
     [impl->view updateWithFeedback:feedbackOpen];
+}
+void ApplePlayerHost::ReserveHudCorner(float width, float height) {
+    if (state.hudWidth == width && state.hudHeight == height) return;
+    state.hudWidth = width;
+    state.hudHeight = height;
+    [currentPanel setNeedsLayout];
 }
 void ApplePlayerHost::PresentMovieSkip(std::uint64_t id) {
     if (state.movie == id) return;

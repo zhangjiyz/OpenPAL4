@@ -7,10 +7,15 @@
 namespace pal4::sdl_game {
 class ApplePlayerHost : public PlayerHost {
 public:
+    bool returnToLauncher{};
+    void OnTitleExit() override { returnToLauncher = true; }
     void PresentMovieSkip(std::uint64_t id) override;
     bool ConsumeMovieSkip(std::uint64_t id) override;
     void PresentStorySpeed(bool available) override;
     bool StorySpeedHeld() const override;
+#ifdef PAL4_IOS
+    void ReserveHudCorner(float width, float height) override;
+#endif
     void ReportSceneSampleMask(unsigned mask) override;
 };
 
@@ -19,6 +24,7 @@ bool ShowAppleLauncher(const launcher::DataLocations&, void* scene = nullptr);
 int RunAppleGame(int argc, char** argv, PlayerHost& host, RunPlayer run);
 struct AppleGameSettings {
     bool active{}, fps{}, graph{}, debug{}, advance{}, speed{};
+    bool mobileUi{}, combatTilt{};
     float position{}, height = .35f;
     int samples{};
     std::string version;

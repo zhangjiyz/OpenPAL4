@@ -19,6 +19,7 @@ using Font = NSFont;
 #import <GameController/GameController.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "apple_player.h"
+#include "ui/rmlui/mobile_ui.h"
 #include "apple_update.h"
 #include <algorithm>
 #include <fstream>
@@ -36,6 +37,13 @@ NSString *Version() {
 }
 int SampleMask() { return [Prefs() objectForKey:@"MSAAMask"] ? int([Prefs() integerForKey:@"MSAAMask"]) : 6; }
 void LoadSettings() {
+#ifdef PAL4_IOS
+    [Prefs() registerDefaults:@{@"MobileUI": @YES, @"CombatTilt": @YES}];
+#else
+    [Prefs() registerDefaults:@{@"MobileUI": @NO, @"CombatTilt": @YES}];
+#endif
+    appleSettings.mobileUi=[Prefs() boolForKey:@"MobileUI"];
+    appleSettings.combatTilt=[Prefs() boolForKey:@"CombatTilt"];
     appleSettings.active=true;
     appleSettings.version=Version().UTF8String;
     appleSettings.advance=[Prefs() boolForKey:@"AutoAdvance"];
@@ -168,7 +176,7 @@ void SavePanelSettings() {
     NSInteger _selection;
     Page _page;
     BOOL _busy, _ready, _overwrite, _saves, _withSaves, _picking, _checking, _crash;
-    BOOL _fps, _graph, _debug;
+    BOOL _fps, _graph, _debug, _mobileUi, _combatTilt;
     int _samples, _lastButtons, _percent;
     NSTimer *_timer;
     NSURLSessionTask *_task;
@@ -245,7 +253,7 @@ void SavePanelSettings() {
     _hint=[self label:@"" size:14 color:Muted lines:5 in:_dialog];
     _msaa=[self label:@"场景抗锯齿（MSAA）" size:16 color:Ink lines:1 in:_dialog];
     _choices=[NSMutableArray array];
-    for(int i=0;i<8;++i)[_choices addObject:[self button:i in:_dialog]];
+    for(int i=0;i<10;++i)[_choices addObject:[self button:i in:_dialog]];
     [self home];
     __weak PAL4Launcher *weak=self;
     _timer=[NSTimer timerWithTimeInterval:.04 repeats:YES block:^(NSTimer *timer){[weak pollPad];}];
@@ -289,23 +297,25 @@ void SavePanelSettings() {
     _title.frame=CGRectMake(20,10,dw-40,26);
     CGFloat dy=42;
     if(_page==Settings){
-        CGFloat step=(dh-164)/4;
-        for(int i=0;i<3;++i)_choices[i].frame=CGRectMake(12,dy+i*step,dw-24,step-1);
+        CGFloat step=(dh-160)/4;
+        for(int i=0;i<4;++i)
+            _choices[i].frame=CGRectMake(12+(i%2)*(dw-20)/2,dy+(i/2)*step,(dw-28)/2,step-2);
+        _choices[4].frame=CGRectMake(12,dy+2*step,dw-24,step-2);
         dy+=3*step;
         _msaa.frame=CGRectMake(22,dy,dw-40,23);dy+=25;
-        for(int i=0;i<3;++i)_choices[3+i].frame=CGRectMake(12+i*(dw-24)/3,dy,(dw-24)/3-3,step);
+        for(int i=0;i<3;++i)_choices[5+i].frame=CGRectMake(12+i*(dw-24)/3,dy,(dw-24)/3-3,step);
         dy+=step+3;
         _hint.frame=CGRectMake(22,dy,dw-44,dh-dy-53);
     }else{
         _hint.frame=CGRectMake(20,dy,dw-40,_page==Data || _page==Saves?82:dh-dy-60);
         _choices[0].frame=CGRectMake(10,dh-107,dw-20,44);
     }
-    _choices[6].frame=CGRectMake(dw-254,dh-51,100,41);
-    _choices[7].frame=CGRectMake(dw-148,dh-51,136,41);
+    _choices[8].frame=CGRectMake(dw-254,dh-51,100,41);
+    _choices[9].frame=CGRectMake(dw-148,dh-51,136,41);
 }
 - (void)refresh {
     auto titles=@[@"启动游戏",@"检查更新",@"设置",@"导入游戏数据",@"单独导入存档",@"导出崩溃报告"];
-    auto subtitles=@[@"进入游戏主菜单",@"检查并安装新版程序",@"帧率、抗锯齿与调试",
+    auto subtitles=@[@"进入游戏主菜单",@"检查并安装新版程序",@"移动端 UI、画质、陀螺仪与调试",
         @"从本机选择 .pal4data",@"从本机选择 .pal4save，不改动游戏数据",@""];
     for(Button *b in _buttons){
         b.hidden=b.tag==5 && !_crash;
@@ -328,16 +338,18 @@ void SavePanelSettings() {
         if(_page==Settings){
             show(0,check(_fps,@"显示帧率（FPS）"));
             show(1,check(_graph,@"显示帧率曲线"));
-            show(2,check(_debug,@"在悬浮箭头中启用调试功能"));
+            show(2,check(_mobileUi,@"移动端 UI 优化"));
+            show(3,check(_combatTilt,@"陀螺仪切换战斗目标"));
+            show(4,check(_debug,@"在悬浮箭头中启用调试功能"));
             for(int n=0;n<3;++n){
                 int value=n*2;
-                show(3+n,[(_samples==value?@"◉  ":@"○  ") stringByAppendingString:@[@"关闭",@"2×",@"4×"][n]],
+                show(5+n,[(_samples==value?@"◉  ":@"○  ") stringByAppendingString:@[@"关闭",@"2×",@"4×"][n]],
                     !value || (SampleMask()&value));
             }
         }else if(_page==Saves)show(0,check(_overwrite,@"覆盖同编号存档（先备份旧档和预览图）"));
         else if(_page==Data)show(0,check(_withSaves,@"同时导入数据包里的游戏存档（不会覆盖现有存档）"));
-        show(6,_page==Guide || _page==Update?@"稍后":@"取消");
-        show(7,_page==Settings?@"确定":_page==Guide?@"导入游戏数据":_page==Reports?@"导出":_page==Update?@"更新":@"选择文件");
+        show(8,_page==Guide || _page==Update?@"稍后":@"取消");
+        show(9,_page==Settings?@"确定":_page==Guide?@"导入游戏数据":_page==Reports?@"导出":_page==Update?@"更新":@"选择文件");
     }
     [self layoutMenu];
 }
@@ -352,16 +364,16 @@ void SavePanelSettings() {
     [self refresh];
 }
 - (void)dialog:(Page)page title:(NSString *)title hint:(NSString *)hint {
-    _page=page;_selection=page==Settings || page==Data || page==Saves?0:6;
+    _page=page;_selection=page==Settings || page==Data || page==Saves?0:8;
     SetText(_title,title);SetText(_hint,hint);[self refresh];
 }
 - (void)pickData:(BOOL)saves {
     _saves=saves;_withSaves=_overwrite=NO;
     NSString *dataHint=@"请选择自己制作的 .pal4data 文件。若只需要游戏资源，保持下方选项关闭。";
 #ifdef PAL4_IOS
-    dataHint=DocumentsShared() ?
-        [NSString stringWithFormat:@"从「下载」中选择 .pal4data，无需先移动文件。也可先回到启动器首页，再用「文件」把资源包放进「%@」文件夹，切回游戏自动导入。",SharedFolderName()] :
-        @"此安装包未完整开启文件共享。请直接从「下载」中选择 .pal4data。系统会先复制一份，请预留复制和解包空间。";
+    dataHint=@"轻点 .pal4data 文件，系统会先复制再导入。大文件可能需要等待，请预留复制和解包空间。";
+    if (DocumentsShared())
+        dataHint=[dataHint stringByAppendingFormat:@"通过 USB 传入的文件请在「我的 iPhone」下的「%@」文件夹中选择。",SharedFolderName()];
 #endif
     [self dialog:saves?Saves:Data title:saves?@"单独导入存档":@"导入游戏数据"
         hint:saves?@"请选择制作器生成的 .pal4save 存档包。默认跳过已有槽位，不改动游戏资源。":dataHint];
@@ -407,21 +419,26 @@ void SavePanelSettings() {
     if (_busy || _picking || self.started || !sender.enabled) return;
     int i=int(sender.tag);
     if(_page!=Home){
-        if(i==6){[self home];return;}
+        if(i==8){[self home];return;}
         _selection=i;
-        if(i!=7){
+        if(i!=9){
             if(_page==Saves)_overwrite=!_overwrite;
             else if(_page==Data)_withSaves=!_withSaves;
             else if(i==0)_fps=!_fps;
             else if(i==1)_graph=!_graph;
-            else if(i==2)_debug=!_debug;
-            else _samples=2*(i-3);
+            else if(i==2)_mobileUi=!_mobileUi;
+            else if(i==3)_combatTilt=!_combatTilt;
+            else if(i==4)_debug=!_debug;
+            else _samples=2*(i-5);
             [self refresh];return;
         }
         switch(_page){
         case Settings:
             appleSettings.fps=_fps;appleSettings.graph=_graph;
             appleSettings.debug=_debug;appleSettings.samples=_samples;
+            appleSettings.mobileUi=_mobileUi;appleSettings.combatTilt=_combatTilt;
+            [Prefs() setBool:_mobileUi forKey:@"MobileUI"];
+            [Prefs() setBool:_combatTilt forKey:@"CombatTilt"];
             SavePanelSettings();
             [Prefs() setBool:_debug forKey:@"DebugMenu"];
             [Prefs() setInteger:_samples forKey:@"MSAA"];
@@ -450,8 +467,14 @@ void SavePanelSettings() {
     case 1:[self checkUpdates:YES];break;
     case 2:
         _fps=appleSettings.fps;_graph=appleSettings.graph;_debug=appleSettings.debug;_samples=appleSettings.samples;
+        _mobileUi=appleSettings.mobileUi;_combatTilt=appleSettings.combatTilt;
         [self dialog:Settings title:@"设置" hint:SampleMask()==0?@"当前设备不支持 2× 或 4× 抗锯齿。":
-            @"下次启动游戏时生效。倍数越高，耗电越多；若帧率下降，请降低倍数或关闭。"];break;
+#ifdef PAL4_IOS
+            @"移动端 UI 加粗文字并扩大触摸范围。左右倾斜设备切换目标，回正后可再次切换，仍需手动确认。"];
+#else
+            @"移动端 UI 加粗文字并加宽滑条。左右倾斜带陀螺仪的手柄切换目标，回正后可再次切换，仍需手动确认。"];
+#endif
+        break;
     case 3:[self pickData:NO];break;
     case 4:[self pickData:YES];break;
     case 5:[self dialog:Reports title:@"导出崩溃报告" hint:@"上次运行中断，系统清理后台也可能留下记录。报告包含运行日志和场景状态，请检查后再分享。"];break;
@@ -465,8 +488,10 @@ void SavePanelSettings() {
     }
     _picking=YES;
 #ifdef PAL4_IOS
+    // Sharing our Documents directory says nothing about opening a provider's
+    // file in place. Ask iOS to deliver a local copy for both package types.
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTTypeData] asCopy:(!saves && !DocumentsShared())];
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
     picker.delegate=self;
     [self presentViewController:picker animated:YES completion:nil];
 #else
@@ -484,40 +509,6 @@ void SavePanelSettings() {
     _picking=NO;
     if (urls.count)[self importPackage:urls.firstObject];
 }
-- (void)checkSharedFolder:(NSNotification *)notification {
-    if (!_locations.publish || _busy || _picking || _page!=Home || self.presentedViewController ||
-        self.started || (_ready && notification)) return;
-    _saves=_withSaves=_overwrite=NO;
-    NSFileManager *manager = NSFileManager.defaultManager;
-    NSURL *documents = [manager URLForDirectory:NSDocumentDirectory inDomain:NSUserDomainMask
-        appropriateForURL:nil create:YES error:nil];
-    if (!documents) return;
-    // Finder shares Documents only. Never scan the private save or resource trees.
-    NSArray<NSURL *> *files = [manager contentsOfDirectoryAtURL:documents
-        includingPropertiesForKeys:@[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey]
-        options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
-    if (files && !files.count) {
-        // Give Files a visible document even before the first transfer.
-        NSURL *guide=[documents URLByAppendingPathComponent:@"OpenPAL4-导入说明.txt"];
-        NSString *text=@"将一个 .pal4data 文件放在本目录，无需解压。首次导入时打开游戏或切回启动器首页，自动导入会跳过存档。\n"
-                        @"也可以在启动器点「导入游戏数据」直接选择文件。确认导入成功后可删除传入的资源包。\n";
-        [[text dataUsingEncoding:NSUTF8StringEncoding] writeToURL:guide options:NSDataWritingWithoutOverwriting error:nil];
-    }
-    if (_ready) return;
-    NSURL *candidate = nil;
-    for (NSURL *file in files) {
-        if (![file.pathExtension.lowercaseString isEqualToString:@"pal4data"]) continue;
-        NSNumber *regular = nil, *link = nil;
-        if (![file getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] || !regular.boolValue ||
-            ![file getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:nil] || link.boolValue) continue;
-        if (candidate) {
-            _message.text = @"共享文件夹中有多个 .pal4data 资源包，请手动选择一个。";
-            return;
-        }
-        candidate = file;
-    }
-    if (candidate) [self importPackage:candidate];
-}
 #else
 - (BOOL)windowShouldClose:(NSWindow *)window {
     if (_busy || _picking) return NO;
@@ -528,7 +519,7 @@ void SavePanelSettings() {
     if (_busy || self.started) return;
 #ifdef PAL4_IOS
     // A provider URL or a transfer in Documents always belongs to the user.
-    const bool temporaryCopy=!_saves && !DocumentsShared() && IsTemporaryCopy(url);
+    const bool temporaryCopy=IsTemporaryCopy(url);
 #endif
     if (![url.pathExtension.lowercaseString isEqualToString:_saves?@"pal4save":@"pal4data"]){
 #ifdef PAL4_IOS
@@ -603,15 +594,21 @@ void SavePanelSettings() {
 }
 - (void)begin {
 #ifdef PAL4_IOS
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(checkSharedFolder:)
-        name:UISceneWillEnterForegroundNotification object:self.view.window.windowScene];
-    [self checkSharedFolder:nil];
+    if (_locations.publish && DocumentsShared()) {
+        // Keep the shared folder visible in Files without scanning for packages.
+        NSURL *documents=[NSFileManager.defaultManager URLForDirectory:NSDocumentDirectory
+            inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
+        if (documents) {
+            NSURL *guide=[documents URLByAppendingPathComponent:@"OpenPAL4-导入说明.txt"];
+            NSString *text=@"将 .pal4data 文件放在本目录，无需解压。打开启动器，点「导入游戏数据」→「选择文件」，手动选择资源包。确认导入成功后可删除传入的资源包。\n";
+            [[text dataUsingEncoding:NSUTF8StringEncoding] writeToURL:guide options:NSDataWritingWithoutOverwriting error:nil];
+        }
+    }
 #endif
-    if(!_busy)[self checkUpdates:NO];
+    [self checkUpdates:NO];
 }
 - (void)finish {
     [_timer invalidate];[_task cancel];
-    [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 - (void)checkUpdates:(BOOL)manual {
     if(_checking || _busy)return;
@@ -685,9 +682,12 @@ namespace pal4::sdl_game {
 bool ShowAppleLauncher(const DataLocations& locations,void *scene) {
     @autoreleasepool {
 #ifndef PAL4_IOS
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        [NSApp finishLaunching];
+        static dispatch_once_t launchOnce;
+        dispatch_once(&launchOnce, ^{
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+            [NSApp finishLaunching];
+        });
         if (@available(macOS 14.0,*)) [NSApp activate];
         else [NSApp activateIgnoringOtherApps:YES];
 #endif
@@ -718,6 +718,7 @@ bool ShowAppleLauncher(const DataLocations& locations,void *scene) {
         [window orderOut:nil];
 #endif
         [launcher finish];
+        if(launcher.started)pal4::rmlui::SetMobileUiEnabled(appleSettings.mobileUi);
         return launcher.started;
     }
 }
