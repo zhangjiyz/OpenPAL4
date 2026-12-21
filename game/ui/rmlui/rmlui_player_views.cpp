@@ -687,7 +687,13 @@ void RmlChapterUi::DrawDialog(float elapsed) {
     }
 }
 HudCorner RmlChapterUi::SyncHudLayout(HudLayoutMode mode) { return views_.impl_->hud->SyncLayout(mode); }
-void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
+void RmlChapterUi::SyncSceneHud() {
+    ValidateCurrentState();
+    views_.impl_->hud->Sync();
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    RouteSecondaryFieldHud(views_.impl_->context);
+#endif
+}
 void RmlChapterUi::HudPointerMove(float x,float y
 #ifdef __ANDROID__
     ,bool androidTouch

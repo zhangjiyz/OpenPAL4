@@ -3,6 +3,7 @@
 
 union SDL_Event;
 struct SDL_Window;
+namespace Rml { class Context; }
 
 namespace pal4::portable { struct ChapterHost; struct ModernGamepadPlan; }
 namespace pal4::vulkan { class SdlPlayerPlatform; class RmlCombatFactory; }
@@ -24,6 +25,7 @@ struct SecondaryFrame {
 SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost&, bool controllerAttached,
                                    vulkan::RmlCombatFactory*);
 bool SecondaryFieldHudHidden() noexcept;
+void RouteSecondaryFieldHud(Rml::Context&);
 void AdvanceSecondaryMovement(portable::ChapterHost&);
 void LimitSecondaryMovement(portable::ModernGamepadPlan&) noexcept;
 bool BeginSecondaryMenu(vulkan::SdlPlayerPlatform&);

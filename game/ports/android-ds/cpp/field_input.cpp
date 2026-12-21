@@ -5,11 +5,32 @@
 #include "ui/game/minimap.h"
 #include "ui/rmlui/rmlui_player_views.h"
 #include "ui/rmlui/rmlui_system.h"
+#include <RmlUi/Core.h>
 #include <SDL.h>
 #include <algorithm>
 #include <array>
+#include <string_view>
 
 namespace pal4::sdl_game {
+void RouteSecondaryFieldHud(Rml::Context& context) {
+    // The area-name popup renders the shared context even when HUD Draw is
+    // skipped. Keep the controls presented for lower-screen actions.
+    const bool hidden = SecondaryFieldHudHidden();
+    for (int i = 0; i < context.GetNumDocuments(); ++i) {
+        auto* doc = context.GetDocument(i);
+        const std::string_view path = doc->GetSourceURL();
+        if (!path.ends_with("/layouts/portrait.rml") && !path.ends_with("/layouts/minimap.rml")) continue;
+        if (hidden == doc->GetLocalStyleProperties().contains(Rml::PropertyId::Opacity)) continue;
+        if (hidden) doc->SetProperty("opacity", "0");
+        else doc->RemoveProperty("opacity");
+        // MinimapCanvas submits textured quads directly, ignoring inherited opacity.
+        if (auto* canvas = doc->QuerySelector("minimap-canvas")) {
+            if (hidden) canvas->SetProperty("visibility", "hidden");
+            else canvas->RemoveProperty("visibility");
+        }
+    }
+}
+
 bool RouteSecondaryTouch(SDL_Event& event, SDL_Window* window) {
     if (event.type != SDL_FINGERDOWN && event.type != SDL_FINGERMOTION && event.type != SDL_FINGERUP)
         return true;
