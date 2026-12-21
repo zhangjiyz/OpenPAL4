@@ -18,7 +18,8 @@ concurrency:
 jobs:
   build:
     name: ${{ matrix.port }} / ${{ matrix.arch }}
-    runs-on: macos-26
+    # Cross-compile ARM64 with Xcode to avoid ARM runner capacity limits.
+    runs-on: macos-26-intel
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -64,10 +65,15 @@ jobs:
             -DPAL4_RW_COLLISION_SDK_INCLUDE="$RUNNER_TEMP/rw-include" "${args[@]}"
 
       - name: Compile OpenPAL4
-        run: cmake --build build/apple --target OpenPAL4 --parallel 3
+        run: cmake --build build/apple --target OpenPAL4 --parallel 4
 
       - name: Package and verify
         run: |
+          binary=build/apple/OpenPAL4.app/OpenPAL4
+          if [[ "$PORT" == macos ]]; then
+            binary=build/apple/OpenPAL4.app/Contents/MacOS/OpenPAL4
+          fi
+          test "$(lipo -archs "$binary")" = "$ARCH"
           bash "game/ports/$PORT/package.sh" build/apple output
           cd output
           unzip -tq *.${{ matrix.extension }}
