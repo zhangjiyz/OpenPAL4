@@ -266,13 +266,13 @@ bool Enabled(Item item) {
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
     return hypot(p.x-32, p.y-32) <= 32;
 }
-- (BOOL)beginTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     if (_submitted || (!_movie && !state.story)) return NO;
     _start = NSProcessInfo.processInfo.systemUptime;
     _holding = YES;
     return YES;
 }
-- (BOOL)continueTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     if ([self pointInside:[touch locationInView:self] withEvent:event]) return YES;
     [self resetPress];
     return NO;
@@ -283,7 +283,7 @@ bool Enabled(Item item) {
     state.fast = false;
     [self setNeedsDisplay];
 }
-- (void)endTracking:(UITouch *)touch withEvent:(UIEvent *)event { [self resetPress]; }
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self resetPress]; }
 - (void)cancelTrackingWithEvent:(UIEvent *)event { [self resetPress]; }
 - (void)updateAt:(NSTimeInterval)now {
     if (!_holding || _submitted || state.fast) return;
