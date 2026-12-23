@@ -39,7 +39,7 @@ void PendingFrameCapture::Restore() const {
     VkImageMemoryBarrier image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     image.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
     image.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    image.oldLayout = kMainCaptureLayout;
+    image.oldLayout = kMainImageLayout;
     image.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     image.image = s.host.currentImage();
@@ -69,7 +69,7 @@ void PendingFrameCapture::Restore() const {
     image.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     image.dstAccessMask = 0;
     image.oldLayout = image.newLayout;
-    image.newLayout = kMainCaptureLayout;
+    image.newLayout = kMainImageLayout;
     vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
         0,0,nullptr,0,nullptr,1,&image);
 }
