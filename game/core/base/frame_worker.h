@@ -6,7 +6,7 @@
 #include <mutex>
 #include <thread>
 #include <utility>
-#if defined(__ANDROID__) || defined(__linux__)
+#if defined(__ANDROID__) || defined(__linux__) || defined(__APPLE__)
 #include <pthread.h>
 #endif
 
@@ -28,6 +28,8 @@ class FrameWorker final {
     void Run() {
 #if defined(__ANDROID__) || defined(__linux__)
         pthread_setname_np(pthread_self(),name_);
+#elif defined(__APPLE__)
+        pthread_setname_np(name_);
 #endif
         std::unique_lock lock(mutex_);
         for(;;){
