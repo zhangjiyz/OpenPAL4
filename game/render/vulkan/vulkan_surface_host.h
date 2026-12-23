@@ -79,6 +79,9 @@ public:
     VkImage currentImage() const noexcept override;
     VkImageView currentImageView() const noexcept override;
     VkFormat format() const noexcept override;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    bool CanRestoreScene() const noexcept;
+#endif
     VkExtent2D extent() const noexcept override;
 
 private:

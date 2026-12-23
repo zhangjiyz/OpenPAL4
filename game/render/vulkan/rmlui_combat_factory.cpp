@@ -1,4 +1,7 @@
 #include "rmlui_combat_factory.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/battle_render.h"
+#endif
 #include "../../ui/rmlui/rmlui_combat_selectors.h"
 #include "rmlui_scene_damage_feedback.h"
 
@@ -77,6 +80,9 @@ namespace pal4::vulkan {
 using namespace pal4::sdl_game;
 namespace {
 using Page=RmlCombatPages::Page;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/battle_commands.inl"
+#endif
 constexpr std::uint32_t arenaToken=1u,cameraToken=2u,routerToken=3u,mainConsoleToken=0x1000u;
 }
 struct RmlCombatFactory::Impl {
@@ -98,6 +104,10 @@ struct RmlCombatFactory::Impl {
         RmlCombatRuntimeSlot runtime;
         RmlCombatPages pages;
         RmlCombatSelectors selectors;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        std::unique_ptr<SecondaryCommands> commands;
+        std::unique_ptr<portable::RenderTexture> selectorTarget;
+#endif
         std::shared_ptr<portable::ControlPageView> quickView;
         RmlCombatHints hints;
         RmlCombatChoice choice;
@@ -527,7 +537,11 @@ bool RmlCombatFactory::DispatchTargetPointer(const SDL_Event& event){
     const bool touch=motion?event.motion.which==SDL_TOUCH_MOUSEID:
         (event.type==SDL_MOUSEBUTTONDOWN || event.type==SDL_MOUSEBUTTONUP) &&
         event.button.which==SDL_TOUCH_MOUSEID && event.button.button==SDL_BUTTON_LEFT;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    if(touch && !SecondaryCombatVisible()){
+#else
     if(touch){
+#endif
         using Phase=RmlCombatSelectors::TouchPhase;
         int width{},height{};pal4::sdl_game::PointerSize(impl_->window,&width,&height);
         const int x=motion?event.motion.x:event.button.x, y=motion?event.motion.y:event.button.y;
@@ -598,6 +612,9 @@ bool RmlCombatFactory::DispatchTargetPointer(const SDL_Event& event){
     if(!actor)return false;
     targets.Select(*actor);targets.Confirm();return true;
 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/battle_window.inl"
+#endif
 #ifdef __ANDROID__
 bool RmlCombatFactory::CanCycleTarget() const {
     auto* p=impl_->current.get();

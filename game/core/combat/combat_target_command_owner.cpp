@@ -160,6 +160,9 @@ CombatTargetCommandOwner::CombatTargetCommandOwner(ObjectMemory& m,CombatActorRe
 CombatTargetCommandOwner::~CombatTargetCommandOwner()=default;
 void CombatTargetCommandOwner::Close(){impl_->Close();}
 bool CombatTargetCommandOwner::Active()const noexcept{return impl_->Active();}
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+CombatActionKind CombatTargetCommandOwner::CurrentAction()const noexcept{return static_cast<CombatActionKind>(impl_->words[13]);}
+#endif
 std::uint32_t CombatTargetCommandOwner::CurrentTarget()const noexcept{return impl_->words[16];}
 std::vector<std::uint32_t> CombatTargetCommandOwner::Candidates()const{if(!impl_->Active())return {};return impl_->Candidates(impl_->words[18]!=0);}
 bool CombatTargetCommandOwner::CanCycleTarget()const{

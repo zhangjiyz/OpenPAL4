@@ -25,6 +25,9 @@ public:
     sdl_game::FramePlatform& Frames();
     void DrawVideoFrame(std::span<const std::uint8_t>,int width,int height);
     void DrawSceneBackground(std::span<const std::uint8_t>);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    bool BeginSecondaryMenu(unsigned units, std::function<void(std::vector<std::uint8_t>,int,int)> deliver, bool& routed);
+#endif
     void DrawScreenFade(const portable::ScreenFadeState&);
 private:
     struct Impl;std::unique_ptr<Impl> impl_;

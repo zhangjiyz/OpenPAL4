@@ -246,6 +246,7 @@ final class AndroidLauncherView extends ScrollView {
         graph.setChecked(showGraph);
         graph.setMinHeight(dp(48));
         append(content, graph, 0);
+        Runnable savePlatform = PlatformDisplay.addSettings(content);
         CheckBox mobile = new CheckBox(context);
         mobile.setText("移动端 UI 优化");
         mobile.setChecked(mobileUi);
@@ -285,6 +286,7 @@ final class AndroidLauncherView extends ScrollView {
             .setNegativeButton("取消", null)
             .setPositiveButton("确定", (dialog, which) -> {
                 View selected = choices.findViewById(choices.getCheckedRadioButtonId());
+                savePlatform.run();
                 save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), tilt.isChecked(), mobile.isChecked(), (Integer)selected.getTag());
             }).show();
     }

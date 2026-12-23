@@ -1,4 +1,7 @@
 #include "original_font_source.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/battle_controls.h"
+#endif
 #include "ui/rmlui/mobile_ui.h"
 #include "ui/rmlui/views/viewport.h"
 #include "ui/rmlui/views/control_page_view.h"
@@ -46,6 +49,9 @@ void UpgradeViewport(Rml::ElementDocument& document,bool smith){
 std::string Colour(std::uint32_t c){char value[10]{};std::snprintf(value,sizeof(value),"#%08x",(c<<8)|(c>>24));return value;}
 class ControlPage final:public portable::ControlPageView,public std::enable_shared_from_this<ControlPage> {
     Rml::Context& context_;std::string root_,layout_;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    BattleControls battleControls_;
+#endif
     // RmlUi geometry getters update renderer layout caches, even for snapshots.
     mutable Session session_;portable::UiReader reader_;portable::DialogAssets assets_;
     std::function<void(const portable::ControlQuantityEvent&)> quantity_input_;
@@ -315,6 +321,9 @@ class ControlPage final:public portable::ControlPageView,public std::enable_shar
     // Transparent document bodies must not occlude sibling HUD documents.
     // Source controls and explicit blockers opt into pointer input.
     void Open(){if(state_.document_open)return;const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("controls",root_+"/layouts/"+layout_+".rml");session_.Document("controls").SetProperty("pointer-events","none");state_.document_open=true;session_.SetPageVisible("controls",false);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        battleControls_={};
+#endif
         if(layout_=="TradeWindow" || layout_=="SmithWindow")
             UpgradeViewport(session_.Document("controls"),layout_=="SmithWindow");
         if(root_maximum_&&!state_.controls[limited_root_].size && !(detail::LayoutOwns(E(limited_root_),"width")&&detail::LayoutOwns(E(limited_root_),"height"))){auto& element=E(limited_root_);auto* parent=element.GetParentNode();if(!parent)throw std::runtime_error("source root parent missing");
@@ -359,6 +368,10 @@ class ControlPage final:public portable::ControlPageView,public std::enable_shar
     }
     void CancelUnavailableGesture(){if((!gesture_control_.empty()&&!GestureAvailable(gesture_control_))||(frame_input_.Active()&&!GestureAvailable(frame_input_.Name())))PointerCancel();}
 public:
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    BattleSelector& Selector(){return battleControls_.selector;}
+    void DrawSecondary(){BattleControls::DrawSelector(context_,session_);}
+#endif
     void BindControlFeedback(std::function<void(SoundEvent)> callback)override{feedback_=std::move(callback);}
     void SetControlFeedbackPolicy(std::string_view name,ControlFeedbackPolicy policy)override{feedback_policy_[std::string(name)]=policy;}
     ControlPage(Rml::Context& c,std::string root,portable::UiReader reader,std::string layout,std::function<void()> activated,RootSizing sizing):context_(c),root_(std::move(root)),layout_(std::move(layout)),session_(c,root_),reader_(reader),assets_(std::move(reader)),activated_(std::move(activated)),root_sizing_(sizing){
@@ -404,7 +417,11 @@ public:
     void SetClipped(std::string_view n,bool v)override{auto& c=state_.controls[std::string(n)];c.clipped=v;if(state_.document_open)Apply(std::string(n),c);}
     void SetTextWrapping(std::string_view n,bool v)override{auto& c=state_.controls[std::string(n)];c.text_wrapping=v;if(state_.document_open&&rich_.contains(std::string(n)))PrepareRich(std::string(n),c);}
     std::array<float,2> TextExtent(std::string_view n)override{Open();const auto name=std::string(n);if(!rich_.contains(name))throw std::invalid_argument("text extent requires source rich text control");PrepareRich(name,state_.controls[name]);return rich_.at(name)->TextExtent();}
-    void SetPresented(bool v)override{const auto keep=weak_from_this().lock();PointerCancel();++choice_revision_;if(v){if(activated_)activated_();Open();state_.presented=true;session_.SetPageVisible("controls",true);session_.Document("controls").PullToFront();}else{state_.presented=false;rich_.clear();lists_.clear();for(auto& [name,p]:precise_)for(auto& mask:p.masks)mask.reset();if(state_.document_open){session_.Close("controls");context_.Update();state_.document_open=false;}}}
+    void SetPresented(bool v)override{const auto keep=weak_from_this().lock();PointerCancel();++choice_revision_;if(v){if(activated_)activated_();Open();
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        battleControls_.Route(context_,session_,layout_);
+#endif
+        state_.presented=true;session_.SetPageVisible("controls",true);session_.Document("controls").PullToFront();}else{state_.presented=false;rich_.clear();lists_.clear();for(auto& [name,p]:precise_)for(auto& mask:p.masks)mask.reset();if(state_.document_open){session_.Close("controls");context_.Update();state_.document_open=false;}}}
     bool Presented()const noexcept override{return state_.presented;}
     void SetSpriteFlippedY(std::string_view name,bool flipped){
         if(auto* sprite=E(std::string(name)).QuerySelector(".sprite.normal")){
@@ -470,7 +487,11 @@ public:
     std::array<float,2> RelativeSize(std::string_view n)override{Open();auto& e=E(n);auto* parent=e.GetParentNode();return {Pixels(e,"width")/Pixels(*parent,"width"),Pixels(e,"height")/Pixels(*parent,"height")};}
     std::array<float,2> RelativePosition(std::string_view n)override{Open();auto& e=E(n);auto* parent=e.GetParentNode();return {Pixels(e,"left")/Pixels(*parent,"width"),Pixels(e,"top")/Pixels(*parent,"height")};}
     std::array<float,2> ParentSize(std::string_view n)override{Open();auto* parent=E(n).GetParentNode();return {Pixels(*parent,"width"),Pixels(*parent,"height")};}
-    std::string HitControl(float x,float y)override{if(!Presented())return {};const auto px=x_,py=y_;x_=x;y_=y;auto hit=Hit();x_=px;y_=py;return hit;}
+    std::string HitControl(float x,float y)override{if(!Presented())return {};
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        if(battleControls_.RoutesPointer(layout_))return {};
+#endif
+        const auto px=x_,py=y_;x_=x;y_=y;auto hit=Hit();x_=px;y_=py;return hit;}
     portable::ControlPageSnapshot Snapshot()const override{return state_;}
     void SetListColumn(std::string_view n,std::string_view title,float width,bool header)override{if(!std::isfinite(width)||width<=0||width>1)throw std::invalid_argument("source list column fraction");auto& s=list_state_.at(std::string(n));if(s.columns.empty()&&s.title==title&&s.column_fraction==width&&s.header==header)return;s.title=title;s.column_fraction=width;s.header=header;s.columns.clear();if(state_.document_open){const auto list=lists_.at(std::string(n));list->RebuildRows();}}
     void SetListColumns(std::string_view n,std::span<const portable::ControlListColumn> columns,bool header)override{
@@ -484,12 +505,20 @@ public:
         if(preserve){if(rows.size()!=s.rows.size())throw std::invalid_argument("preserve source list row identities");for(unsigned i=0;i<rows.size();++i)if(rows[i].key!=s.rows[i].key)throw std::invalid_argument("preserve source list row identities");}
         s.rows.assign(rows.begin(),rows.end());if(!preserve){s.hover=s.selected=-1;s.scroll=0;}if(state_.document_open){const auto list=lists_.at(std::string(n));list->RebuildRows(preserve);}}
     portable::ControlListSnapshot ListSnapshot(std::string_view n)override{return list_state_.at(std::string(n));}
-    void SetListHover(std::string_view n,int row,bool ensure)override{Open();const auto list=lists_.at(std::string(n));list->SetHover(row,ensure);}
+    void SetListHover(std::string_view n,int row,bool ensure)override{Open();const auto list=lists_.at(std::string(n));list->SetHover(row,ensure);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        if(n=="List")battleControls_.selector.OnHover(*this,layout_,row);
+#endif
+    }
     void SetListSelected(std::string_view n,int row)override{auto& state=list_state_.at(std::string(n));if(row<-1||row>=int(state.rows.size()))throw std::out_of_range("source list selected row");state.selected=row;if(state_.document_open)lists_.at(std::string(n))->SetSelected(row);}
     void SetListScroll(std::string_view n,float v)override{Open();lists_.at(std::string(n))->SetScroll(v);}
     void ScrollListRow(std::string_view n,unsigned row,bool top)override{Open();lists_.at(std::string(n))->ScrollRow(row,top);}
     void SetFileImage(std::string_view n,std::optional<std::string> path)override{if(!path){SetImage(n,{});return;}auto bytes=assets_.Read(*path);lodepng::State png;unsigned w{},h{};if(lodepng_inspect(&w,&h,&png,bytes.data(),bytes.size())||!w||!h||w>4096||h>4096)throw std::runtime_error("source control PNG dimensions");SetImage(n,portable::UiImage{*path,0,0,int(w),int(h),float(w),float(h)});}
-    void Update(float elapsed)override{if(!std::isfinite(elapsed)||elapsed<0)throw std::invalid_argument("control page time");if(!Presented())return;const auto s=context_.GetDimensions();session_.Resize(s.x,s.y);session_.AdvanceTime(elapsed);const auto lists=lists_;for(const auto& [name,list]:lists){if(!Presented())return;list->Update(elapsed);if(!Presented())return;list->Build();}context_.Update();}
+    void Update(float elapsed)override{if(!std::isfinite(elapsed)||elapsed<0)throw std::invalid_argument("control page time");if(!Presented())return;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        battleControls_.Route(context_,session_,layout_);
+#endif
+        const auto s=context_.GetDimensions();session_.Resize(s.x,s.y);session_.AdvanceTime(elapsed);const auto lists=lists_;for(const auto& [name,list]:lists){if(!Presented())return;list->Update(elapsed);if(!Presented())return;list->Build();}context_.Update();}
     void Draw(float elapsed)override{if(Presented()){Update(elapsed);context_.Render();}}
     void PointerMove(float x,float y)override{if(!Presented())return;if(!std::isfinite(x)||!std::isfinite(y))throw std::invalid_argument("control page pointer");x_=x;y_=y;
         if(frame_input_.Active()){
@@ -565,6 +594,14 @@ public:
     void Scroll(float v)override{if(!Presented())return;const auto hit=Hit();if(auto i=lists_.find(hit);i!=lists_.end()&&IsEnabled(hit)&&IsVisible(hit,true)){i->second->Scroll(v);return;}if(auto i=rich_.find(hit);i!=rich_.end()&&IsEnabled(hit)&&IsVisible(hit,true)){i->second->Scroll(v);return;}if(plain_text_.contains(hit)){auto& e=E(hit);e.SetScrollTop(std::max(0.f,e.GetScrollTop()-v*60.f));}}
 };
 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+BattleSelector& SelectorFor(portable::ControlPageView& view){
+    return dynamic_cast<ControlPage&>(view).Selector();
+}
+void DrawSecondarySelector(portable::ControlPageView& view){
+    dynamic_cast<ControlPage&>(view).DrawSecondary();
+}
+#endif
 std::shared_ptr<portable::ControlPageView> CreateControlPageView(Rml::Context& c,std::string root,portable::UiReader reader,std::string layout,std::function<void()> activated,RootSizing sizing){return std::make_shared<ControlPage>(c,std::move(root),std::move(reader),std::move(layout),std::move(activated),sizing);}
 void SetControlPageRootTopDocked(portable::ControlPageView& view,bool top){
     dynamic_cast<ControlPage&>(view).SetRootTopDocked(top);

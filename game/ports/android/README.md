@@ -128,6 +128,9 @@ Windows、Switch、Android VK 共用屏幕上方的「问题反馈」。点开�
 Back/Start（Switch 为 −/+），再用方向键选择操作。服务端管理方法见
 [反馈接收器](../../../tools/portable/game_feedback_receiver/README.md)。
 
+Android 双屏掌机使用[独立的 Android DS 工程](../android-ds/README.md)。普通 Android
+工程不编译副屏代码，修改应用包名也不会启用双屏功能。
+
 ## 手机触屏操作
 
 游戏以沉浸全屏显示，系统栏可以从屏幕边缘临时划出。主菜单、战斗界面、

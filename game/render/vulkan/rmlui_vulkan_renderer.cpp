@@ -1,4 +1,7 @@
 #include "rmlui_vulkan_renderer.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/render_hooks.h"
+#endif
 #include "atomic_raster.h"
 #include "ui/rmlui/host/texture_source.h"
 #include "ui/rmlui/views/original_atlas_reader.h"
@@ -20,11 +23,19 @@ class Renderer final : public Rml::RenderInterface {
     Rml::Matrix4f transform_=Rml::Matrix4f::Identity();VkRect2D clip_{};
     bool transformed_{},scissor_{},empty_{};std::uint64_t frame_{};
     int logicalWidth_{},logicalHeight_{};
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    Rml::Vector2i origin_{};
+#endif
 public:
     Renderer(Host& host,portable::RenderDevice& device,const std::filesystem::path& v,const std::filesystem::path& f,portable::UiReader reader)
         :device_(device),raster_(host,device,v,f,true),atlases_(std::move(reader)){}
     ~Renderer() override {for(auto* g:geometries_)delete g;for(auto* t:textures_)t->destroy();}
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    void SetOrigin(int x,int y){origin_={x,y};}
+    void SetLogicalSize(int width,int height){if(width<0||height<0||((width==0)!=(height==0)))throw std::invalid_argument("invalid Vulkan UI logical size");logicalWidth_=width;logicalHeight_=height;}
+#else
     void SetLogicalSize(int width,int height){if(width<=0||height<=0)throw std::invalid_argument("invalid Vulkan UI logical size");logicalWidth_=width;logicalHeight_=height;}
+#endif
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,Rml::Span<const int> indices) override {
         if(vertices.empty()||indices.empty()||indices.size()%3)throw std::invalid_argument("invalid Vulkan UI geometry");
         for(int i:indices)if(i<0||std::size_t(i)>=vertices.size())throw std::invalid_argument("invalid Vulkan UI index");
@@ -42,7 +53,11 @@ public:
         AtomicMesh mesh;mesh.vertices.reserve(geometry->vertices.size());
         for(const auto& v:geometry->vertices){auto p=Rml::Vector4f(v.position.x+translation.x,v.position.y+translation.y,0,1);if(transformed_)p=transform_*p;
             if(!std::isfinite(p.w)||p.w<=0)throw std::runtime_error("unsupported Vulkan UI perspective clip");
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+            const auto& c=v.colour;mesh.vertices.push_back({{2*(p.x/p.w-origin_.x)/width-1,2*(p.y/p.w-origin_.y)/height-1,0},
+#else
             const auto& c=v.colour;mesh.vertices.push_back({{2*p.x/p.w/width-1,2*p.y/p.w/height-1,0},
+#endif
                 {v.tex_coord.x,v.tex_coord.y},{c.red/255.f,c.green/255.f,c.blue/255.f,c.alpha/255.f}});}
         for(int i:geometry->indices)mesh.indices.push_back(static_cast<std::uint32_t>(i));
         mesh.batches.push_back({0,static_cast<std::uint32_t>(mesh.indices.size()),{1,1,1,1},image});
@@ -64,6 +79,9 @@ public:
     void EnableScissorRegion(bool value) override {scissor_=value;}
     void SetScissorRegion(Rml::Rectanglei rect) override {
         const auto area=ActiveViewport(device_);const int width=logicalWidth_?logicalWidth_:int(area.extent.width),height=logicalHeight_?logicalHeight_:int(area.extent.height);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        rect=rect.Translate(-origin_);
+#endif
         const int l=std::clamp(rect.Left(),0,width),r=std::clamp(rect.Right(),0,width);
         const int t=std::clamp(rect.Top(),0,height),b=std::clamp(rect.Bottom(),0,height);empty_=r<=l||b<=t;
         if(!empty_){const auto left=area.offset.x+int(std::floor(double(l)*area.extent.width/width));
@@ -79,6 +97,11 @@ std::unique_ptr<Rml::RenderInterface> CreateRmlVulkanRenderer(Host& host,portabl
     const std::filesystem::path& vertex,const std::filesystem::path& fragment,portable::UiReader reader) {
     return std::make_unique<Renderer>(host,device,vertex,fragment,std::move(reader));
 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+void SetRmlVulkanOrigin(Rml::RenderInterface& renderer,int x,int y){
+    dynamic_cast<Renderer&>(renderer).SetOrigin(x,y);
+}
+#endif
 void SetRmlVulkanLogicalSize(Rml::RenderInterface& renderer,int width,int height){
     auto* native=dynamic_cast<Renderer*>(&renderer);if(!native)throw std::invalid_argument("foreign Vulkan UI renderer");native->SetLogicalSize(width,height);
 }

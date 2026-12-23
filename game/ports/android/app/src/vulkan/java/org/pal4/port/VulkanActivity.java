@@ -54,6 +54,7 @@ public final class VulkanActivity extends SDLActivity {
     };
     private String[] nativeArguments = {};
     private String startupError;
+    private final PlatformDisplay platformDisplay = new PlatformDisplay();
     private MovieHoldButton movieHoldButton;
     private StoryHoldButton storyHoldButton;
     private DebugMenu debugMenu;
@@ -232,6 +233,7 @@ public final class VulkanActivity extends SDLActivity {
                 debugMenu.requestApplyInsets();
             }
             debugMenu.setDebugEnabled(AndroidLauncherActivity.debugMenuEnabled(this));
+            platformDisplay.resume(this);
         }
         syncMovieSkipVisibility();
         syncFpsVisibility();
@@ -240,12 +242,29 @@ public final class VulkanActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        platformDisplay.pause();
         movieActivityResumed = false;
         syncCombatTilt();
         if (returnToTitleDialog != null) returnToTitleDialog.dismiss();
         syncMovieSkipVisibility();
         syncFpsVisibility();
         super.onPause();
+    }
+
+    void refreshOverlays(boolean move) {
+        if (move) {
+            if (storyHoldButton != null) storyHoldButton.cancelHold();
+            if (movieHoldButton != null) movieHoldButton.cancelHold();
+        }
+        if (move || (platformDisplay.menuVisible() && debugExpanded)) {
+            debugExpanded = false;
+            debugMenu.refresh();
+        }
+        syncMovieSkipVisibility();
+        if (move) {
+            platformDisplay.moveOverlays(this, debugMenu, fpsView, movieHoldButton, storyHoldButton);
+            debugMenu.bringToFront();
+        }
     }
 
     private void syncFpsVisibility() {
@@ -267,7 +286,7 @@ public final class VulkanActivity extends SDLActivity {
             final FrameLayout.LayoutParams lp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
             lp.setMargins(dp(12), dp(12), 0, 0);
-            addContentView(fpsView, lp);
+            platformDisplay.addOverlay(this, fpsView, lp);
             if (debugMenu != null) debugMenu.bringToFront();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 fpsView.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -302,7 +321,7 @@ public final class VulkanActivity extends SDLActivity {
                     Gravity.TOP | Gravity.RIGHT);
                 lp.topMargin = dp(14);
                 lp.rightMargin = dp(16);
-                addContentView(movieHoldButton, lp);
+                platformDisplay.addOverlay(this, movieHoldButton, lp);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     movieHoldButton.setOnApplyWindowInsetsListener((view, insets) -> {
                         final android.view.DisplayCutout cutout = insets.getDisplayCutout();
@@ -332,7 +351,8 @@ public final class VulkanActivity extends SDLActivity {
 
     private void syncMovieSkipVisibility() {
         if (debugMenu != null) {
-            boolean visible = movieActivityResumed && hasWindowFocus() && !isFinishing() && !feedbackVisible && displayedMovieId == 0;
+            boolean visible = movieActivityResumed && hasWindowFocus() && !isFinishing() &&
+                !feedbackVisible && !platformDisplay.menuVisible() && displayedMovieId == 0;
             if (visible && restoreLock) {
                 restoreLock = false;
                 debugMenu.lockHealth(true);
@@ -435,7 +455,8 @@ public final class VulkanActivity extends SDLActivity {
         }
 
         private void confirmReturnToTitle() {
-            if (returnToTitleDialog != null || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+            // The tools may be hosted by a non-focusable secondary display.
+            if (returnToTitleDialog != null || !VulkanActivity.this.hasWindowFocus() || isFinishing() || isDestroyed()) return;
             returnToTitleDialog = new AlertDialog.Builder(VulkanActivity.this)
                 .setMessage("返回游戏主界面？未保存的进度将丢失。")
                 .setNegativeButton("取消", null)
@@ -666,7 +687,7 @@ public final class VulkanActivity extends SDLActivity {
                 final FrameLayout.LayoutParams lp =
                     new FrameLayout.LayoutParams(dp(HOLD_BUTTON_SIZE_DP), dp(HOLD_BUTTON_SIZE_DP), Gravity.TOP | Gravity.RIGHT);
                 lp.setMargins(0, dp(12), dp(12), 0);
-                addContentView(storyHoldButton, lp);
+                platformDisplay.addOverlay(this, storyHoldButton, lp);
                 if (debugMenu != null) debugMenu.bringToFront();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     storyHoldButton.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -706,13 +727,13 @@ public final class VulkanActivity extends SDLActivity {
         final float x = button.getWidth() * .5f, y = button.getHeight() * .5f;
         final float radius = Math.min(x, y) - dp(3);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(held ? 0xEB4A341D : 0xD01C2028);
+        paint.setColor(held ? 0xEB4A341D : platformDisplay.buttonColor());
         canvas.drawCircle(x, y, radius, paint);
         ring.set(x - radius, y - radius, x + radius, y + radius);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(3));
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(0x55FFFFFF);
+        paint.setColor(platformDisplay.ringColor());
         canvas.drawOval(ring, paint);
         if (progress > 0) {
             paint.setColor(0xFFFFD98D);

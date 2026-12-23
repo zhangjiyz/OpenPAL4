@@ -3,6 +3,9 @@
 #include <memory>
 #include <vector>
 namespace pal4 { class NativeScriptEventRouter; class ICombatActionDispatchRuntime; }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+namespace pal4 { enum class CombatActionKind : std::uint32_t; }
+#endif
 namespace pal4::portable {
 class CombatCommandSelection; class CombatActorRegistry; class CombatStageEntry; class ObjectMemory;class CombatActorStateQueries;
 class ChapterCombatSystemOwner;class CombatJointEventOwner;
@@ -23,6 +26,9 @@ public:
     CombatTargetCommandOwner(const CombatTargetCommandOwner&)=delete;
     CombatTargetCommandOwner& operator=(const CombatTargetCommandOwner&)=delete;
     [[nodiscard]] bool Active() const noexcept;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    [[nodiscard]] CombatActionKind CurrentAction() const noexcept;
+#endif
     [[nodiscard]] std::uint32_t CurrentTarget() const noexcept;
     [[nodiscard]] std::vector<std::uint32_t> Candidates() const;
     [[nodiscard]] bool CanCycleTarget() const;

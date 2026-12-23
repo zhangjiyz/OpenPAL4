@@ -1,0 +1,10 @@
+#pragma once
+#include "core/combat/combat_world_scene.h"
+#include "core/combat/combat_action_dispatcher.h"
+#include "core/effects/render_backend.h"
+#include "render_hooks.h"
+#include "render/vulkan/vulkan_render_device.h"
+#include "render/vulkan/vulkan_render_texture.h"
+#include <RmlUi/Core.h>
+#include <cmath>
+#include "battle_selector.h"

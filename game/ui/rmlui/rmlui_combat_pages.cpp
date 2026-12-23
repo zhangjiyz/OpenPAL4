@@ -1,4 +1,7 @@
 #include "rmlui_combat_pages.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/secondary_combat.h"
+#endif
 #include "ui/rmlui/views/control_page_view.h"
 #include "core/combat/combat_command_selection.h"
 #include "core/combat/combat_actor_registry.h"
@@ -43,6 +46,12 @@ void RmlCombatPages::BindAction(portable::CombatCommandSelection& commands,
 }
 portable::ControlPageView& RmlCombatPages::View(Page page){return *pages_[Index(page)];}
 std::shared_ptr<portable::ControlPageView> RmlCombatPages::RetainView(Page page){return pages_[Index(page)];}
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+void RmlCombatPages::SecondaryAction(const portable::ControlPointerEvent& event){
+    const auto index=Index(Page::action);
+    if(!modal_ && pages_[index]->Presented() && inputs_[index])inputs_[index](event);
+}
+#endif
 void RmlCombatPages::SetVisible(Page page,bool visible){
     const auto i=Index(page);if(visible && !inputs_[i])throw std::logic_error("Combat page requires a real input owner");
     if(page==Page::main && !visible && monsterInfoRecord_){
@@ -92,6 +101,9 @@ void RmlCombatPages::Draw(float elapsed){
     for(auto& page:pages_)if(page->Presented()){page->Draw(0);return;}
 }
 void RmlCombatPages::PointerMove(float x,float y){
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    if(modal_ && SecondaryCombatVisible()){PointerCancel();return;}
+#endif
     if(modal_){modal_->PointerMove(x,y);return;}
     if(captured_){pages_[*captured_]->PointerMove(x,y);return;}
     hovered_.reset();
@@ -99,6 +111,9 @@ void RmlCombatPages::PointerMove(float x,float y){
     if(hovered_)pages_[*hovered_]->PointerMove(x,y);
 }
 bool RmlCombatPages::PointerDown(){
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    if(modal_ && SecondaryCombatVisible())return true;
+#endif
     if(modal_){modalCaptured_=true;modal_->PointerDown();return true;}
     if(!hovered_)return false;captured_=hovered_;pages_[*captured_]->PointerDown();return true;
 }

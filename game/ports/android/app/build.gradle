@@ -1,6 +1,8 @@
 plugins { id 'com.android.application' }
 
 def outputRoot = providers.gradleProperty('pal4OutputRoot').getOrElse("${rootProject.projectDir}/build")
+def dualScreen = rootProject.name == 'PAL4AndroidDS'
+if (dualScreen) outputRoot = "${outputRoot}/android-ds"
 def nativeAbis = providers.gradleProperty('pal4Abis').getOrElse('arm64-v8a,x86_64').split(',').toList()
 def androidVersionCode = providers.gradleProperty('pal4VersionCode').getOrElse('4').toInteger()
 if (androidVersionCode < 1 || androidVersionCode > 2100000000)
@@ -35,6 +37,7 @@ android {
     ndkVersion '27.2.12479018'
     defaultConfig {
         applicationId providers.gradleProperty('pal4ApplicationId').getOrElse('org.pal4.port')
+        manifestPlaceholders.pal4AppLabel = providers.gradleProperty('pal4AppLabel').getOrElse('PAL4 Android')
         minSdk 26
         targetSdk 35
         versionCode androidVersionCode
@@ -66,6 +69,7 @@ android {
         'org/pal4/port/AndroidLauncherView.java', 'org/pal4/port/LauncherFlow.java', 'org/pal4/port/SceneSamples.java',
         'org/pal4/port/UserDataPackage.java', 'org/pal4/port/AndroidUpdateRestart.java',
         'org/pal4/port/AndroidUpdateClient.java', 'org/pal4/port/AndroidCrashReporter.java'
+    sourceSets.main.java.include 'org/pal4/port/PlatformDisplay.java'
     sourceSets.debug.java.setSrcDirs([])
     def offlineInstaller = providers.gradleProperty('pal4OfflineInstaller').getOrElse('false') == 'true'
     sourceSets.debug.manifest.srcFile(offlineInstaller
@@ -106,3 +110,9 @@ android {
     }
 }
 tasks.matching { it.name ==~ /merge.*Shaders/ }.configureEach { dependsOn stageVulkanShaders }
+
+if (dualScreen) {
+    apply from: file('../../android-ds/port.gradle')
+} else {
+    android.sourceSets.main.java.srcDir('src/single/java')
+}

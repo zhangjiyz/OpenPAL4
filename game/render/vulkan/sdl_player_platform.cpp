@@ -1,4 +1,7 @@
 #include "sdl_player_platform.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/menu_frame.h"
+#endif
 #include "binding.h"
 #include "rmlui_frame_service.h"
 #include "sdl_vulkan_host.h"
@@ -75,6 +78,12 @@ public:
         if(!latestScene_)throw std::logic_error("no presented Vulkan Scene frame available");
         return latestScene_->Complete();
     }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    MenuFrame menu_{host_,device_,*this};
+    bool BeginSecondaryMenu(RmlVulkanHost& ui, unsigned units, MenuFrame::Deliver deliver, bool& routed) {
+        return menu_.Begin(ui,pendingCapture_ ? nullptr : latestScene_,units,std::move(deliver),routed);
+    }
+#endif
     void HandleEvent(const SDL_Event& event)override{HandleSdlWindowEvent(host_,window_,event);}
 };
 }
@@ -103,6 +112,11 @@ void SdlPlayerPlatform::DrawSceneBackground(std::span<const std::uint8_t> pixels
     // The snapshot covers the entire output and uses the readback's logical dimensions.
     impl_->ui.DrawVideoFrame(pixels,impl_->frames.RenderWidth(),impl_->frames.RenderHeight(),false);
 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+bool SdlPlayerPlatform::BeginSecondaryMenu(unsigned units, std::function<void(std::vector<std::uint8_t>,int,int)> deliver, bool& routed) {
+    return impl_->frames.BeginSecondaryMenu(impl_->ui,units,std::move(deliver),routed);
+}
+#endif
 void SdlPlayerPlatform::DrawScreenFade(const portable::ScreenFadeState& fade){
     if(!fade.active || fade.alpha<=0.f)return;
     const auto alpha=static_cast<std::uint8_t>(std::clamp(std::lround(fade.alpha),0l,255l));

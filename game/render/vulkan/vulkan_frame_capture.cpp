@@ -1,6 +1,10 @@
 #include "vulkan_host_memory.h"
 #include "vulkan_frame_capture.h"
 #include <algorithm>
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "vulkan_surface_host.h"
+#include <cstring>
+#endif
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -35,6 +39,9 @@ void AllocateReadback(Buffer& readback, VkDeviceSize size, const char* createErr
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = size;
     info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    info.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+#endif
     Check(vkCreateBuffer(readback.host.device(), &info, nullptr, &readback.buffer), createError);
     VkMemoryRequirements requirements{};
     vkGetBufferMemoryRequirements(readback.host.device(), readback.buffer, &requirements);
@@ -95,6 +102,9 @@ bool PendingFrameCapture::PrepareReuse(portable::RenderDevice& device){
     s.pixels.clear();
     return true;
 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/menu_capture.inl"
+#endif
 void PendingFrameCapture::Record(bool resumeAttachments){
     auto& s=*impl_;if(s.recorded||!s.host.currentImage())throw std::logic_error("invalid pending capture record");const auto command=s.host.commandBuffer();
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};barrier.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;barrier.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;

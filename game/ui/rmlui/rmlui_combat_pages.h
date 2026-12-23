@@ -24,6 +24,10 @@ public:
                     std::function<std::optional<std::uint32_t>()> actor,Input other);
     portable::ControlPageView& View(Page);
     std::shared_ptr<portable::ControlPageView> RetainView(Page);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    std::shared_ptr<portable::ControlPageView> SecondaryModal() const { return modal_; }
+    void SecondaryAction(const portable::ControlPointerEvent& event);
+#endif
     void SetVisible(Page,bool);
     // Read-only target hint; zero clears selection. Does not acquire input or a modal.
     void ShowMonsterInfo(const portable::CombatActorRegistry&,std::uint32_t target);

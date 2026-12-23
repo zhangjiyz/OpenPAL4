@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+
+// Keep a separate Gradle task history while sharing the Android plugin and app.
+rootProject.name = 'PAL4AndroidDS'
+rootProject.buildFileName = '../android/build.gradle'
+include ':app'
+project(':app').projectDir = file('../android/app')

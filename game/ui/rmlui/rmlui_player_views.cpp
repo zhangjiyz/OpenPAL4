@@ -1,4 +1,7 @@
 #include "rmlui_player_views.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/secondary_screen.h"
+#endif
 
 #include "rmlui_scene_hud_movement.h"
 #include "ui/game/native_scalar_text_format.h"
@@ -676,10 +679,21 @@ void RmlChapterUi::DrawDialog(float elapsed) {
         return;
     }
     SyncSceneHud();
-    if ((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) views_.impl_->hud->Draw(elapsed);
+    if ((scenarioDialogSuppressed_ && !TutorialVisible()) || !views_.DrawDialogue(elapsed)) {
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        if(SecondaryFieldHudHidden())return;
+#endif
+        views_.impl_->hud->Draw(elapsed);
+    }
 }
 HudCorner RmlChapterUi::SyncHudLayout(HudLayoutMode mode) { return views_.impl_->hud->SyncLayout(mode); }
-void RmlChapterUi::SyncSceneHud() { ValidateCurrentState(); views_.impl_->hud->Sync(); }
+void RmlChapterUi::SyncSceneHud() {
+    ValidateCurrentState();
+    views_.impl_->hud->Sync();
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    RouteSecondaryFieldHud(views_.impl_->context);
+#endif
+}
 void RmlChapterUi::HudPointerMove(float x,float y
 #ifdef __ANDROID__
     ,bool androidTouch
@@ -723,7 +737,15 @@ bool RmlChapterUi::CombatPointerUp(){RequireCombatUi();return combatInput_.point
 bool RmlChapterUi::CombatPointerContext(){RequireCombatUi();return combatInput_.pointerContext && combatInput_.pointerContext();}
 bool RmlChapterUi::CombatPointerScroll(float steps){RequireCombatUi();return combatInput_.scroll && combatInput_.scroll(steps);}
 void RmlChapterUi::CombatPointerCancel(){if(combatInputOwner_)combatInput_.pointerCancel();}
-void RmlChapterUi::DrawCombat(float elapsed){RequireCombatUi();combatInput_.draw(elapsed);}
+void RmlChapterUi::DrawCombat(float elapsed){
+    RequireCombatUi();
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+    // The shared context can still contain the field portrait and marker
+    // buttons until the next scene sync, even when field drawing was skipped.
+    if(SecondaryActive())views_.impl_->hud->Hide();
+#endif
+    combatInput_.draw(elapsed);
+}
 void RmlChapterUi::SuppressScenarioDialog(bool suppressed){
     scenarioDialogSuppressed_=suppressed;
     if(suppressed)views_.CloseDialogue();

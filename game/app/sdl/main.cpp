@@ -149,6 +149,9 @@
 #ifdef __ANDROID__
 #include "core/session/android_party_debug.h"
 #include "story_auto_advance.h"
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+#include "ports/android-ds/cpp/secondary_screen.h"
+#endif
 namespace pal4::sdl_game {
 pal4::portable::PartyDebugActions TakePartyDebugActions() noexcept;
 bool StoryAutoAdvanceEnabled() noexcept;
@@ -1665,7 +1668,17 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         throw std::logic_error("active System state has no Rml presentation owner");
                     if(state && *state==3u)ui.RequireCombatUi();}
                 bool key_a=false,key_b=false,key_x=false,capture=false,test_capture=false;
+                const auto openFieldHelp = [&] {
+                    if(!rmlHelpState){
+                        rmlHelp=std::make_unique<RmlSceneHelp>(h,vulkanPlatform->UiContext(),uiAssets,uiReader,[&](std::uint32_t seed){h.game_random.Seed(seed);});
+                        rmlHelpState=std::make_unique<RmlSceneHelpState>(h,*rmlHelp,[&](float dt){vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());rmlHelp->Draw(dt);});
+                    }
+                    if(!rmlHelpState->OpenFromHud())throw std::logic_error("Help state could not open from scene HUD");
+                };
                 bool field_leader_key=false;
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                auto secondary = BeginSecondaryFrame(h,controller.Attached(),started ? rmlCombatFactory.get() : nullptr);
+#endif
                 int key_direction{},key_menu_horizontal{};
 #if defined(_WIN32)
                 unsigned trapCaptureFrame{};
@@ -2131,6 +2144,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         !rmlStore.Active() && !rmlQuest.Active() && !rmlInn.Active() && !rmlCommon.Active() &&
                         !(rmlCombatFactory && rmlCombatFactory->ChoiceVisible()) && media && !media->PlayingMovie();
                     const bool combat=virtualPad && started && h.application_states &&
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                        !secondary.active &&
+#endif
                         h.application_states->CurrentStateId()==3u && ui.CombatInputActive() &&
                         !ui.TutorialVisible() && rmlCombatFactory && rmlCombatFactory->CanUseTouchCommands();
                     const auto mode=combat?TouchControlMode::combat:field?TouchControlMode::field:TouchControlMode::pointer;
@@ -2182,6 +2198,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         cancelTouchJump();
                         touchControls.Cancel();
                     }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                    if(!RouteSecondaryTouch(event,window)) continue;
+#endif
                     bool preferHudPointer=false;
                     std::optional<TouchControlPoint> assistedButton;
                     if(event.type==SDL_FINGERDOWN){
@@ -2191,6 +2210,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             const auto point=SdlCombatPointerCommandDispatchHook::MapPointerToResponsiveCanvas(
                                 static_cast<int>(std::clamp(event.tfinger.x*layout.width,0.f,float(layout.width-1))),
                                 static_cast<int>(std::clamp(event.tfinger.y*layout.height,0.f,float(layout.height-1))),layout.width,layout.height);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                            if(!SecondaryFieldHudHidden())
+#endif
                             preferHudPointer=point && ui.HudPrefersTouchPointer((*point)[0]*800.f,(*point)[1]*600.f);
                         }
                         if(!preferHudPointer)
@@ -2625,6 +2647,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             key_a=true;
                             continue;
                         }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                        if(SecondaryFieldHudHidden()) ui.HudPointerCancel();
+                        else
+#endif
                         if(!point){
                             ui.HudPointerCancel();
                             if(event.type==SDL_MOUSEBUTTONUP && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerUp())continue;
@@ -2639,11 +2665,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             if(event.type==SDL_MOUSEBUTTONDOWN && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerDown())continue;
                             if(event.type==SDL_MOUSEBUTTONUP && event.button.button==SDL_BUTTON_LEFT && ui.HudPointerUp()){
                                 if(ui.TakeHudHelpRequest()){
-                                    if(!rmlHelpState){
-                                        rmlHelp=std::make_unique<RmlSceneHelp>(h,vulkanPlatform->UiContext(),uiAssets,uiReader,[&](std::uint32_t seed){h.game_random.Seed(seed);});
-                                        rmlHelpState=std::make_unique<RmlSceneHelpState>(h,*rmlHelp,[&](float dt){vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());rmlHelp->Draw(dt);});
-                                    }
-                                    if(!rmlHelpState->OpenFromHud())throw std::logic_error("Help state could not open from scene HUD");
+                                    openFieldHelp();
                                 }
                                 if(ui.TakeHudSystemRequest() &&
 #ifdef __SWITCH__
@@ -3070,6 +3092,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         h.trace<<"field leader switched from="<<before<<" to="<<h.players.Leader()<<std::endl;
                     }
                 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                if(secondary.active && freeSceneInput && !trade_input && retainedSceneFrame && rmlSystem &&
+                   rmlSystemViews && !jigsawModal.Visible() && !puzzleModal.Visible() && !(rmlPoetry && rmlPoetry->Visible()))
+                    secondary.allowed=DispatchFieldAction(h,ui,*rmlSystemViews,secondary.action,openFieldHelp);
+#endif
                 const bool gamepadFreeSceneInput=GamepadPolicy::field_shortcuts && freeSceneInput && controller.Attached();
                 // Keep the development launcher's existing return chord. Outside
                 // it, Back follows modal Esc and Start opens the original F7 page.
@@ -3956,19 +3983,25 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(systemBackground && (!rmlSystem || !rmlSystem->Active()) &&
                        (rmlStore.Page()!=StorePage::trade || (shopFoundry && shopFoundry->Active())))
                         systemBackground->CloseEquipmentPreview();
-                    if(started && jigsawModal.Visible()){
+                    const auto beginMenu = [&] {
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                        if(BeginSecondaryMenu(*vulkanPlatform)) return;
+#endif
                         presenter.BeginFrame();
+                    };
+                    if(started && jigsawModal.Visible()){
+                        beginMenu();
                         uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());jigsawModal.Draw(dt);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     }else if(started && puzzleModal.Visible()){
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());puzzleModal.Draw(dt);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     }else if(savePointOwner && savePointOwner->Active()){
-                        presenter.BeginFrame();savePointFrameElapsed=dt;uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());h.application_states->CombatComposition().States().Render(1u);});
+                        beginMenu();savePointFrameElapsed=dt;uiFrames.Draw([&]{vulkanPlatform->DrawSceneBackground(presenter.LatestSceneRgba());h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     }else if(h.world_map.View().visible){
-                        presenter.BeginFrame();uiFrames.Draw([&]{worldMap.Synchronize(h.world_map.View());worldMap.Draw(dt);});
+                        beginMenu();uiFrames.Draw([&]{worldMap.Synchronize(h.world_map.View());worldMap.Draw(dt);});
                         const bool mapCapture=o.test_world_map_destination>=0 && (!testWorldMapFrame || (h.world_map.View().flying && !testWorldMapFlightFrame));
                         if(mapCapture || capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         if(mapCapture){const bool flight=h.world_map.View().flying;Capture(presenter,o.logs/(flight?"world-map-flight.bmp":"world-map.bmp"));if(flight)testWorldMapFlightFrame=true;else testWorldMapFrame=true;}
@@ -3976,11 +4009,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         vulkanGameOver->Draw(presenter);
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     } else if(rmlHelpState && rmlHelpState->Active()){
-                        presenter.BeginFrame();uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
+                        beginMenu();uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         presenter.Present();
                     } else if(rmlQuest.Active()){
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                     } else if(rmlStore.Page()==StorePage::trade || (shopFoundry && shopFoundry->Active())){
@@ -3996,7 +4029,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             }
                             systemBackground->PrepareEquipmentPreview(preview,gameElapsed);
                         }
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{
                             systemBackground->Draw(gameElapsed);
                             if(shopFoundry && shopFoundry->Active())h.application_states->CombatComposition().States().Render(1u);
@@ -4008,7 +4041,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         if(!systemBackground)systemBackground=std::make_unique<pal4::vulkan::VulkanSystemBackground>(h,*backend);
                         systemBackground->PrepareFrame();
                         systemBackground->PrepareEquipmentPreview(rmlSystemViews->EquipmentPreview(),gameElapsed);
-                        presenter.BeginFrame();
+                        beginMenu();
                         uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         presenter.Present();
@@ -4387,6 +4420,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     story_log<<"{\"event\":\"game_over_logo_presented\"}\n";story_log.flush();
                     running=false;
                 }
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+                pal4::sdl_game::PublishSecondaryScreen(started ? &h : nullptr, secondary.allowed, rmlCombatFactory.get());
+#endif
                 ++frames;
                 if(!started && menu)host.PresentedTitle(h.trace);
                 if(started && h.arena && h.application_states && h.application_states->CurrentStateId()==1u)
