@@ -28,7 +28,7 @@ pal4_add_sdl_global_state(SDL2::SDL2)
 target_compile_definitions(pal4_vulkan_player_platform PUBLIC PAL4_DESKTOP_MACOS=1)
 
 add_executable(OpenPAL4 MACOSX_BUNDLE player_host.cpp resource_import.mm
-    ../../core/launcher/data_import.cpp ../android/app/src/main/cpp/bink_decoder.cpp)
+    ../../core/launcher/data_import.cpp)
 set_source_files_properties(resource_import.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 pal4_add_sdl_vulkan_player(OpenPAL4)
 target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="${PAL4_APPLE_VERSION}-c${PAL4_APPLE_BUILD}-macos-vulkan")

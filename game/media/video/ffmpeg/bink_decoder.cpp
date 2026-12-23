@@ -11,7 +11,7 @@ extern "C" {
 #include <fstream>
 #include <stdexcept>
 
-namespace pal4::android {
+namespace pal4::ffmpeg {
 namespace {
 void Check(int value,const char* message){if(value<0)throw std::runtime_error(message);}
 }

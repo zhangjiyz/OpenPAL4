@@ -61,6 +61,7 @@ android {
         }
     }
     sourceSets.main.assets.srcDirs = [providers.gradleProperty('pal4Assets').getOrElse('src/main/assets')]
+    sourceSets.main.res.srcDir('../../common/res')
     sourceSets.main.shaders.srcDir(shaderSourceDir)
     sourceSets.main.java.srcDirs += ['src/vulkan/java', file("${sdl2Root}/android-project/app/src/main/java")]
     sourceSets.main.java.include 'org/libsdl/app/**', 'org/pal4/port/GameDataDirectory.java',
@@ -78,10 +79,14 @@ android {
     // Limit Ninja independently of Gradle's Java worker count.
     defaultConfig.externalNativeBuild.cmake.arguments "-DCMAKE_JOB_POOLS=pal4_compile=${nativeWorkers}", '-DCMAKE_JOB_POOL_COMPILE=pal4_compile'
     buildFeatures { buildConfig true }
-    def giteeReleaseRepo = providers.gradleProperty('pal4GiteeReleaseRepo').getOrElse('')
+    def repoKey = dualScreen ? 'pal4DsGiteeReleaseRepo' : 'pal4GiteeReleaseRepo'
+    if (dualScreen && providers.gradleProperty('pal4GiteeReleaseRepo').getOrElse(''))
+        throw new GradleException('Android DS requires pal4DsGiteeReleaseRepo, not pal4GiteeReleaseRepo')
+    def giteeReleaseRepo = providers.gradleProperty(repoKey).getOrElse('')
     if (giteeReleaseRepo && !(giteeReleaseRepo ==~ /[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}/)) {
-        throw new GradleException('pal4GiteeReleaseRepo must be a public Gitee owner/repo slug')
+        throw new GradleException("${repoKey} must be a public Gitee owner/repo slug")
     }
+    defaultConfig.buildConfigField 'String', 'UPDATE_BRANCH', dualScreen ? '"android-ds-update"' : '"android-update"'
     defaultConfig.buildConfigField 'String', 'GITEE_RELEASE_REPO', '"' + giteeReleaseRepo + '"'
     defaultConfig.buildConfigField 'boolean', 'MODERN_GAMEPAD', modernGamepad == 'ON' ? 'true' : 'false'
     androidResources { noCompress += 'mp4' }
@@ -114,5 +119,8 @@ tasks.matching { it.name ==~ /merge.*Shaders/ }.configureEach { dependsOn stageV
 if (dualScreen) {
     apply from: file('../../android-ds/port.gradle')
 } else {
+    if (android.defaultConfig.applicationId == 'org.pal4.port.dual' ||
+            android.defaultConfig.applicationId.startsWith('org.pal4.port.dual.'))
+        throw new GradleException('The org.pal4.port.dual namespace belongs to Android DS')
     android.sourceSets.main.java.srcDir('src/single/java')
 }

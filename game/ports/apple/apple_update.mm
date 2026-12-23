@@ -3,9 +3,14 @@
 #include <stdexcept>
 
 namespace pal4::apple {
-static NSString *const Repository = @"https://gitee.com/betesla/OpenPAL4";
+#ifdef PAL4_APPLE_UPDATE_REPO
+static NSString *const Repository = @"https://gitee.com/" PAL4_APPLE_UPDATE_REPO;
+#else
+static NSString *const Repository = @"";
+#endif
 
 NSURL *ManifestURL(Platform platform) {
+    if (!Repository.length) return nil;
     NSString *branch;
     switch (platform) {
         case Platform::ios: branch=@"ios-update"; break;
@@ -17,6 +22,7 @@ NSURL *ManifestURL(Platform platform) {
 }
 
 NSDictionary *ReadManifest(NSURL *file, Platform platform) {
+    if (!Repository.length) return nil;
     NSData *data=[NSData dataWithContentsOfURL:file options:NSDataReadingMappedAlways error:nil];
     if (!data.length || data.length>4096) return nil;
     try {
@@ -43,7 +49,7 @@ bool VerifyDownload(NSURL *file, NSDictionary *asset) {
 }
 
 bool TrustedRedirect(NSURL *url, NSString *filename) {
-    if (![url.scheme.lowercaseString isEqual:@"https"] || url.user || url.password || url.fragment ||
+    if (!Repository.length || ![url.scheme.lowercaseString isEqual:@"https"] || url.user || url.password || url.fragment ||
         (url.port && url.port.integerValue!=443)) return false;
     NSString *host=url.host.lowercaseString;
     if (!filename)
@@ -51,9 +57,10 @@ bool TrustedRedirect(NSURL *url, NSString *filename) {
     // Gitee redirects a release to its numbered attachment, then to Foruda.
     // The CDN may lowercase the filename and sign its query string.
     NSArray<NSString *> *parts=url.pathComponents;
+    NSArray<NSString *> *repo=[NSURL URLWithString:Repository].pathComponents;
     NSString *number=nil;
     if ([host isEqual:@"gitee.com"] && !url.query && parts.count==7 &&
-        [parts[1] isEqual:@"betesla"] && [parts[2] isEqual:@"OpenPAL4"] &&
+        [parts[1] isEqual:repo[1]] && [parts[2] isEqual:repo[2]] &&
         [parts[3] isEqual:@"attach_files"] && [parts[5] isEqual:@"download"] &&
         [parts[6] isEqual:filename]) number=parts[4];
     if ([host isEqual:@"foruda.gitee.com"] && parts.count==4 && [parts[1] isEqual:@"attach_file"] &&
@@ -95,6 +102,7 @@ bool TrustedRedirect(NSURL *url, NSString *filename) {
 
 namespace pal4::apple {
 NSURLSessionDownloadTask *UpdateTask(NSDictionary *asset, void (^completion)(NSURL *, NSInteger)) {
+    if (!Repository.length) return nil;
     PAL4UpdateTransfer *transfer=[PAL4UpdateTransfer new];
     transfer.filename=asset[@"file"];
     transfer.limit=asset ? [asset[@"size"] longLongValue] : 4096;

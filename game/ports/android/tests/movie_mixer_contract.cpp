@@ -1,5 +1,5 @@
 #define SDL_MAIN_HANDLED
-#include "../app/src/main/cpp/android_movie_player.h"
+#include "../../../media/video/ffmpeg/movie_player.h"
 #include <SDL_mixer.h>
 #include <algorithm>
 #include <atomic>
@@ -18,7 +18,7 @@ void Check(bool ok,const char* message){
 }
 void Play(const char* archive,const char* member){
     nonSilent=0;
-    pal4::android::MoviePlayer movie(archive,member,true);
+    pal4::ffmpeg::MoviePlayer movie(archive,member,true);
     const auto start=SDL_GetTicks64();
     bool paused=false,changed=false;
     while(!movie.ended && SDL_GetTicks64()-start<90000){

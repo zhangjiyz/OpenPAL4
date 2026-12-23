@@ -16,18 +16,30 @@ void RouteSecondaryFieldHud(Rml::Context& context) {
     // The area-name popup renders the shared context even when HUD Draw is
     // skipped. Keep the controls presented for lower-screen actions.
     const bool hidden = SecondaryFieldHudHidden();
+    // Only undo overrides installed by this port. Other HUD effects can own opacity too.
+    const auto overrideStyle = [hidden](Rml::Element& element, const char* property, const char* value) {
+        constexpr auto saved = "data-pal4-secondary-style";
+        if (hidden == element.HasAttribute(saved)) return;
+        const auto* local = element.GetLocalProperty(property);
+        if (hidden) {
+            element.SetAttribute(saved, local ? local->ToString() : Rml::String{});
+            element.SetProperty(property, value);
+        } else {
+            const auto prior = element.GetAttribute(saved, Rml::String{});
+            element.RemoveAttribute(saved);
+            if (!local || local->ToString() != value) return;
+            if (prior.empty()) element.RemoveProperty(property);
+            else element.SetProperty(property, prior);
+        }
+    };
     for (int i = 0; i < context.GetNumDocuments(); ++i) {
         auto* doc = context.GetDocument(i);
         const std::string_view path = doc->GetSourceURL();
         if (!path.ends_with("/layouts/portrait.rml") && !path.ends_with("/layouts/minimap.rml")) continue;
-        if (hidden == doc->GetLocalStyleProperties().contains(Rml::PropertyId::Opacity)) continue;
-        if (hidden) doc->SetProperty("opacity", "0");
-        else doc->RemoveProperty("opacity");
+        overrideStyle(*doc, "opacity", "0");
         // MinimapCanvas submits textured quads directly, ignoring inherited opacity.
-        if (auto* canvas = doc->QuerySelector("minimap-canvas")) {
-            if (hidden) canvas->SetProperty("visibility", "hidden");
-            else canvas->RemoveProperty("visibility");
-        }
+        if (auto* canvas = doc->QuerySelector("minimap-canvas"))
+            overrideStyle(*canvas, "visibility", "hidden");
     }
 }
 
@@ -37,6 +49,8 @@ bool RouteSecondaryTouch(SDL_Event& event, SDL_Window* window) {
     const bool lower = event.tfinger.touchId == kSecondaryTouchDevice;
     if (event.type == SDL_FINGERDOWN && lower != SecondaryMenuVisible()) return false;
     if (!lower) return true;
+    // Keep the final release for a drag that began on this screen.
+    if (event.type == SDL_FINGERMOTION && !SecondaryMenuVisible()) return false;
 
     // The shared pointer dispatcher expects the original 800x600 canvas
     // centered in the primary window.

@@ -2,6 +2,8 @@
 android {
     defaultConfig {
         applicationId providers.gradleProperty('pal4ApplicationId').getOrElse('org.pal4.port.dual')
+        if (applicationId in ['org.pal4.port', 'org.pal4.port.ci'])
+            throw new GradleException('The standard Android application ID cannot be used for Android DS')
         manifestPlaceholders.pal4AppLabel = providers.gradleProperty('pal4AppLabel').getOrElse('仙剑四 · 双屏测试')
         externalNativeBuild.cmake.arguments '-DPAL4_ANDROID_DUAL_SCREEN=ON'
     }

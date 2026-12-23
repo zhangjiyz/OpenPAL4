@@ -4,6 +4,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      update_repo:
+        description: Optional Gitee owner/repo for online updates (empty disables updates)
+        type: string
+        required: false
       release_notes:
         description: Optional plain text for the three update manifests
         type: string
@@ -66,8 +70,10 @@ jobs:
 
       - name: Configure
         shell: bash
+        env:
+          UPDATE_REPO: ${{ inputs.update_repo }}
         run: |
-          args=()
+          args=("-DPAL4_APPLE_UPDATE_REPO=$UPDATE_REPO")
           if [[ "$PORT" == ios ]]; then
             args+=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos
                    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO)
@@ -96,9 +102,12 @@ jobs:
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           python3 game/ports/apple/make_update.py "$CHANNEL" output/*.${{ matrix.extension }}
-          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation \
-            game/ports/apple/tests/update_tests.mm game/ports/apple/apple_update.mm \
-            game/core/launcher/update_manifest.cpp -o build/check-update
+          sources=(game/ports/apple/tests/update_tests.mm game/ports/apple/apple_update.mm
+                   game/core/launcher/update_manifest.cpp)
+          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation "${sources[@]}" -o build/check-offline
+          build/check-offline
+          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation '-DPAL4_APPLE_UPDATE_REPO="test/OpenPAL4"' \
+            "${sources[@]}" -o build/check-update
           build/check-update "$CHANNEL" "output/$CHANNEL-update/latest.json" output/*.${{ matrix.extension }}
           # Raw artifacts use the basename and must be unique within the run.
           cp "output/$CHANNEL-update/latest.json" "output/$CHANNEL-update-latest.json"

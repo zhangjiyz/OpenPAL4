@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace pal4::android {
+namespace pal4::ffmpeg {
 struct MovieFrame {
     enum class Kind { video, audio } kind;
     double time{};

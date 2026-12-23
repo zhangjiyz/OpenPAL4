@@ -42,10 +42,13 @@ GRADLE
   -Ppal4OutputRoot="$work/build" -Ppal4Assets="$work/assets" -Ppal4Abis=arm64-v8a \
   -Ppal4NativeWorkers=2 -Ppal4Sdl2Root="$work/SDL2-2.32.10" \
   -Ppal4SdlMixerRoot="$work/SDL2_mixer-2.8.1" -Ppal4FfmpegRoot="$work/ffmpeg" \
+  -Ppal4GiteeReleaseRepo= -Ppal4DsGiteeReleaseRepo= \
   -Ppal4ApplicationId="$app_id" -Ppal4VersionName="0.0.0-ci.${GITHUB_RUN_NUMBER:-1}" -Ppal4VersionCode="${GITHUB_RUN_NUMBER:-1}"
+config="$work/build$subdir/app/generated/source/buildConfig/publicRelease/org/pal4/port/BuildConfig.java"
+grep -Fq 'String GITEE_RELEASE_REPO = "";' "$config"
 apk="$work/build$subdir/app/outputs/apk/publicRelease/app-publicRelease-unsigned.apk"
 unzip -tq "$apk"
 for lib in pal4_launcher pal4_android; do unzip -Z1 "$apk" "lib/arm64-v8a/lib$lib.so"; done
-python3 "$repo/game/ports/android-ds/tests/verify_apks.py" --only "$port" "$apk"
+python3 "$repo/tools/ci/verify_apks.py" --ci --aapt "$ANDROID_HOME/build-tools/35.0.0/aapt" --only "$port" "$apk"
 cp "$apk" "$1/$name"
 (cd "$1" && sha256sum "$name" > SHA256SUMS.txt)

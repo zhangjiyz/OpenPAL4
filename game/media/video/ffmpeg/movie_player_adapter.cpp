@@ -1,11 +1,11 @@
 #include "media/video/movie_player.h"
-#include "android_movie_player.h"
+#include "movie_player.h"
 #include <stdexcept>
 namespace pal4::sdl_game {
 namespace {
-class AndroidMoviePlayer final : public MoviePlayer {
+class FfmpegMoviePlayer final : public MoviePlayer {
 public:
-    AndroidMoviePlayer(const std::string& package,const std::string& member,bool audio)
+    FfmpegMoviePlayer(const std::string& package,const std::string& member,bool audio)
         : player_(package,member,audio) {}
     void Poll(std::ostream& trace) override {
         player_.Poll(trace); loaded=player_.loaded; ended=player_.ended;
@@ -19,11 +19,11 @@ public:
     }
     std::string Error() const override { return player_.error; }
 private:
-    pal4::android::MoviePlayer player_;
+    pal4::ffmpeg::MoviePlayer player_;
 };
 }
 std::unique_ptr<MoviePlayer> OpenMoviePlayer(const std::string& package,const std::string& member,
                                               bool,std::vector<std::uint8_t>,std::string_view backend) {
-    return std::make_unique<AndroidMoviePlayer>(package,member,backend!="null");
+    return std::make_unique<FfmpegMoviePlayer>(package,member,backend!="null");
 }
 }

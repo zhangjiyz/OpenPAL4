@@ -7,7 +7,7 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ('openpal4-gitee-test-' + [Guid]
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
     $buildConfig = Join-Path $scratch 'BuildConfig.java'
-    'package org.pal4.port; class AndroidLauncherActivity {} public final class BuildConfig { public static final int VERSION_CODE = 6; public static final String VERSION_NAME = "test"; public static final String GITEE_RELEASE_REPO = ""; }' |
+    'package org.pal4.port; class AndroidLauncherActivity {} public final class BuildConfig { public static final int VERSION_CODE = 6; public static final String VERSION_NAME = "test"; public static final String GITEE_RELEASE_REPO = ""; public static final String UPDATE_BRANCH = "android-update"; }' |
         Set-Content -Encoding ascii -LiteralPath $buildConfig
     $client = Join-Path $PSScriptRoot '../app/src/main/java/org/pal4/port/AndroidUpdateClient.java'
     $restart = Join-Path $PSScriptRoot '../app/src/main/java/org/pal4/port/AndroidUpdateRestart.java'

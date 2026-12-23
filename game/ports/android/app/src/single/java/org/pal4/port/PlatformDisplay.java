@@ -6,6 +6,7 @@ import android.widget.LinearLayout;
 
 // The standard Android port keeps all controls in the game window.
 final class PlatformDisplay {
+    static String feedbackVersion() { return BuildConfig.VERSION_NAME; }
     static Runnable addSettings(LinearLayout content) { return () -> {}; }
     void resume(VulkanActivity game) {}
     void pause() {}

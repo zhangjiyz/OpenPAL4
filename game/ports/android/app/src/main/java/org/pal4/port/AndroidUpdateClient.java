@@ -60,7 +60,7 @@ final class AndroidUpdateClient {
         if (!repo.matches(SEGMENT + "/" + SEGMENT)) {
             throw new IOException("尚未配置 Gitee 发行版仓库，此版本不检查在线更新。");
         }
-        URL index = new URL(ORIGIN + repo + "/raw/android-update/" + MANIFEST);
+        URL index = new URL(ORIGIN + repo + "/raw/" + BuildConfig.UPDATE_BRANCH + "/" + MANIFEST);
         return parseIndex(repo, text(openIndex(index, repo), MAX_INDEX_BYTES));
     }
 
@@ -112,7 +112,7 @@ final class AndroidUpdateClient {
         return "https".equals(url.getProtocol()) && url.getUserInfo() == null &&
             url.getRef() == null && (url.getPort() == -1 || url.getPort() == 443) &&
             "raw.giteeusercontent.com".equalsIgnoreCase(url.getHost()) &&
-            ("/" + repo + "/raw/android-update/" + MANIFEST).equals(url.getPath());
+            ("/" + repo + "/raw/" + BuildConfig.UPDATE_BRANCH + "/" + MANIFEST).equals(url.getPath());
     }
 
     private static String text(HttpsURLConnection connection, int maxBytes) throws IOException {

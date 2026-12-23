@@ -38,16 +38,28 @@ int main() {
     const auto a = ParseManifest(android, Platform::android);
     if (a.versionCode != 6 || !a.releaseNotes.empty())
         throw std::runtime_error("legacy Android manifest");
-    const auto checkBad = [](const std::string &json) {
+    const auto checkBad = [](const std::string &json, Platform target = Platform::android) {
         bool rejected = false;
         try {
-            (void)ParseManifest(json, Platform::android);
+            (void)ParseManifest(json, target);
         } catch (const std::invalid_argument &) {
             rejected = true;
         }
         if (!rejected)
             throw std::runtime_error("invalid Android manifest accepted");
     };
+    auto dual = android;
+    dual.insert(dual.find("-v0.1.5"), "-ds");
+    checkBad(dual, Platform::android_ds); // DS tag with standard APK
+    const auto file = dual.find("0.1.5-arm64-update");
+    dual.replace(file, dual.find(".apk") - file, "DS-0.1.5-c6");
+    if (ParseManifest(dual, Platform::android_ds).platform != "android-ds")
+        throw std::runtime_error("Android DS channel");
+    checkBad(android, Platform::android_ds);
+    checkBad(dual);
+    dual.erase(dual.find("-ds-v"), 3);
+    checkBad(dual); // Standard tag with DS APK
+    checkBad(dual, Platform::android_ds);
     const auto notes = [&](const std::string &value) {
         auto j = android;
         j.insert(j.size() - 1, ",\"releaseNotes\":" + value);

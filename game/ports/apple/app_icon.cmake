@@ -1,6 +1,6 @@
 # Use the same artwork as the Android launcher. Only generated files go in the build tree.
 function(pal4_add_app_icon target)
-    set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../android/app/src/main/res/drawable-xxxhdpi/ic_launcher_photo.png")
+    set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../common/res/drawable-xxxhdpi/ic_launcher_photo.png")
     set(dir "${CMAKE_CURRENT_BINARY_DIR}/app-icon")
     if(IOS)
         set(catalog "${dir}/Icons.xcassets")

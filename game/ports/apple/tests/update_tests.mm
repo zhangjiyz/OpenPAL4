@@ -6,6 +6,11 @@ using namespace pal4::apple;
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+#ifndef PAL4_APPLE_UPDATE_REPO
+        assert(!ManifestURL(UpdatePlatform));
+        assert(!TrustedRedirect([NSURL URLWithString:@"https://gitee.com/test/repo/attach_files/1/download/a.zip"],@"a.zip"));
+        return 0;
+#else
         assert(argc==4);
         NSString *channel=@(argv[1]);
         NSURL *json=[NSURL fileURLWithPath:@(argv[2])];
@@ -14,7 +19,7 @@ int main(int argc, char **argv) {
                                  @"macos-x86_64":@(int(Platform::macos_x86_64))};
         assert(channels[channel]);
         auto target=Platform([channels[channel] intValue]);
-        NSString *root=@"https://gitee.com/betesla/OpenPAL4";
+        NSString *root=@"https://gitee.com/" PAL4_APPLE_UPDATE_REPO;
         assert(([ManifestURL(target).absoluteString isEqual:
             [NSString stringWithFormat:@"%@/raw/%@-update/latest.json",root,channel]]));
         for (NSString *key in channels) {
@@ -68,5 +73,6 @@ int main(int argc, char **argv) {
         assert(rejected(@"size",@(512*1024*1024+1)));
         assert(rejected(@"sha256",@"1234"));
         assert(rejected(@"releaseNotes",[@"" stringByPaddingToLength:1201 withString:@"x" startingAtIndex:0]));
+#endif
     }
 }

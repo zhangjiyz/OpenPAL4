@@ -193,7 +193,7 @@ public final class VulkanActivity extends SDLActivity {
                 SceneSamples.appendArguments(args, AndroidLauncherActivity.sceneSamples(this),
                     getIntent().getIntExtra("sceneSamples", SceneSamples.UNKNOWN));
             }
-            Collections.addAll(args, "--feedback-version", BuildConfig.VERSION_NAME);
+            Collections.addAll(args, "--feedback-version", PlatformDisplay.feedbackVersion());
             nativeArguments = args.toArray(new String[0]);
         } catch (RuntimeException | IOException | ErrnoException error) {
             Log.e("PAL4", "Vulkan startup preparation failed", error);

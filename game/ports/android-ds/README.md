@@ -33,13 +33,29 @@ for port in android android-ds; do
         -Ppal4Sdl2Root="$SDL2_ROOT" -Ppal4SdlMixerRoot="$SDL_MIXER_ROOT" \
         -Ppal4FfmpegRoot="$FFMPEG_ROOT"
 done
-python3 game/ports/android-ds/tests/verify_apks.py \
+python3 tools/ci/verify_apks.py \
     "$out/app/outputs/apk/debug/app-debug.apk" \
     "$out/android-ds/app/outputs/apk/debug/app-debug.apk"
 ```
 
 覆盖测试包时还要沿用签名，并传入对应的 `-Ppal4VersionName` 和不低于已安装版本的
-`-Ppal4VersionCode`。脚本检查两份 APK 的 DEX、每个 ABI 的 JNI 入口和战斗菜单渲染标记。
+`-Ppal4VersionCode`。检查脚本默认核对表中的应用 ID、更新分支、DEX、每个 ABI 的 JNI 入口和战斗菜单渲染标记。
+检查 CI 包时增加 `--ci`。如未将 Android SDK 的 build-tools 加入 PATH，可用 `--aapt` 指定 aapt 的路径。
+
+## 在线更新与反馈
+
+普通版继续使用 `pal4GiteeReleaseRepo`，双屏版另用 `-Ppal4DsGiteeReleaseRepo=owner/repo`。
+双屏构建会拒绝非空的普通版更新参数，包括从 Gradle 环境变量继承的参数。
+本地默认不开启更新，CI 强制清空两个仓库参数。两个渠道可以使用同一个仓库，各自维护清单分支和发布标签。
+
+| 版本 | 清单路径 | 标签示例 | 已签名更新包示例 |
+| --- | --- | --- | --- |
+| 普通版 | `android-update/latest.json` | `android-v0.1.27-c28` | `OpenPAL4-Android-0.1.27-arm64-update.apk` |
+| 双屏版 | `android-ds-update/latest.json` | `android-ds-v0.1.27-c28` | `OpenPAL4-Android-DS-0.1.27-c28.apk` |
+
+清单字段沿用[安卓发布格式](../android/GITEE_RELEASE_UPDATES.md)。双屏 APK 文件名中的版本和构建号须与清单一致，
+可选的 `platform` 字段须为 `android-ds`。发布时沿用原应用 ID 和签名。CI 生成的未签名 APK 只能用于测试。
+游戏反馈仍使用 `android` 平台字段，双屏版本号以 `ds-` 开头，不影响应用版本或更新比较。
 
 ## 平台边界
 
@@ -47,6 +63,8 @@ python3 game/ports/android-ds/tests/verify_apks.py \
   `java/` 的副屏窗口、触摸面板、显示设置和浮层实现。
 - `port.cmake` 在创建游戏库之前统一启用 `PAL4_ANDROID_DUAL_SCREEN`，以保证类声明一致。
   普通 Android、Windows、Switch 都不定义该宏。新增双屏逻辑放在本目录的 `cpp/` 下。
+- 副屏断开或快照传输失败时，游戏将浮层移回主屏。没有新画面时继续轮询，不会关闭副屏。
+  切到后台或拔屏时保留本次游戏的移动档位，重新启动游戏后使用默认档位。
 - SDL、Vulkan 和 RmlUi 的双屏调用点用专用宏保护。依赖私有实现的战斗面板和帧捕获
   通过 `.inl` 在对应的实现文件内编译。上游原有的 Android 触控仍使用 `__ANDROID__`。
 

@@ -118,6 +118,9 @@ struct Snapshot {
 std::mutex guard;
 std::shared_ptr<const Snapshot> pending, lastBattle;
 std::atomic<bool> enabled{false};
+// Invalidate work still running on the SDL thread when a Presentation is replaced.
+std::atomic<unsigned> displayGeneration{0};
+unsigned frameGeneration{}; // SDL thread only
 std::atomic<int> action{0};
 // The stick temporarily changes the actor's mode when walking or turning.
 // Keep the selected maximum separate so the next tap advances the right mode.
@@ -265,6 +268,13 @@ static void ProcessBattleTap(vulkan::RmlCombatFactory* factory) {
 
 SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost& host, bool controllerAttached,
                                    vulkan::RmlCombatFactory* factory) {
+    const auto generation = displayGeneration.load();
+    if (frameGeneration != generation) {
+        frameGeneration = generation;
+        latestUi.reset();
+        battleVisible = false;
+        routed = false;
+    }
     SecondaryFrame frame{SecondaryActive(), action.exchange(0)};
     if (frame.active && factory) ProcessBattleTap(factory);
     fieldHudHidden = frame.active && controllerAttached && !host.scene_ui.jump_hint_visible &&
@@ -280,7 +290,7 @@ void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions,
     if (!menu || !enabled.load()) latestUi.reset();
     static MapCache cache;
     static Clock::time_point next{};
-    if (!enabled.load(std::memory_order_relaxed)) {
+    if (!enabled.load() || displayGeneration.load() != frameGeneration) {
         battleVisible=false;
         if (cache.image) cache.clear();
         return;
@@ -306,7 +316,7 @@ void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions,
         battleVisible=frame->battle.has_value();
         if (latestUi || battleVisible) {
             std::lock_guard lock(guard);
-            if (enabled.load()) {
+            if (enabled.load() && displayGeneration.load() == frameGeneration) {
                 if(frame->battle) {
                     const auto& b=*frame->battle;
                     if(lastBattle && lastBattle->battle==frame->battle)return;
@@ -346,28 +356,33 @@ void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions,
             if (state == 3) frame->title = "战斗中";
         }
         std::lock_guard lock(guard);
+        if (displayGeneration.load() != frameGeneration) return;
         lastBattle.reset();
         battleMode=-1;
         battleTap={};
         if (enabled.load()) pending = std::move(frame);
     } catch (const std::exception& e) {
+        std::lock_guard lock(guard);
+        if (displayGeneration.load() != frameGeneration) return;
         enabled.store(false);
         __android_log_print(ANDROID_LOG_WARN, "PAL4", "Secondary display paused: %s", e.what());
     }
 }
 }
 
-extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativeEnable(
-    JNIEnv*, jclass, jboolean active) {
+extern "C" JNIEXPORT jint JNICALL Java_org_pal4_port_SecondaryScreen_nativeEnable(
+    JNIEnv*, jclass, jboolean active, jint selectedMode) {
     std::lock_guard lock(guard);
     pending.reset();
     lastBattle.reset();
     ++battleTicket;
     battleTap={};
     action.store(0);
-    movementMode.store(2);
+    if (active) movementMode.store(selectedMode);
     menuUnits.store(0);
     enabled.store(active == JNI_TRUE);
+    ++displayGeneration;
+    return movementMode.load();
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativeAction(
@@ -421,7 +436,7 @@ void DeliverBattle(JNIEnv* env,jobject receiver,jclass type,const BattleHud& b,i
 }
 }
 
-extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
+static void DeliverPendingFrame(
     JNIEnv* env, jobject receiver, jint previous, jint units) {
     if (units > 0) menuUnits.store(units);
     std::shared_ptr<const Snapshot> frame;
@@ -459,6 +474,19 @@ extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
     if (!env->ExceptionCheck())
         env->CallVoidMethod(receiver, deliver, title, frame->leader, frame->x, frame->y, frame->rotation,
                             layer ? layer->revision : 0, layer ? layer->width : 0, layer ? layer->height : 0, pixels, symbols, frame->actions, frame->movementMode);
+}
+
+// A skipped frame is normal. Only a stopped producer should close the Presentation.
+extern "C" JNIEXPORT jboolean JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
+    JNIEnv* env, jobject receiver, jint previous, jint units) {
+    if (!enabled.load()) return JNI_FALSE;
+    try {
+        DeliverPendingFrame(env, receiver, previous, units);
+        return enabled.load() ? JNI_TRUE : JNI_FALSE;
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, "PAL4", "Secondary delivery failed: %s", e.what());
+        return JNI_FALSE;
+    }
 }
 
 // The static UI export includes only the walking frame. Read all three from the

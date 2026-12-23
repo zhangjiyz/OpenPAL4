@@ -15,9 +15,9 @@ import java.io.File;
 
 // A touchable, non-focusable window keeps SDL and the controller on the game screen.
 final class SecondaryScreen implements DisplayManager.DisplayListener {
-    private static native void nativeEnable(boolean enabled);
+    private static native int nativeEnable(boolean enabled, int movementMode);
     static native void nativeAction(int action);
-    private native void nativePoll(int previousMap, int menuUnits);
+    private native boolean nativePoll(int previousMap, int menuUnits);
 
     private final VulkanActivity game;
     private final PlatformDisplay display;
@@ -27,12 +27,22 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     private MapPanel panel;
     private BattlePanel battle;
     private boolean running;
+    // Keep the selected speed for the lifetime of this activity, across resume and hotplug.
+    private int movementMode = 2;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (panel == null) return;
             // Largest integer 4:3 canvas inside the actual Presentation, in pixels.
-            nativePoll(panel.mapVersion, Math.min(panel.getWidth()/4, panel.getHeight()/3));
-            ui.postDelayed(this, 32);
+            try {
+                if (nativePoll(panel.mapVersion, Math.min(panel.getWidth()/4, panel.getHeight()/3))) {
+                    ui.postDelayed(this, 32);
+                    return;
+                }
+            } catch (RuntimeException error) {
+                Log.w("PAL4", "Secondary UI failed", error);
+            }
+            // Native rendering has stopped. Restore the main window and all overlays.
+            close();
         }
     };
 
@@ -59,7 +69,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     private void close() {
         ui.removeCallbacks(poll);
         if (window == null) return;
-        nativeEnable(false);
+        movementMode = nativeEnable(false, movementMode);
         display.setHost(game, null);
         Presentation old = window;
         window = null;
@@ -102,7 +112,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             panel = view;
             battle = battleView;
             display.setHost(game, host);
-            nativeEnable(true);
+            nativeEnable(true, movementMode);
             ui.post(poll);
             Log.i("PAL4", "Secondary UI on display " + target.getDisplayId());
         } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException |

@@ -222,6 +222,7 @@ UpdateManifest ParseManifest(std::string_view json, Platform platform) {
     // Code-based channels identify the platform through the expected tag and filename.
     // Android's latest.json omits "platform". Apple uses the same wire format.
     const std::string channel = platform == Platform::android ? "android" :
+                                platform == Platform::android_ds ? "android-ds" :
                                 platform == Platform::ios ? "ios" :
                                 platform == Platform::macos_arm64 ? "macos-arm64" :
                                 platform == Platform::macos_x86_64 ? "macos-x86_64" : "";
@@ -243,7 +244,7 @@ UpdateManifest ParseManifest(std::string_view json, Platform platform) {
     if (result.ec != std::errc{} || result.ptr != size.data() + size.size() || !m.size ||
         m.size > 512ull * 1024 * 1024)
         Bad();
-    if (platform != Platform::android)
+    if (platform != Platform::android && platform != Platform::android_ds)
         (void)Version(m.version);
     else if (!Safe(m.version) || m.version.size() > 40 ||
              !std::isalnum(static_cast<unsigned char>(m.version.front())))
@@ -273,9 +274,12 @@ UpdateManifest ParseManifest(std::string_view json, Platform platform) {
             Bad();
         if (platform == Platform::android) {
             constexpr std::string_view prefix = "OpenPAL4-Android-", suffix = ".apk";
-            if (!m.file.starts_with(prefix) || !m.file.ends_with(suffix) ||
+            if (!m.file.starts_with(prefix) || m.file.starts_with("OpenPAL4-Android-DS-") || !m.file.ends_with(suffix) ||
                 m.file.size() <= prefix.size() + suffix.size() ||
                 m.file.size() > prefix.size() + suffix.size() + 80)
+                Bad();
+        } else if (platform == Platform::android_ds) {
+            if (m.file != "OpenPAL4-Android-DS-" + m.version + "-c" + code + ".apk")
                 Bad();
         } else {
             const std::string expected = platform == Platform::ios

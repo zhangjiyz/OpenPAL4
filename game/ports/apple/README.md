@@ -41,8 +41,12 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 
 ## 发布更新
 
-启动器自动或手动读取上游 [Gitee 仓库](https://gitee.com/betesla/OpenPAL4) 的固定清单
-`https://gitee.com/betesla/OpenPAL4/raw/<分支>/latest.json`。iOS、Apple Silicon 和 Intel 分别检查自己的渠道。尚未发布清单时自动检查保持安静，手动检查会显示提示。离线时仍可启动游戏。
+本地新构建和 `dev` 自动构建默认关闭在线更新。启动器不会自动联网检查，手动检查时会提示尚未配置。
+发布时在 CMake 配置阶段传入 `-DPAL4_APPLE_UPDATE_REPO=owner/repo`，或手动运行 Apple builds 时填写 `update_repo`。
+如果复用已配置的构建目录，传入空值 `-DPAL4_APPLE_UPDATE_REPO=` 可关闭更新。
+
+配置后启动器自动或手动读取 `https://gitee.com/owner/repo/raw/<分支>/latest.json`。
+iOS、Apple Silicon 和 Intel 分别检查自己的渠道。所有构建仍会在 Actions 中生成并验证清单。
 
 | 构建目标 | 清单分支 | Release 标签示例 | 同一轮构建的附件 |
 | --- | --- | --- | --- |
@@ -54,8 +58,8 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 
 1. 更新 [version.cmake](version.cmake) 中的版本及构建号。与 [Android 发布流程](../android/GITEE_RELEASE_UPDATES.md) 一样，仅当 `versionCode` 高于已安装的 `CFBundleVersion` 时提示更新。每个渠道的构建号必须递增。
 2. [Apple builds](../../../.github/workflows/apple.yml) 从成品内的 Info.plist 读取版本，计算成品大小和 SHA-256。清单字段与安卓一致，包括 `tag`、`versionCode`、`versionName`、`portVersion`、`releaseNotes`、`file`、`size`、`sha256`。手动运行可填写 `release_notes`，留空时使用安装提示。更新说明限 1200 个 UTF-16 代码单元，整份 UTF-8 清单限 4096 字节。
-3. 在上游 Gitee 创建清单 `tag` 对应的 Release，上传同一轮构建的原始 IPA 或 ZIP，保持 `file` 中的文件名。用匿名下载核对大小和 SHA-256 后，再把 Actions 中的 `<分支>-latest.json` 改名为 `latest.json` 放入对应分支根目录。Actions 只生成产物，不写入 Gitee。
-4. 用旧版本检查、下载和验证。仅允许同仓库 Release 及其 Gitee 附件和 CDN 跳转，包最大 512 MiB。iOS 通过分享菜单取出 IPA 后自行签名安装，Mac 在访达中定位 ZIP 后手动解压替换应用。旧版仍检查原来的 GitHub 源，需要手动安装一次带 Gitee 支持的版本。
+3. 在构建时指定的 Gitee 仓库创建清单 `tag` 对应的 Release，上传同一轮构建的原始 IPA 或 ZIP，保持 `file` 中的文件名。用匿名下载核对大小和 SHA-256 后，再把 Actions 中的 `<分支>-latest.json` 改名为 `latest.json` 放入对应分支根目录。Actions 只生成产物，不写入 Gitee。
+4. 用已配置相同仓库的旧版本检查、下载和验证。仅允许同仓库 Release 及其 Gitee 附件和 CDN 跳转，包最大 512 MiB。iOS 通过分享菜单取出 IPA 后自行签名安装，Mac 在访达中定位 ZIP 后手动解压替换应用。旧版仍检查原来的 GitHub 源，需要手动安装一次带 Gitee 支持的版本。
 
 本地打包后也可运行下列命令，脚本在安装包旁创建对应的 `<分支>/latest.json`，可通过环境变量 `RELEASE_NOTES` 指定更新说明。
 

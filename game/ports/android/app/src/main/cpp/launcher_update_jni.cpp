@@ -18,7 +18,12 @@ Java_org_pal4_port_AndroidUpdateClient_00024NativeManifest_parse(JNIEnv *env, jc
             env->GetByteArrayRegion(input, 0, length, reinterpret_cast<jbyte *>(json.data()));
         if (env->ExceptionCheck())
             return nullptr;
-        const auto m = pal4::launcher::ParseManifest(json, pal4::launcher::Platform::android);
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        constexpr auto platform = pal4::launcher::Platform::android_ds;
+#else
+        constexpr auto platform = pal4::launcher::Platform::android;
+#endif
+        const auto m = pal4::launcher::ParseManifest(json, platform);
         const std::array<std::string, 7> values{std::to_string(m.versionCode),
                                                 m.version,
                                                 m.file,

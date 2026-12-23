@@ -1,4 +1,4 @@
-#include "android_movie_player.h"
+#include "movie_player.h"
 #include <SDL_mixer.h>
 
 #include <algorithm>
@@ -6,7 +6,7 @@
 #include <ostream>
 #include <stdexcept>
 
-namespace pal4::android {
+namespace pal4::ffmpeg {
 
 MoviePlayer::MoviePlayer(const std::string& package, const std::string& member, bool audioEnabled)
     : decoder_(package, member), clockMs_(SDL_GetTicks64()), audioEnabled_(audioEnabled) {}
@@ -136,4 +136,4 @@ void MoviePlayer::Draw(const std::function<void(std::span<const std::uint8_t>, i
     ++frames;
 }
 
-} // namespace pal4::android
+} // namespace pal4::ffmpeg

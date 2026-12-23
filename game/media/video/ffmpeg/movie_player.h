@@ -9,7 +9,7 @@
 #include <optional>
 #include <span>
 
-namespace pal4::android {
+namespace pal4::ffmpeg {
 
 class MoviePlayer {
 public:
@@ -50,4 +50,4 @@ private:
     bool eof_ = false;
 };
 
-} // namespace pal4::android
+} // namespace pal4::ffmpeg

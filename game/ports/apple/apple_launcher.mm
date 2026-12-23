@@ -611,6 +611,10 @@ void SavePanelSettings() {
 }
 - (void)checkUpdates:(BOOL)manual {
     if(_checking || _busy)return;
+    if(!pal4::apple::ManifestURL(pal4::apple::UpdatePlatform)){
+        if(manual)SetText(_message,@"此版本未配置在线更新。");
+        return;
+    }
     _checking=YES;
     if(manual)SetText(_message,@"正在检查更新…");
     [self refresh];

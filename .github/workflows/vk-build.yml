@@ -35,6 +35,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Test Android update channel isolation
+        if: matrix.platform == 'android' || matrix.platform == 'android-ds'
+        run: |
+          c++ -std=c++20 -Igame game/tests/core/update_manifest_tests.cpp game/core/launcher/update_manifest.cpp -o "$RUNNER_TEMP/check-manifest"
+          "$RUNNER_TEMP/check-manifest"
       - name: Test dual-screen battle controls
         if: matrix.platform == 'android-ds'
         run: |

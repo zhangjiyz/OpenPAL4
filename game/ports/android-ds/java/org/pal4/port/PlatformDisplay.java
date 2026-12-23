@@ -13,6 +13,12 @@ final class PlatformDisplay {
     private FrameLayout host;
     private boolean menu;
 
+    static String feedbackVersion() {
+        // Keep the existing Android feedback schema and its 40-character version limit.
+        String version = "ds-" + BuildConfig.VERSION_NAME;
+        return version.length() <= 40 ? version : "ds-c" + BuildConfig.VERSION_CODE;
+    }
+
     static Runnable addSettings(LinearLayout content) {
         SharedPreferences prefs = AndroidLauncherActivity.displaySettings(content.getContext());
         CheckBox option = new CheckBox(content.getContext());
