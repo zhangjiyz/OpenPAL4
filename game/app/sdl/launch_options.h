@@ -7,7 +7,7 @@
 #include <vector>
 
 // Desktop SDL controls and replay options are independent of Win32-only tools.
-#if defined(_WIN32) || defined(PAL4_DESKTOP_LINUX)
+#if defined(_WIN32) || defined(PAL4_DESKTOP_LINUX) || defined(PAL4_DESKTOP_MACOS)
 #define PAL4_SDL_DESKTOP_INPUT 1
 #else
 #define PAL4_SDL_DESKTOP_INPUT 0

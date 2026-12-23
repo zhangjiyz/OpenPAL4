@@ -55,7 +55,9 @@ class Settings final:public PlayerSettingsView {
                 "Value'></div><button class='settings-arrow' data-name='Next"+id+"'>&gt;</button></div></div>";
         };
         if(tab_==0 && display_owner_==DisplaySettingsOwnership::system)
-#ifdef __ANDROID__
+#if defined(PAL4_IOS)
+            html="<div class='settings-empty'>屏幕输出由 iOS 系统管理</div>";
+#elif defined(__ANDROID__)
             html="<div class='settings-empty'>屏幕输出由 Android 系统管理</div>";
 #else
             html="<div class='settings-empty'>屏幕输出由 Nintendo Switch 系统管理</div>";

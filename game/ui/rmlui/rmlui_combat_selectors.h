@@ -28,7 +28,7 @@ public:
     bool Key(std::uint32_t);
     void Close();
     bool SelectorVisible() const;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     enum class TouchPhase { down, move, up, cancel };
     bool SelectorOutsideTouch(TouchPhase,float x,float y);
 #endif

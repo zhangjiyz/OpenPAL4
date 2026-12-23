@@ -10,10 +10,22 @@ namespace pal4::sdl_game {
 enum class TouchButton { a, b, x, y };
 enum class TouchControlMode { pointer, field, combat };
 
+#ifdef PAL4_IOS
+struct TouchInsets {
+    float left{}, right{}, bottom{};
+    bool operator==(const TouchInsets&) const = default;
+};
+#endif
+
 class TouchControls {
 public:
     explicit TouchControls(bool largerButtons=false) : largerButtons_(largerButtons) {}
+#ifdef PAL4_IOS
+    TouchInsets Insets() const { return insets_; }
+    void Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable=false, TouchInsets insets={});
+#else
     void Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable=false);
+#endif
     // Only finger events are consumed. UI contacts yield pointer events for the
     // same dispatch path as a mouse. Each other contact owns one field action.
     bool Handle(const SDL_Event& event, bool preferHudPointer=false,
@@ -44,6 +56,9 @@ private:
     void MoveStick(TouchControlPoint point);
 
     TouchControlsLayout layout_;
+#ifdef PAL4_IOS
+    TouchInsets insets_;
+#endif
     TouchControlMode mode_{TouchControlMode::pointer};
     bool largerButtons_{}, fieldJumpAvailable_{};
     std::optional<Finger> pointer_;

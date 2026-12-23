@@ -8,7 +8,7 @@ namespace pal4::sdl_game {
 // Platform bindings live at the SDL boundary. Upper game logic consumes these
 // capabilities and semantic button states without checking a platform macro.
 struct GamepadPolicy {
-#if defined(__SWITCH__) || defined(__ANDROID__)
+#if defined(__SWITCH__) || defined(__ANDROID__) || defined(PAL4_IOS)
     static constexpr bool field_shortcuts=true;
     static constexpr bool hold_confirm_to_jump=true;
 #else
@@ -82,7 +82,7 @@ public:
             game_=SDL_GameControllerOpen(i);
             if(!game_)continue;
             raw_=SDL_GameControllerGetJoystick(game_);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
             // SDL also maps Android D-pad keyboards as controllers, including
             // the emulator keyboard with Enter mapped to A. They must not take
             // over from touchscreen controls or claim the active controller.
@@ -97,12 +97,12 @@ public:
             return;
         }
         for(int i=0;i<count && !raw_;++i){
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
             // Raw mapping requires a known game controller with stick axes.
             if(SDL_JoystickGetDeviceType(i)!=SDL_JOYSTICK_TYPE_GAMECONTROLLER)continue;
 #endif
             raw_=SDL_JoystickOpen(i);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
             if(raw_ && SDL_JoystickNumAxes(raw_)<2)Close();
 #endif
         }

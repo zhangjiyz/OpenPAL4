@@ -28,11 +28,11 @@ public:
     bool PlaceMarker();
     bool UseSkill();
     void PointerMove(float x, float y
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
         , bool androidTouch=false
 #endif
     );
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     bool PrefersTouchPointer(float x,float y);
 #endif
     bool PointerDown();

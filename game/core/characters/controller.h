@@ -94,7 +94,7 @@ public:
     const pal4::PalActorControlState& OriginalState() const noexcept;
     bool UpdateLocalFloatDisplayGate(bool entering) noexcept;
     void SetAlwaysJump(bool enabled) noexcept;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     bool AlwaysJump() const noexcept;
 #endif
     bool SelectOriginalDispatch(float elapsed,std::uint32_t camera_internal,pal4::IActorControlDispatchRuntime& runtime);

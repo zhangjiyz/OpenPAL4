@@ -142,11 +142,11 @@ public:
     HudCorner SyncHudLayout(HudLayoutMode);
     void SyncSceneHud();
     void HudPointerMove(float x, float y
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
         , bool androidTouch=false
 #endif
     );
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     bool HudPrefersTouchPointer(float x,float y);
 #endif
     bool HudPointerDown();

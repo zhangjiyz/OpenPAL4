@@ -43,7 +43,7 @@ public:
     virtual bool Poll(std::ostream&) { return true; }
     virtual bool NeedsSdlVideo() const { return true; }
     virtual bool OpenTitleSettingsAtStartup() const { return false; }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     virtual void PresentMovieSkip(std::uint64_t) {}
     virtual bool ConsumeMovieSkip(std::uint64_t) { return false; }
     virtual void ReserveHudCorner(float,float) {}
@@ -55,6 +55,10 @@ public:
     // Called after SDL video initialization and before window creation.
     virtual std::optional<PlayerTestDisplay> SelectTestDisplay() const { return {}; }
     virtual void PresentedTitle(std::ostream&) {}
+#ifdef __APPLE__
+    // Explicit title menu exit only. Window close and SDL_QUIT exit the app.
+    virtual void OnTitleExit() {}
+#endif
     virtual void PresentedScene(std::string_view, std::string_view, int, bool, std::ostream&) {}
 };
 

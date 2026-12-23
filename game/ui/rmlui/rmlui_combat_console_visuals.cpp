@@ -33,7 +33,7 @@ struct RmlCombatConsoleVisuals::Impl {
     Impl(portable::ChapterCombatSystemOwner& combat,portable::SoundServices& sound,
         std::shared_ptr<portable::DrawOverlayView> view)
          :system(combat),sounds(sound),memory(system.Memory()),overlay(CreateRmlCombatActorOverlay(memory,std::move(view),
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
             true
 #else
             false

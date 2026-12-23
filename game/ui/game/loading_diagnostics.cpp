@@ -38,6 +38,13 @@ void LoadingDiagnostics::Publish(std::string_view state,std::string_view error){
         <<",\"error\":"<<JsonText(error)<<",\"completed_phases\":[";
     for(std::size_t i=0;i<phases_.size();++i){if(i)out<<',';
         out<<"{\"phase\":"<<JsonText(phases_[i].name)<<",\"milliseconds\":"<<phases_[i].milliseconds<<'}';}
-    out<<"]}";diagnostic_snapshots.Publish("loading",out.str());
+    out<<"]}";
+#ifdef __APPLE__
+    auto json=out.str();
+    if(on_snapshot)on_snapshot(json);
+    diagnostic_snapshots.Publish("loading",std::move(json));
+#else
+    diagnostic_snapshots.Publish("loading",out.str());
+#endif
 }
 }

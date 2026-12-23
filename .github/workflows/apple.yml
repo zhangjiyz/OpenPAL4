@@ -1,0 +1,121 @@
+name: Apple builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Optional plain text for the three update manifests
+        type: string
+        required: false
+  push:
+    branches: [dev-apple]
+    paths:
+      - '.github/workflows/apple.yml'
+      - 'game/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.port }} / ${{ matrix.arch }}
+    # Cross-compile ARM64 with Xcode to avoid ARM runner capacity limits.
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - port: ios
+            arch: arm64
+            channel: ios
+            extension: ipa
+          - port: macos
+            arch: arm64
+            channel: macos-arm64
+            extension: zip
+          - port: macos
+            arch: x86_64
+            channel: macos-x86_64
+            extension: zip
+    env:
+      PORT: ${{ matrix.port }}
+      ARCH: ${{ matrix.arch }}
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare shader compiler
+        run: |
+          xcodebuild -version
+          cmake --version
+          ninja --version
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 120 -o glslang.tar.gz \
+            https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-macos-universal-release.tar.gz
+          echo "4f8c05f2888a73ed0b7b274bc524af9130e09ae94b43c0f3f9ed83cfae852834  glslang.tar.gz" | shasum -a 256 -c -
+          tar xzf glslang.tar.gz bin/glslang bin/glslangValidator
+          bin/glslangValidator --version
+
+      - name: Verify external collision headers
+        run: bash game/ports/apple/ci-headers.sh "$RUNNER_TEMP/rw-include"
+
+      - name: Configure
+        shell: bash
+        run: |
+          args=()
+          if [[ "$PORT" == ios ]]; then
+            args+=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos
+                   -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO)
+          fi
+          cmake -S "game/ports/$PORT" -B build/apple -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+            -DPAL4_GLSLANG="$RUNNER_TEMP/bin/glslangValidator" \
+            -DPAL4_RW_COLLISION_SDK_INCLUDE="$RUNNER_TEMP/rw-include" "${args[@]}"
+
+      - name: Compile OpenPAL4
+        run: cmake --build build/apple --target OpenPAL4 --parallel 4
+
+      - name: Package and verify
+        run: |
+          binary=build/apple/OpenPAL4.app/OpenPAL4
+          if [[ "$PORT" == macos ]]; then
+            binary=build/apple/OpenPAL4.app/Contents/MacOS/OpenPAL4
+          fi
+          test "$(lipo -archs "$binary")" = "$ARCH"
+          bash "game/ports/$PORT/package.sh" build/apple output
+          cd output
+          unzip -tq *.${{ matrix.extension }}
+          shasum -a 256 *.${{ matrix.extension }} | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate and test the Gitee update manifest against the packaged file
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          python3 game/ports/apple/make_update.py "$CHANNEL" output/*.${{ matrix.extension }}
+          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation \
+            game/ports/apple/tests/update_tests.mm game/ports/apple/apple_update.mm \
+            game/core/launcher/update_manifest.cpp -o build/check-update
+          build/check-update "$CHANNEL" "output/$CHANNEL-update/latest.json" output/*.${{ matrix.extension }}
+          # Raw artifacts use the basename and must be unique within the run.
+          cp "output/$CHANNEL-update/latest.json" "output/$CHANNEL-update-latest.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: output/*.${{ matrix.extension }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: output/${{ matrix.channel }}-update-latest.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

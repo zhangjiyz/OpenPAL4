@@ -12,10 +12,19 @@ float Distance(TouchControlPoint a, TouchControlPoint b) {
 }
 }
 
+#ifdef PAL4_IOS
+void TouchControls::Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable, TouchInsets insets) {
+#else
 void TouchControls::Configure(int width, int height, TouchControlMode mode, bool fieldJumpAvailable) {
+#endif
     if (width <= 0 || height <= 0) mode = TouchControlMode::pointer;
     fieldJumpAvailable_=mode==TouchControlMode::field && fieldJumpAvailable;
+#ifdef PAL4_IOS
+    if (layout_.width == width && layout_.height == height && mode_ == mode && insets_ == insets) return;
+    insets_ = insets;
+#else
     if (layout_.width == width && layout_.height == height && mode_ == mode) return;
+#endif
     Cancel();
     mode_ = mode;
     const float scale = static_cast<float>(std::min(width, height));
@@ -30,6 +39,13 @@ void TouchControls::Configure(int width, int height, TouchControlMode mode, bool
         layout_.buttonCenters[0]={width-.16f*scale,height-.20f*scale};
         layout_.buttonCenters[3]={width-.30f*scale,height-.20f*scale};
     }
+#ifdef PAL4_IOS
+    // Keep the full SDL coordinate space for pointers and the floating stick.
+    for (auto& center : layout_.buttonCenters) {
+        center.x -= insets.right;
+        center.y -= insets.bottom;
+    }
+#endif
 }
 
 bool TouchControls::Finger::Matches(const SDL_TouchFingerEvent& event) const {

@@ -2,7 +2,7 @@
 #include "core/scripting/tutorial.h"
 #include "rmlui_scene_hud_movement.h"
 #include "rmlui_scene_minimap.h"
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 #include "ports/android/scene_skill_touch.h"
 #endif
 
@@ -29,7 +29,7 @@ constexpr std::string_view system_button = "BtnSystem";
 constexpr std::string_view help_button = "BtnHelp";
 constexpr std::uint32_t movement_button_slot = 0xb8;
 constexpr std::uint32_t pointer_flag_slot = 0xf6;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 constexpr std::array<const char*,2> scene_skill_controls{"BtnMarker","BtnSkill"};
 #endif
 }
@@ -95,7 +95,7 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
     bool consume_release{};
     bool minimap_capture{};
     bool marker_capture{};
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     bool android_touch{};
     std::optional<unsigned> touch_marker_capture;
 #endif
@@ -285,7 +285,7 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
         if (marker_page->Presented()) marker_page->PointerCancel();
         minimap_capture=false;
         marker_capture=false;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
         touch_marker_capture.reset();
 #endif
         ReleaseInput();
@@ -332,7 +332,7 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
         displayed_portrait=portrait;
     }
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     std::optional<unsigned> TouchMarkerHit(float x,float y) {
         if(!marker_page->Presented() || !Interactive() || !MinimapSceneActive())return {};
         std::array<pal4::android::HudTouchRect,2> buttons{};
@@ -352,7 +352,7 @@ struct RmlSceneHudMovement::Impl final : IMinimapSceneUiRunModeRuntime,
     bool PointerDown() {
         if (state.ReadByte(pointer_flag_slot)) return true;
         consume_release = false;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
         if(android_touch){
             if(const auto hit=TouchMarkerHit(cursor[0],cursor[1])){
                 MoveTouchMarker(*hit);
@@ -477,13 +477,13 @@ std::array<float,2> RmlSceneHudMovement::MinimapButtonCenter() const {
 }
 bool RmlSceneHudMovement::UseSkill(){return impl_->UseSkill();}
 void RmlSceneHudMovement::PointerMove(float x,float y
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     ,bool androidTouch
 #endif
 ) {
     impl_->cursor = {x,y};
     if (impl_->page->Presented() && impl_->Interactive()) impl_->page->PointerMove(x,y);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     impl_->android_touch=androidTouch;
     if(impl_->touch_marker_capture && impl_->marker_page->Presented()){
         const auto hit=impl_->TouchMarkerHit(x,y);
@@ -494,7 +494,7 @@ void RmlSceneHudMovement::PointerMove(float x,float y
 #endif
     if (impl_->marker_page->Presented() && impl_->Interactive()) impl_->marker_page->PointerMove(x,y);
 }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 bool RmlSceneHudMovement::PrefersTouchPointer(float x,float y) {
     return impl_->Hit(x,y) || impl_->minimap.ContainsPoint(x,y) || impl_->TouchMarkerHit(x,y).has_value();
 }

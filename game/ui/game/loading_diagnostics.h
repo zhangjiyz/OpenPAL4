@@ -11,6 +11,10 @@ namespace pal4::portable {
 // without touching game objects or trying to open its active SD log file.
 class LoadingDiagnostics final {
 public:
+#ifdef __APPLE__
+    // Optional synchronous sink on the game thread. The view is valid only during the call.
+    inline static thread_local void (*on_snapshot)(std::string_view) noexcept = nullptr;
+#endif
     LoadingDiagnostics(std::string_view world,std::string_view scene,
                        std::uint64_t generation,std::ostream& trace);
     void Phase(std::string_view name);

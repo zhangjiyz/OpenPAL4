@@ -227,7 +227,7 @@ std::unique_ptr<RmlCombatSession> CreateRmlCombatSessionWithAction(
     services.update=[sequence,binding,&main,&start,&settings,next=std::move(services.update)](float elapsed){
         next(elapsed);
         if(main.Presented() && start.StageEntry())sequence->Refresh(start,settings);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
         if(binding->main && main.Presented()){
             std::uint32_t actor{};
             if(auto* battle=binding->owners.battle();battle && start.StageEntry()){

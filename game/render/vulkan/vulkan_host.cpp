@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
 #include <atomic>
 #endif
 #include <cstring>
@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace pal4::vulkan {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
 namespace {
 std::atomic<std::uint32_t> androidPresentedFrames{};
 }
@@ -245,6 +245,14 @@ SurfaceHost::SurfaceHost(std::span<const char* const> instanceExtensions, Create
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; queueInfo.queueFamilyIndex=s.family; queueInfo.queueCount=1; queueInfo.pQueuePriorities=&priority;
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; deviceInfo.queueCreateInfoCount=1; deviceInfo.pQueueCreateInfos=&queueInfo;
     deviceInfo.enabledExtensionCount=static_cast<std::uint32_t>(deviceExtensions.size()); deviceInfo.ppEnabledExtensionNames=deviceExtensions.data();
+#ifdef __APPLE__
+    // VK_KHR_portability_subset must be enabled when advertised by the device.
+    constexpr std::array appleExtensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME, "VK_KHR_portability_subset"};
+    if (SupportsExtensions(s.physical, appleExtensions)) {
+        deviceInfo.enabledExtensionCount = static_cast<std::uint32_t>(appleExtensions.size());
+        deviceInfo.ppEnabledExtensionNames = appleExtensions.data();
+    }
+#endif
     Check(vkCreateDevice(s.physical, &deviceInfo, nullptr, &s.device), "create logical device"); vkGetDeviceQueue(s.device, s.family, 0, &s.queue);
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; poolInfo.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; poolInfo.queueFamilyIndex=s.family;
     Check(vkCreateCommandPool(s.device, &poolInfo, nullptr, &s.pool), "create command pool");
@@ -304,7 +312,7 @@ void SurfaceHost::SubmitAndPresent() {
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR}; present.waitSemaphoreCount=1; present.pWaitSemaphores=&finished;
     present.swapchainCount=1; present.pSwapchains=&s.swapchain; present.pImageIndices=&s.imageIndex;
     const auto result=vkQueuePresentKHR(s.queue, &present);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     if (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR)
         androidPresentedFrames.fetch_add(1, std::memory_order_relaxed);
 #endif

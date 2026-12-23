@@ -37,7 +37,7 @@ bool ActorController::UpdateLocalFloatDisplayGate(bool entering) noexcept {
 void ActorController::SetAlwaysJump(bool enabled) noexcept {
     original_->words[0x110u/4u]=enabled;
 }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PAL4_IOS)
 bool ActorController::AlwaysJump() const noexcept {
     return original_->words[0x110u/4u]!=0u;
 }

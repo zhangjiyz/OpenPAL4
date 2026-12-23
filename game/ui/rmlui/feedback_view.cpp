@@ -129,6 +129,9 @@ struct FeedbackView::Impl {
             doc = context->LoadDocumentFromMemory(markup);
             if (!doc)
                 throw std::runtime_error("cannot create feedback document");
+#ifdef __APPLE__
+            doc->GetElementById("submit")->SetInnerRML("提交到服务器");
+#endif
             auto *holder = doc->GetElementById("preview");
             static Rml::ElementInstancerGeneric<Preview> instancer;
             auto child = instancer.InstanceElement(holder, "feedback-preview", {});
@@ -161,7 +164,7 @@ struct FeedbackView::Impl {
             StopText();
             return;
         }
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(PAL4_IOS)
         // SDL enables the text events at video startup without opening the
         // soft keyboard. Input-active and keyboard-shown are independent.
         int ww = 0, wh = 0;
@@ -194,7 +197,7 @@ struct FeedbackView::Impl {
         float pad = 16 * s;
         int fs = std::max(12, int(18 * s));
         float button = 38 * s;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
         launch = {}; // The draggable Activity menu owns the only launch target.
 #else
         launch = {width / 2.f - 62 * s, 4 * s, 124 * s, 32 * s};
@@ -320,7 +323,7 @@ FeedbackView::FeedbackView(Rml::Context &) : impl_(std::make_unique<Impl>()) {}
 FeedbackView::~FeedbackView() = default;
 bool FeedbackView::HandleEvent(const SDL_Event &e, SDL_Window *window) {
     auto &p = *impl_;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     if (e.type == SDL_APP_WILLENTERBACKGROUND && p.open) {
         p.Focus(0);
         p.down = false;
@@ -395,7 +398,7 @@ bool FeedbackView::HandleEvent(const SDL_Event &e, SDL_Window *window) {
         }
         if (p.open) {
             bool cancel = e.key.keysym.sym == SDLK_ESCAPE;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(PAL4_IOS)
             if (e.key.keysym.sym == SDLK_AC_BACK && window && SDL_IsScreenKeyboardShown(window)) {
                 p.Focus(0);
                 return true;
@@ -505,14 +508,18 @@ void FeedbackView::Open(std::shared_ptr<const std::vector<std::uint8_t>> pixels,
     p.placing = false;
     p.cursor_x = .5f;
     p.cursor_y = .5f;
+#ifdef __APPLE__
+    p.status = "提交将把截图、场景与所填内容发送至项目反馈服务器";
+#else
     p.status.clear();
+#endif
     p.uploading = false;
     p.open = true;
     p.pending.reset();
     p.Focus(0);
 }
 void FeedbackView::Draw(int w, int h) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     if (!impl_->open) return;
 #endif
     if (w <= 0 || h <= 0)

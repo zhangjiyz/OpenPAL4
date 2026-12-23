@@ -36,8 +36,10 @@ public:
     bool DispatchTargetPointer(const SDL_Event&);
     void ResetTargetPointer() noexcept;
     bool DispatchAttackShortcut();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     bool CanCycleTarget() const;
+#endif
+#if defined(__ANDROID__) || defined(PAL4_IOS)
     bool CanUseTouchCommands() const;
 #ifdef PAL4_ANDROID_DUAL_SCREEN
     bool ReadBattleHud(sdl_game::BattleHud&) const;
