@@ -1,6 +1,6 @@
 # Apple 启动器
 
-macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 macOS 上使用 RmlUi，在 iOS 上使用 UIKit 实现安卓版的布局和触控方式。版本和构建号在 [version.cmake](version.cmake) 中统一维护，当前对应上游标签 `android-v0.1.24-c25`。双击 Mac 应用或打开 iOS 应用进入启动器。Mac 命令行传入测试参数时跳过启动器。
+macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 macOS 上使用 RmlUi，在 iOS 上使用 UIKit 实现安卓版的布局和触控方式。版本和构建号在 [version.cmake](version.cmake) 中统一维护，当前对应上游标签 `android-v0.1.27-c28`。双击 Mac 应用或打开 iOS 应用进入启动器。Mac 命令行传入测试参数时跳过启动器。
 
 | 入口 | 操作 |
 | --- | --- |
@@ -46,9 +46,9 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 
 | 构建目标 | 清单分支 | Release 标签示例 | 同一轮构建的附件 |
 | --- | --- | --- | --- |
-| iOS arm64 | `ios-update` | `ios-v0.1.24-c25` | `OpenPAL4-0.1.24-25-iOS-arm64-unsigned.ipa` |
-| macOS Apple Silicon | `macos-arm64-update` | `macos-arm64-v0.1.24-c25` | `OpenPAL4-macOS-AppleSilicon.zip` |
-| macOS Intel | `macos-x86_64-update` | `macos-x86_64-v0.1.24-c25` | `OpenPAL4-macOS-Intel.zip` |
+| iOS arm64 | `ios-update` | `ios-v0.1.27-c28` | `OpenPAL4-0.1.27-28-iOS-arm64-unsigned.ipa` |
+| macOS Apple Silicon | `macos-arm64-update` | `macos-arm64-v0.1.27-c28` | `OpenPAL4-macOS-AppleSilicon.zip` |
+| macOS Intel | `macos-x86_64-update` | `macos-x86_64-v0.1.27-c28` | `OpenPAL4-macOS-Intel.zip` |
 
 ### 构建和发布步骤
 
@@ -60,7 +60,7 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 本地打包后也可运行下列命令，脚本在安装包旁创建对应的 `<分支>/latest.json`，可通过环境变量 `RELEASE_NOTES` 指定更新说明。
 
 ```sh
-python3 game/ports/apple/make_update.py ios output/ios/OpenPAL4-0.1.24-25-iOS-arm64-unsigned.ipa
+python3 game/ports/apple/make_update.py ios output/ios/OpenPAL4-0.1.27-28-iOS-arm64-unsigned.ipa
 python3 game/ports/apple/make_update.py macos-arm64 output/macos/OpenPAL4-macOS-AppleSilicon.zip
 python3 game/ports/apple/make_update.py macos-x86_64 output/macos/OpenPAL4-macOS-Intel.zip
 ```

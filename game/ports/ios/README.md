@@ -4,7 +4,7 @@
 
 ## 配置工程
 
-需要完整 Xcode 和 iPhoneOS SDK、CMake 3.28 或更高版本、Python 3 和主机端的 `glslangValidator`。按[构建说明](../../../docs/BUILDING.md)准备 RenderWare 碰撞头文件。首次配置会下载 SDL2、SDL2_mixer、MoltenVK、OpenAL Soft 和 FreeType。FFmpeg 在后续构建阶段交叉编译，仅开启游戏影片所需的 Bink 解码和音视频转换。
+需要完整 Xcode 和 iPhoneOS SDK、CMake 3.28 或更高版本、Python 3 和主机端的 `glslangValidator`。首次配置会下载 SDL2、SDL2_mixer、MoltenVK、OpenAL Soft 和 FreeType。FFmpeg 在后续构建阶段交叉编译，仅开启游戏影片所需的 Bink 解码和音视频转换。
 
 在仓库根目录执行以下命令只生成工程。默认关闭签名，未指定 Apple 账号、开发团队或描述文件。
 

@@ -10,6 +10,14 @@
 原来只传 `-Ppal4ApplicationId=org.pal4.port.dual` 的脚本需要切换工程目录，
 以免把普通版装到双屏版的位置。
 
+## GitHub Actions 测试包
+
+在 `dev` 推送游戏或构建相关改动后，打开 [Dev full build](../../../.github/workflows/dev-build.yml)
+的运行记录，下载 `OpenPAL4-VK-android-ds-<提交号>`。解压后可通过 `SHA256SUMS.txt`
+校验 APK。工作流使用双屏 Gradle 工程，检查副屏类和 JNI 入口。与普通 Android CI
+一样，产物是未签名的 arm64 测试包，安装前需要自行签名。CI 包名为
+`org.pal4.port.dual.ci`，与本地双屏版分开安装，数据和存档不共享。
+
 ## 构建和检查
 
 依赖和 SDK 版本见[Android 开发说明](../android/README.md)。在仓库根目录执行以下命令，

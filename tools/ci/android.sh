@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 1 ]] || { echo "usage: bash tools/ci/android.sh OUTPUT_DIR" >&2; exit 2; }
+usage() { echo "usage: bash tools/ci/android.sh OUTPUT_DIR [android|android-ds]" >&2; exit 2; }
+[[ $# == 1 || $# == 2 ]] || usage
+port=${2-android}
+case "$port" in
+  android)    app_id=org.pal4.port.ci;      name=OpenPAL4-Android-arm64-unsigned.apk;    subdir= ;;
+  android-ds) app_id=org.pal4.port.dual.ci; name=OpenPAL4-Android-DS-arm64-unsigned.apk; subdir=/android-ds ;;
+  *) usage ;;
+esac
 : "${ANDROID_HOME:?Use an Android SDK with cmdline-tools and accepted licenses}"
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/openpal4-android.XXXXXXXX")
@@ -31,13 +38,14 @@ beforeSettings { settings ->
 }
 GRADLE
 # Development artifacts are not the Gitee OTA channel and never use its signing key.
-"$work/gradle-8.9/bin/gradle" --no-daemon --max-workers=2 -I "$work/ci.init.gradle" -p "$repo/game/ports/android" :app:assemblePublicRelease \
+"$work/gradle-8.9/bin/gradle" --no-daemon --max-workers=2 -I "$work/ci.init.gradle" -p "$repo/game/ports/$port" :app:assemblePublicRelease \
   -Ppal4OutputRoot="$work/build" -Ppal4Assets="$work/assets" -Ppal4Abis=arm64-v8a \
   -Ppal4NativeWorkers=2 -Ppal4Sdl2Root="$work/SDL2-2.32.10" \
   -Ppal4SdlMixerRoot="$work/SDL2_mixer-2.8.1" -Ppal4FfmpegRoot="$work/ffmpeg" \
-  -Ppal4ApplicationId=org.pal4.port.ci -Ppal4VersionName="0.0.0-ci.${GITHUB_RUN_NUMBER:-1}" -Ppal4VersionCode="${GITHUB_RUN_NUMBER:-1}"
-apk="$work/build/app/outputs/apk/publicRelease/app-publicRelease-unsigned.apk"
+  -Ppal4ApplicationId="$app_id" -Ppal4VersionName="0.0.0-ci.${GITHUB_RUN_NUMBER:-1}" -Ppal4VersionCode="${GITHUB_RUN_NUMBER:-1}"
+apk="$work/build$subdir/app/outputs/apk/publicRelease/app-publicRelease-unsigned.apk"
 unzip -tq "$apk"
 for lib in pal4_launcher pal4_android; do unzip -Z1 "$apk" "lib/arm64-v8a/lib$lib.so"; done
-cp "$apk" "$1/OpenPAL4-Android-arm64-unsigned.apk"
-(cd "$1" && sha256sum OpenPAL4-Android-arm64-unsigned.apk > SHA256SUMS.txt)
+python3 "$repo/game/ports/android-ds/tests/verify_apks.py" --only "$port" "$apk"
+cp "$apk" "$1/$name"
+(cd "$1" && sha256sum "$name" > SHA256SUMS.txt)

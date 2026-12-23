@@ -1,6 +1,7 @@
 name: Apple builds
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       release_notes:
@@ -63,9 +64,6 @@ jobs:
           tar xzf glslang.tar.gz bin/glslang bin/glslangValidator
           bin/glslangValidator --version
 
-      - name: Verify external collision headers
-        run: bash game/ports/apple/ci-headers.sh "$RUNNER_TEMP/rw-include"
-
       - name: Configure
         shell: bash
         run: |
@@ -76,8 +74,7 @@ jobs:
           fi
           cmake -S "game/ports/$PORT" -B build/apple -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
-            -DPAL4_GLSLANG="$RUNNER_TEMP/bin/glslangValidator" \
-            -DPAL4_RW_COLLISION_SDK_INCLUDE="$RUNNER_TEMP/rw-include" "${args[@]}"
+            -DPAL4_GLSLANG="$RUNNER_TEMP/bin/glslangValidator" "${args[@]}"
 
       - name: Compile OpenPAL4
         run: cmake --build build/apple --target OpenPAL4 --parallel 4

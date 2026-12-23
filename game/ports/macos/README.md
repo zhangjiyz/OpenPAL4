@@ -4,7 +4,7 @@
 
 ## 构建和打包
 
-需要 macOS SDK、Apple Clang、CMake 3.26 或更新版本、Ninja 和主机端的 `glslangValidator`。准备[构建说明](../../../docs/BUILDING.md)中的 RenderWare 碰撞头文件，保留其依赖和原始换行。默认目录为 `refcode/renderwareGraphics/Graphics/rwsdk/include/null`，也可在配置时指定 `-DPAL4_RW_COLLISION_SDK_INCLUDE=/path/to/include/null`。
+需要 macOS SDK、Apple Clang、CMake 3.26 或更新版本、Ninja 和主机端的 `glslangValidator`。
 
 从仓库根目录执行以下命令。首次配置和构建会下载固定版本的依赖。FFmpeg 仅启用游戏影片的 Bink 解码和音视频转换。请使用新构建目录，避免沿用旧版 Homebrew 库和系统默认部署目标。
 

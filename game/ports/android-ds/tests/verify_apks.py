@@ -1,4 +1,4 @@
-"""Check the Java and native contents of both debug APKs after alternating builds."""
+"""Verify Java and native platform isolation in a CI APK or a pair of local APKs."""
 
 import argparse
 from pathlib import Path
@@ -39,8 +39,11 @@ def check(path, dual):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("android", type=Path)
-    parser.add_argument("android_ds", type=Path)
+    parser.add_argument("--only", choices=("android", "android-ds"))
+    parser.add_argument("apk", type=Path, nargs="+")
     args = parser.parse_args()
-    check(args.android, False)
-    check(args.android_ds, True)
+    ports = [args.only] if args.only else ["android", "android-ds"]
+    if len(args.apk) != len(ports):
+        parser.error("provide both APKs (android, android-ds) or one APK with --only")
+    for path, port in zip(args.apk, ports):
+        check(path, port == "android-ds")

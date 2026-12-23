@@ -6,6 +6,16 @@ The shared C++20 runtime uses a standalone, one-sided segment/triangle test.
 VK players and host contracts no longer require the RenderWare SDK. Only the
 separate Windows RW reference host uses the original SDK.
 
+## Dev full build
+
+The [Dev full build workflow](../.github/workflows/dev-build.yml) runs both
+reusable build workflows on the same commit when a push to `dev` changes
+game sources, CI scripts, portable tools or workflows. Its eight targets are
+Android, Android DS, Windows, Linux, Switch, iOS arm64, macOS arm64 and macOS
+x86_64. Download each platform from the run's **Artifacts** section within
+seven days. The jobs build test artifacts only. They do not publish releases,
+push Gitee updates or include commercial game data.
+
 ## VK continuous builds
 
 Four thin workflows run on source pushes to `main`, `master` and `codex/ci-*`.
@@ -21,6 +31,7 @@ below can promote a successful build to a player update.
 | Job | Entry under `tools/ci` | Output |
 | --- | --- | --- |
 | android | `bash android.sh OUT` on Ubuntu 24.04 with JDK 17 and Android SDK command-line tools | Unsigned arm64-v8a publicRelease APK, separate `org.pal4.port.ci` ID. Sign locally for testing; not an OTA upgrade. |
+| android-ds | `bash android.sh OUT android-ds` with the same SDK and JDK | Unsigned arm64-v8a publicRelease APK, ID `org.pal4.port.dual.ci`. Both Android jobs check the DEX and native library for the expected platform. |
 | windows | `./windows-vk.ps1 -OutputDir OUT` on a Windows 2022 runner with Visual Studio 2022 | Extract the artifact ZIP and keep the EXE, DLLs and SPIR-V files together. |
 | linux | `bash linux.sh OUT` on Ubuntu 24.04 after installing the packages below | Extract the x86_64 tarball to preserve executable permissions. |
 | switch | `bash switch.sh OUT` inside the pinned devkitA64 container in the workflow | Main NRO, update manifest, checksums and NVK notice. The launcher creates the data directories when importing a .pal4data package. No legacy HOME repair ZIP is published. |
@@ -115,8 +126,8 @@ above does not acquire this Windows dependency.
 | --- | --- | --- |
 | Windows VK | `game/ports/windows_vulkan/CMakeLists.txt` and [VK notes](../game/ports/windows_vulkan/README.md) | Vulkan SDK and glslc, SDL2/SDL2_mixer, libmpv, RmlUi/FreeType and OpenAL dependencies |
 | Android VK | [Android instructions](../game/ports/android/README.md) | Android SDK/NDK, Gradle/JDK, SDL2/SDL2_mixer sources and ABI-matched Bink FFmpeg libraries |
-| iOS 15+ | [Device build](../game/ports/ios/README.md) | Xcode with iPhoneOS SDK, CMake 3.28+, Ninja, glslangValidator, collision headers |
-| macOS 12+ | [Apple Silicon and Intel builds](../game/ports/macos/README.md) | Apple Clang and macOS SDK, CMake 3.26+, Ninja, glslangValidator, collision headers |
+| iOS 15+ | [Device build](../game/ports/ios/README.md) | Xcode with iPhoneOS SDK, CMake 3.28+, Ninja, glslangValidator |
+| macOS 12+ | [Apple Silicon and Intel builds](../game/ports/macos/README.md) | Apple Clang and macOS SDK, CMake 3.26+, Ninja, glslangValidator |
 | Switch VK | [Switch instructions](../game/ports/switch/README.md) | devkitPro/libnx, portlibs, SDL, Vulkan headers/NVK archive and host glslangValidator; see platform notes for audio/media dependencies |
 | Desktop Linux VK | [Linux player](../game/ports/linux/README.md), target `pal4-linux-vulkan` | Vulkan 1.1, glslangValidator, SDL2/SDL2_mixer, libmpv, shared RmlUi/FreeType and OpenAL Soft |
 | R36S / ArkOS ARM64 | [Experimental Vulkan port](../game/ports/linux/r36s/README.md) | Separate from desktop Linux; not part of the release matrix |
@@ -131,10 +142,7 @@ is on the default branch, maintainers can also select **Actions → Apple builds
 tokens or game files are required.
 
 Each job runs on a GitHub-hosted Intel Mac. Xcode cross-compiles both ARM64
-targets. The [CI setup script](../game/ports/apple/ci-headers.sh) retrieves
-seven external collision SDK inputs from a pinned revision, checks each
-SHA-256 and keeps the headers in the runner's temporary directory. They are
-not part of the checkout or artifacts. Local builds can use the SDK path above.
+targets. Both use the shared standalone collision code.
 
 The run's **Artifacts** section retains the unsigned device IPA, both ad-hoc
 signed macOS ZIPs and their three [Gitee manifests](../game/ports/apple/README.md#发布更新)
