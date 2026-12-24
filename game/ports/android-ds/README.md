@@ -14,8 +14,8 @@
 
 ## GitHub Actions 测试包
 
-在 `dev` 推送游戏、启动器或构建相关改动后，打开 [Dev full build](../../../.github/workflows/dev-build.yml)
-的运行记录，下载 `OpenPAL4-VK-android-ds-<提交号>`。解压后可通过 `SHA256SUMS.txt`
+推送到 `dev` 不会自动构建。手动构建完成后，在 [Dev full build](../../../.github/workflows/dev-build.yml)
+的运行记录中下载 `OpenPAL4-VK-android-ds-<提交号>`。解压后可通过 `SHA256SUMS.txt`
 校验 APK。工作流使用双屏 Gradle 工程，检查副屏类和 JNI 入口。与普通 Android CI
 一样，产物是未签名的 arm64 测试包，安装前需要自行签名。CI 包名为
 `org.pal4.port.dual.ci`，与本地双屏版分开安装，数据和存档不共享。

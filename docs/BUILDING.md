@@ -8,9 +8,8 @@ separate Windows RW reference host uses the original SDK.
 
 ## Dev full build
 
-The [Dev full build workflow](../.github/workflows/dev-build.yml) runs both
-reusable build workflows on the same commit when a push to `dev` changes
-game or launcher sources, CI scripts, portable tools or workflows. Its eight targets are
+The [Dev full build workflow](../.github/workflows/dev-build.yml) is manual only.
+It runs both reusable build workflows on the same commit. Its eight targets are
 Android, Android DS, Windows, Linux, Switch, iOS arm64, macOS arm64 and macOS
 x86_64. Download each platform from the run's **Artifacts** section within
 seven days. The jobs build test artifacts only. They do not publish releases,
