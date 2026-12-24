@@ -98,7 +98,7 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
             w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
-            File root = GameDataDirectory.saveRoot(game, game.getIntent().getStringExtra("storage"));
+            File root = GameDataDirectory.root(game, game.getIntent().getStringExtra("storage"));
             MapPanel view = new MapPanel(next.getContext(), root,
                 visible -> display.setMenu(game, visible));
             FrameLayout host = new FrameLayout(next.getContext());

@@ -1,4 +1,4 @@
-"""Private Android crash report ingestion behind an HTTPS reverse proxy."""
+"""Private crash report ingestion. Keep Android and launcher schemas separate."""
 import argparse
 import base64
 import binascii
@@ -14,6 +14,11 @@ import time
 
 
 ROUTE = "/openpal4/android/vk/crash-report"
+LAUNCHER_ROUTE = "/openpal4/launcher/vk/crash-report"
+LAUNCHER_FIELDS = {
+    "schema": int, "platform": str, "version": str, "reportId": str,
+    "crashTimeMs": int, "reason": str, "description": str,
+}
 BODY_LIMIT = 2 * 1024 * 1024
 DISK_LIMIT = 256 * 1024 * 1024
 FILE_LIMIT = 2000
@@ -50,9 +55,24 @@ def reject_number(token):
     raise ValueError("only integers are supported")
 
 
-def parse_report(raw):
+def parse_report(raw, route=ROUTE):
     value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
         parse_int=bounded_integer, parse_float=reject_number, parse_constant=reject_number)
+    if route == LAUNCHER_ROUTE:
+        allowed = LAUNCHER_FIELDS | {"runtimeLog": str}
+        if (type(value) is not dict or not LAUNCHER_FIELDS.keys() <= value.keys() <= allowed.keys()
+                or any(type(field) is not allowed[key] for key, field in value.items())
+                or value["schema"] != 1 or value["platform"] not in {"windows", "linux", "switch", "ios", "macos"}
+                or not ID_PATTERN.fullmatch(value["reportId"]) or value["crashTimeMs"] < 0
+                or not 0 < len(value["version"]) <= 128 or not value["version"].isprintable()
+                or value["reason"] not in {"native", "process"}
+                or not 0 < len(value["description"]) <= 16384
+                or len(value.get("runtimeLog", "")) > 131072):
+            raise ValueError("invalid launcher report")
+        return value["reportId"], json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                              separators=(",", ":")).encode("utf-8")
+    if route != ROUTE:
+        raise ValueError("unknown crash channel")
     if type(value) is not dict or not REQUIRED.keys() <= value.keys() <= (REQUIRED | OPTIONAL).keys():
         raise ValueError("invalid fields")
     if any(type(field) is not (REQUIRED | OPTIONAL)[key] for key, field in value.items()):
@@ -157,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(405, {"error": "POST required"})
 
     def do_POST(self):
-        if self.path != ROUTE:
+        if self.path not in (ROUTE, LAUNCHER_ROUTE):
             return self.respond(404, {"error": "not found"})
         if (self.headers.get_content_type() != "application/json" or
                 self.headers.get("Content-Encoding") or self.headers.get("Transfer-Encoding")):
@@ -181,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("truncated body")
                 data.extend(block)
                 remaining -= len(block)
-            report_id, contents = parse_report(data)
+            report_id, contents = parse_report(data, self.path)
         except socket.timeout:
             return self.respond(408, {"error": "body read timed out"})
         except (ValueError, UnicodeError, binascii.Error, RecursionError):

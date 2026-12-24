@@ -1,4 +1,6 @@
 #include "vulkan_host.h"
+#include "../../render/vulkan/presentation_pacer.h"
+#include "../../render/vulkan/scene_sampling.h"
 #include "vulkan_dispatch.h"
 #include "vulkan_shader_paths.h"
 #include "resource_limits_report.h"
@@ -23,6 +25,8 @@ template<class T>T Required(PFN_vkVoidFunction p,const char* name){if(!p)throw s
 void Check(VkResult r,const char* where){if(r!=VK_SUCCESS)throw std::runtime_error(std::string(where)+": "+std::to_string(int(r)));}
 }
 struct VulkanHost::Impl {
+ vulkan::PresentationPacer pacer;
+ float sceneAnisotropy{1.f};
  VkInstance instance{};VkSurfaceKHR surface{};VkPhysicalDevice physical{};VkDevice device{};VkQueue queue{};uint32_t family{};
  PFN_vkGetDeviceProcAddr getDevice{};VkSwapchainKHR swapchain{};VkFormat format{};VkExtent2D extent{};
  std::vector<VkImage> images;std::vector<VkSemaphore> finished;
@@ -95,6 +99,8 @@ struct VulkanHost::Impl {
              VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
              info.waitSemaphoreCount=1;info.pWaitSemaphores=&semaphore;
              info.swapchainCount=1;info.pSwapchains=&swap;info.pImageIndices=&index;
+             // Only the presenting thread paces; scene recording can overlap.
+             pacer.Wait();
              const auto result=presentFunction(q,&info);
              lock.lock();presentResult=result;presentComplete=true;presentCondition.notify_all();
          }
@@ -129,6 +135,7 @@ struct VulkanHost::Impl {
          VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
          info.waitSemaphoreCount=1;info.pWaitSemaphores=&semaphore;
          info.swapchainCount=1;info.pSwapchains=&swapchain;info.pImageIndices=&imageIndex;
+         pacer.Wait();
          portable::profile::Scope timing("vulkan.queue.present");
          const auto result=D<PFN_vkQueuePresentKHR>("vkQueuePresentKHR")(queue,&info);
          if(result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_SUBOPTIMAL_KHR)needsResize=true;
@@ -169,11 +176,26 @@ struct VulkanHost::Impl {
  }
  void BeginCommands(bool isOffscreen){Check(D(vkResetCommandBuffer)(command,0),"reset command buffer");VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;Check(D(vkBeginCommandBuffer)(command,&bi),"begin command buffer");frame=true;offscreen=isOffscreen;}
 };
-VulkanHost::VulkanHost():impl_(std::make_unique<Impl>()){
+VulkanHost::VulkanHost(vulkan::RenderPreferences preferences):impl_(std::make_unique<Impl>()){
+ impl_->pacer=vulkan::PresentationPacer(preferences.frameRateLimit);
  auto& s=*impl_;VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="PAL4";app.apiVersion=VK_API_VERSION_1_2;const char* extensions[]={VK_KHR_SURFACE_EXTENSION_NAME,VK_NN_VI_SURFACE_EXTENSION_NAME};VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};ci.pApplicationInfo=&app;ci.enabledExtensionCount=2;ci.ppEnabledExtensionNames=extensions;Check(s.I(vkCreateInstance)(&ci,nullptr,&s.instance),"create instance");
  VkViSurfaceCreateInfoNN vi{VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN};vi.window=nwindowGetDefault();if(!vi.window)throw std::runtime_error("Switch native window unavailable");Check(s.I(vkCreateViSurfaceNN)(s.instance,&vi,nullptr,&s.surface),"create VI surface");uint32_t n{};Check(s.I(vkEnumeratePhysicalDevices)(s.instance,&n,nullptr),"physical count");std::vector<VkPhysicalDevice> gpus(n);Check(s.I(vkEnumeratePhysicalDevices)(s.instance,&n,gpus.data()),"physical devices");
  for(auto gpu:gpus){VkPhysicalDeviceProperties p{};s.I(vkGetPhysicalDeviceProperties)(gpu,&p);if(p.apiVersion<VK_API_VERSION_1_2)continue;uint32_t count{};s.I(vkGetPhysicalDeviceQueueFamilyProperties)(gpu,&count,nullptr);std::vector<VkQueueFamilyProperties> q(count);s.I(vkGetPhysicalDeviceQueueFamilyProperties)(gpu,&count,q.data());for(uint32_t i=0;i<count;i++){VkBool32 present{};Check(s.I(vkGetPhysicalDeviceSurfaceSupportKHR)(gpu,i,s.surface,&present),"surface support");if(q[i].queueCount&&(q[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)&&present){s.physical=gpu;s.family=i;break;}}if(s.physical)break;}if(!s.physical)throw std::runtime_error("no Vulkan 1.2 graphics/presentation device");
- float priority=1;VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};qi.queueFamilyIndex=s.family;qi.queueCount=1;qi.pQueuePriorities=&priority;const char* deviceExtensions[]={VK_KHR_SWAPCHAIN_EXTENSION_NAME};VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.enabledExtensionCount=1;di.ppEnabledExtensionNames=deviceExtensions;Check(s.I(vkCreateDevice)(s.physical,&di,nullptr,&s.device),"create device");s.getDevice=s.I(vkGetDeviceProcAddr);BindVulkanDispatch(s.instance,s.device);s.dispatchBound=true;s.D(vkGetDeviceQueue)(s.device,s.family,0,&s.queue);
+ float priority=1;VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};qi.queueFamilyIndex=s.family;qi.queueCount=1;qi.pQueuePriorities=&priority;const char* deviceExtensions[]={VK_KHR_SWAPCHAIN_EXTENSION_NAME};VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.enabledExtensionCount=1;di.ppEnabledExtensionNames=deviceExtensions;
+ VkPhysicalDeviceFeatures features{};
+ if(preferences.anisotropy>1){
+     VkPhysicalDeviceFeatures supported{};
+     VkPhysicalDeviceProperties properties{};
+     s.I(vkGetPhysicalDeviceFeatures)(s.physical,&supported);
+     s.I(vkGetPhysicalDeviceProperties)(s.physical,&properties);
+     s.sceneAnisotropy=vulkan::ResolveSceneAnisotropy(preferences.anisotropy,supported.samplerAnisotropy,
+                                                     properties.limits.maxSamplerAnisotropy);
+     if(s.sceneAnisotropy>1.f){
+         features.samplerAnisotropy=VK_TRUE;
+         di.pEnabledFeatures=&features;
+     }
+ }
+ Check(s.I(vkCreateDevice)(s.physical,&di,nullptr,&s.device),"create device");s.getDevice=s.I(vkGetDeviceProcAddr);BindVulkanDispatch(s.instance,s.device);s.dispatchBound=true;s.D(vkGetDeviceQueue)(s.device,s.family,0,&s.queue);
  VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};pi.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;pi.queueFamilyIndex=s.family;Check(s.D(vkCreateCommandPool)(s.device,&pi,nullptr,&s.pool),"create command pool");VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ai.commandPool=s.pool;ai.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;ai.commandBufferCount=1;Check(s.D(vkAllocateCommandBuffers)(s.device,&ai,&s.command),"allocate command buffer");VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};Check(s.D(vkCreateSemaphore)(s.device,&si,nullptr,&s.acquired),"acquire semaphore");VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fi.flags=VK_FENCE_CREATE_SIGNALED_BIT;Check(s.D(vkCreateFence)(s.device,&fi,nullptr,&s.fence),"create frame fence");
  s.sceneSlots[0].command=s.command;s.sceneSlots[0].fence=s.fence;
  Check(s.D(vkAllocateCommandBuffers)(s.device,&ai,&s.sceneSlots[1].command),"allocate second scene command buffer");
@@ -349,6 +371,7 @@ void VulkanHost::SetUncappedPresentation(bool enabled){
     s.needsResize=true;
 }
 VkPresentModeKHR VulkanHost::presentationMode()const noexcept{return impl_->presentMode;}
+float VulkanHost::sceneAnisotropy()const noexcept{return impl_->sceneAnisotropy;}
 std::uint32_t VulkanHost::frameSlot()const noexcept{return impl_->sceneSlot;}
 VulkanHost::GpuTiming VulkanHost::LastGpuTiming()const noexcept{return impl_->gpuTiming;}
 VulkanHost::ResourceLimitsWriter VulkanHost::CreateResourceLimitsWriter() const {

@@ -355,7 +355,7 @@
       "after": "shichen-to-taiping",
       "args": ["--test-loaded-story","20300","--test-position","593.57","99.22","-1289.75","--test-position-scene","Q02/Q02","--route","{taiping_room_inputs}","--route-waypoints","{taiping_n10b_waypoints}","--test-route-camera-relative","--test-visit-room","Q02/N10","--test-story-speed-10x","--audio-backend","null","--no-shadows","--test-seconds","90"],
       "timeout_seconds": 110,
-      "expect": [{"file":"logs/runtime.log","regex":"EVF push world=Q02 entry=void func1017\\(\\)[\\s\\S]*game call 65 story 20300 s:513032 s:4e3130 s:4e313062 b:1[\\s\\S]*game call 259 story 20300[\\s\\S]*game call 281 story 20300[\\s\\S]*test room entered scene=Q02/N10 story=20300[\\s\\S]*EVF push world=Q02 entry=void func1018\\(\\)[\\s\\S]*test room returned room=Q02/N10 scene=Q02/Q02 story=20300","covers":"taiping_room_n10b"}]
+      "expect": [{"file":"logs/runtime.log","regex":"EVF push world=Q02 entry=void func1017\\(\\)[\\s\\S]*game call 65 story 20300 s:513032 s:4e3130 s:4e313062 b:1[\\s\\S]*Loaded original arena resources Q02/N10; queued void Q02_N10b_init\\(\\)[\\s\\S]*original camera member=Q02\\\\N10\\\\NPC001\\.cam bytes=940[\\s\\S]*game call 288 story 20300 s:303031 b:1[\\s\\S]*camera completed[\\s\\S]*game call 288 story 20300 s:303032 b:0[\\s\\S]*game call 259 story 20300[\\s\\S]*game call 281 story 20300 s:34303134 b:1[\\s\\S]*game call 288 story 20300 s:303033 b:0[\\s\\S]*test room entered scene=Q02/N10 story=20300[\\s\\S]*EVF push world=Q02 entry=void func1018\\(\\)[\\s\\S]*test room returned room=Q02/N10 scene=Q02/Q02 story=20300","covers":"taiping_room_n10b"}]
     },
     {
       "id": "taiping-room-n10c",

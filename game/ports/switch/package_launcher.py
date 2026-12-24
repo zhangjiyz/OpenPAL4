@@ -9,6 +9,24 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 INSTALL = "switch/pal4-vulkan/pal4_vulkan.nro"
 HOME = "switch/pal4-dev/pal4_dev_launcher.nro"
+VERSIONS = Path(__file__).resolve().parents[3] / "launcher" / "versions"
+
+
+def version(text):
+    if not isinstance(text, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", text):
+        raise ValueError("Invalid launcher version")
+    return tuple(map(int, text.split(".")))
+
+
+def source_versions():
+    """Read the same single-line values used by the launcher CMake build."""
+    core, port = ((VERSIONS / name).read_text(encoding="utf8").strip()
+                  for name in ("core.txt", "switch.txt"))
+    version(core)
+    version(port)
+    if len(port) >= 16:
+        raise ValueError("Switch version does not fit the NACP display version")
+    return core, port
 
 
 def version_from_nro(data):
@@ -28,10 +46,9 @@ def version_from_nro(data):
                    "scene_invert.frag", "scene_blur.frag"):
         if (shader + ".spv").encode() not in shaders:
             raise ValueError(f"missing {shader}")
-    version = nacp[0x3060:0x3070].split(b"\0")[0].decode("ascii")
-    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", version):
-        raise ValueError("expected major.minor.patch")
-    return version
+    port = nacp[0x3060:0x3070].split(b"\0")[0].decode("ascii")
+    version(port)
+    return port
 
 
 def home_entry(source, version):
@@ -51,16 +68,18 @@ def home_entry(source, version):
 
 
 def package(source, directory, notes, home=None):
+    core, port = source_versions()
     data = source.read_bytes()
-    version = version_from_nro(data)
+    if version_from_nro(data) != port:
+        raise ValueError("NRO version differs from launcher/versions/switch.txt")
     overlay = {INSTALL: data}
     if home is not None:
-        overlay[HOME] = home_entry(home, version)
+        overlay[HOME] = home_entry(home, port)
     if len(notes.encode("utf-16le")) > 2400 or any(
             (ord(c) < 32 and c not in "\n\r\t") or 127 <= ord(c) <= 159 for c in notes):
         raise ValueError("invalid release notes")
-    name = f"OpenPAL4-Switch-{version}"
-    manifest = dict(platform="switch", versionName=version, tag="switch-v"+version,
+    name = f"OpenPAL4-Switch-{port}"
+    manifest = dict(platform="switch", versionName=port, coreVersion=core, portVersion=port, tag="switch-v"+port,
                     file=name+".nro", size=len(data), sha256=hashlib.sha256(data).hexdigest(),
                     releaseNotes=notes)
     payload = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode()

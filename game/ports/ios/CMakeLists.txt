@@ -4,7 +4,8 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # Leave selection of a signing team to the developer deploying to a device.
 set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO CACHE STRING "Enable signing in Xcode")
 project(OpenPAL4 LANGUAGES C CXX OBJC OBJCXX)
-include(../apple/version.cmake)
+include(../../../launcher/ports/apple/version.cmake)
+pal4_read_apple_version(ios)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" OR NOT CMAKE_OSX_SYSROOT MATCHES "[iI][pP]hone[Oo][Ss]")
     message(FATAL_ERROR "Configure with -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos for a physical device")
 endif()
@@ -27,13 +28,13 @@ include(../../app/sdl/vulkan_player.cmake)
 pal4_add_vulkan_player_platform()
 pal4_add_sdl_global_state(SDL2::SDL2)
 
-add_executable(OpenPAL4 MACOSX_BUNDLE player_host.mm ios_panel.mm
-    ../../core/launcher/data_import.cpp)
+add_executable(OpenPAL4 MACOSX_BUNDLE player_host.mm ios_panel.mm)
+pal4_launcher_build_info(OpenPAL4)
 pal4_add_sdl_vulkan_player(OpenPAL4)
 target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="${PAL4_APPLE_VERSION}-c${PAL4_APPLE_BUILD}-ios-vulkan")
 set_source_files_properties(player_host.mm ios_panel.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_link_libraries(OpenPAL4 PRIVATE SDL2::SDL2main SDL2_mixer::SDL2_mixer-static
-    pal4_ios_ffmpeg "-framework UniformTypeIdentifiers" "-framework CoreMotion")
+    pal4_ios_ffmpeg "-framework CoreMotion")
 # SDL's UIKit Vulkan loader locates this entry point via dlsym(RTLD_DEFAULT).
 target_link_options(OpenPAL4 PRIVATE "LINKER:-u,_vkGetInstanceProcAddr" "LINKER:-export_dynamic")
 set(PAL4_IOS_BUNDLE_ID "org.openpal4.ios" CACHE STRING "iOS application identifier")

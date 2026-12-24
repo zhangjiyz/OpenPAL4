@@ -4,13 +4,45 @@ def outputRoot = providers.gradleProperty('pal4OutputRoot').getOrElse("${rootPro
 def dualScreen = rootProject.name == 'PAL4AndroidDS'
 if (dualScreen) outputRoot = "${outputRoot}/android-ds"
 def nativeAbis = providers.gradleProperty('pal4Abis').getOrElse('arm64-v8a,x86_64').split(',').toList()
-def androidVersionCode = providers.gradleProperty('pal4VersionCode').getOrElse('4').toInteger()
-if (androidVersionCode < 1 || androidVersionCode > 2100000000)
+def versions = layout.projectDirectory.dir('../../../../launcher/versions')
+def trackedVersion = { String name ->
+    providers.fileContents(versions.file(name)).asText.map { it.trim() }
+}
+def coreVersion = trackedVersion('core.txt').get()
+if (!(coreVersion ==~ /(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}/))
+    throw new GradleException('launcher/versions/core.txt must contain a numeric x.y.z core version')
+def trackedAndroidName = trackedVersion('android.txt').map { name ->
+    if (!(name ==~ /[A-Za-z0-9][A-Za-z0-9._-]{0,39}/) || name.contains('..'))
+        throw new GradleException('launcher/versions/android.txt must contain a valid Android port version')
+    name
+}
+def androidVersionName = providers.gradleProperty('pal4VersionName').orElse(trackedAndroidName).get()
+def versionCodeText = providers.gradleProperty('pal4VersionCode').orElse(trackedVersion('android-code.txt')).get()
+if (!(versionCodeText ==~ /[1-9][0-9]{0,9}/) || versionCodeText.toLong() > 2100000000L)
     throw new GradleException('pal4VersionCode must be in [1,2100000000]')
+def androidVersionCode = versionCodeText.toInteger()
 def nativeWorkers = providers.gradleProperty('pal4NativeWorkers').getOrElse('2')
 if (!(nativeWorkers ==~ /[1-9][0-9]*/) || nativeWorkers.toInteger() > 64)
     throw new GradleException('pal4NativeWorkers must be an integer in [1,64]')
 def modernGamepad = providers.gradleProperty('pal4ModernGamepad').getOrElse('ON')
+def repoDir = file('../../../..')
+def launcherDir = new File(repoDir, 'launcher/ports/android')
+def buildDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+// Packaged sources have no .git; a release build can pass the recorded commit explicitly.
+def commit = providers.gradleProperty('pal4GitCommit').getOrElse('')
+if (commit.isEmpty() && new File(repoDir, '.git').exists()) {
+    try {
+        def git = providers.exec {
+            workingDir repoDir
+            commandLine 'git', 'rev-parse', '--short=8', 'HEAD'
+            ignoreExitValue true
+        }
+        if (git.result.get().exitValue == 0) commit = git.standardOutput.asText.get().trim()
+    } catch (GradleException unavailable) {
+        // Git is not installed or cannot open this checkout.
+    }
+}
+def shortCommit = commit ==~ /[0-9a-fA-F]{7,64}/ ? commit.take(8) : ''
 if (!(modernGamepad in ['ON','OFF'])) throw new GradleException('pal4ModernGamepad must be ON or OFF')
 def ffmpegRoot = providers.gradleProperty('pal4FfmpegRoot').getOrElse('')
 def sdl2Root = providers.gradleProperty('pal4Sdl2Root').getOrElse('')
@@ -37,11 +69,11 @@ android {
     ndkVersion '27.2.12479018'
     defaultConfig {
         applicationId providers.gradleProperty('pal4ApplicationId').getOrElse('org.pal4.port')
-        manifestPlaceholders.pal4AppLabel = providers.gradleProperty('pal4AppLabel').getOrElse('PAL4 Android')
+        manifestPlaceholders.pal4AppLabel = providers.gradleProperty('pal4AppLabel').getOrElse('@string/pal4_launcher_app_name')
         minSdk 26
         targetSdk 35
         versionCode androidVersionCode
-        versionName providers.gradleProperty('pal4VersionName').getOrElse('0.1.3')
+        versionName androidVersionName
         ndk { abiFilters.addAll(nativeAbis) }
         externalNativeBuild {
             // AGP otherwise explicitly builds every CMake executable, including
@@ -63,14 +95,10 @@ android {
     sourceSets.main.assets.srcDirs = [providers.gradleProperty('pal4Assets').getOrElse('src/main/assets')]
     sourceSets.main.res.srcDir('../../common/res')
     sourceSets.main.shaders.srcDir(shaderSourceDir)
-    sourceSets.main.java.srcDirs += ['src/vulkan/java', file("${sdl2Root}/android-project/app/src/main/java")]
-    sourceSets.main.java.include 'org/libsdl/app/**', 'org/pal4/port/GameDataDirectory.java',
-        'org/pal4/port/VulkanActivity.java', 'org/pal4/port/BundledGameData.java',
-        'org/pal4/port/OfflineInstallActivity.java', 'org/pal4/port/AndroidLauncherActivity.java',
-        'org/pal4/port/AndroidLauncherView.java', 'org/pal4/port/LauncherFlow.java', 'org/pal4/port/SceneSamples.java',
-        'org/pal4/port/UserDataPackage.java', 'org/pal4/port/AndroidUpdateRestart.java',
-        'org/pal4/port/AndroidUpdateClient.java', 'org/pal4/port/AndroidCrashReporter.java'
-    sourceSets.main.java.include 'org/pal4/port/PlatformDisplay.java'
+    sourceSets.main.java.srcDirs += ['src/vulkan/java', new File(launcherDir, 'java'),
+        file("${sdl2Root}/android-project/app/src/main/java")]
+    sourceSets.main.java.include 'org/libsdl/app/**', 'org/pal4/port/**'
+    sourceSets.main.res.srcDir(new File(launcherDir, 'res'))
     sourceSets.debug.java.setSrcDirs([])
     def offlineInstaller = providers.gradleProperty('pal4OfflineInstaller').getOrElse('false') == 'true'
     sourceSets.debug.manifest.srcFile(offlineInstaller
@@ -86,9 +114,12 @@ android {
     if (giteeReleaseRepo && !(giteeReleaseRepo ==~ /[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}/)) {
         throw new GradleException("${repoKey} must be a public Gitee owner/repo slug")
     }
-    defaultConfig.buildConfigField 'String', 'UPDATE_BRANCH', dualScreen ? '"android-ds-update"' : '"android-update"'
+    defaultConfig.buildConfigField 'String', 'UPDATE_INDEX_PATH', dualScreen ? '"/raw/android-ds-update/latest.json"' : '"/raw/updates/android.json"'
     defaultConfig.buildConfigField 'String', 'GITEE_RELEASE_REPO', '"' + giteeReleaseRepo + '"'
     defaultConfig.buildConfigField 'boolean', 'MODERN_GAMEPAD', modernGamepad == 'ON' ? 'true' : 'false'
+    defaultConfig.buildConfigField 'String', 'BUILD_DATE', '"' + buildDate + '"'
+    defaultConfig.buildConfigField 'String', 'GIT_COMMIT', '"' + shortCommit + '"'
+    defaultConfig.buildConfigField 'String', 'CORE_VERSION', '"' + coreVersion + '"'
     androidResources { noCompress += 'mp4' }
     buildTypes {
         debug { jniDebuggable true }

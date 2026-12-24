@@ -3,10 +3,10 @@ name: Portable host contracts
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['game/**', '.github/workflows/portable-host.yml']
+    paths: ['game/**', 'launcher/**', 'README.md', '.github/workflows/portable-host.yml']
   push:
-    branches: [main, master, codex/portable-source-20261204]
-    paths: ['game/**', '.github/workflows/portable-host.yml']
+    branches: [main]
+    paths: ['game/**', 'launcher/**', 'README.md', '.github/workflows/portable-host.yml']
 
 permissions:
   contents: read
@@ -16,6 +16,14 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Check port-specific build triggers
+        run: python -B -m unittest discover -s tools/ci -p test_port_filters.py
+      - name: Configure launcher contracts
+        run: cmake -S launcher -B "${{ runner.temp }}/launcher" -A x64 -DBUILD_TESTING=ON
+      - name: Build launcher contracts
+        run: cmake --build "${{ runner.temp }}/launcher" --config Debug --parallel 2
+      - name: Run launcher contracts and check generated screens
+        run: ctest --test-dir "${{ runner.temp }}/launcher" -C Debug --output-on-failure
       - name: Configure the standalone save archive contracts
         run: cmake -S game/tests/save_archive -B "${{ runner.temp }}/pal4-host" -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
       - name: Build assertion-enabled contracts

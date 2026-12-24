@@ -21,9 +21,22 @@ int Level(float value){
     if(!std::isfinite(value))throw std::runtime_error("invalid saved audio level");
     return std::clamp(static_cast<int>(std::lround(std::clamp(value,0.f,1.f)*100.f)),0,100);
 }
+portable::PlayerSettingOption RenderOption(const char* id,const char* label,const auto& levels,
+                                           std::uint32_t value,const char* first,const char* suffix){
+    portable::PlayerSettingOption row{id,"Display",label,{first}};
+    for(std::size_t i=1;i<levels.size();++i)row.choices.push_back(std::to_string(levels[i])+suffix);
+    row.value=static_cast<int>(std::find(levels.begin(),levels.end(),value)-levels.begin());
+    return row;
+}
 }
 VulkanPlayerOptions::VulkanPlayerOptions(portable::ChapterHost& host,ApplyAudio audio,std::string backend)
     :host_(host),audio_(std::move(audio)),controller_backend_(std::move(backend)){}
+
+void VulkanPlayerOptions::ConfigureRendering(vulkan::RenderPreferences prefs,
+                                             std::function<void(vulkan::RenderPreferences)> save){
+    rendering_=prefs.Normalized();
+    save_rendering_=std::move(save);
+}
 
 std::vector<portable::PlayerSettingOption> VulkanPlayerOptions::Read() const {
     const bool global=host_.global_snapshot && host_.global_settings && bool(host_.save_global_settings);
@@ -31,7 +44,7 @@ std::vector<portable::PlayerSettingOption> VulkanPlayerOptions::Read() const {
     const bool voice=global && bool(host_.settings_store);
     auto* snapshot=host_.global_snapshot;
     const std::vector<std::string> toggle{"关闭","开启"};
-    return {
+    std::vector<portable::PlayerSettingOption> rows{
         {"GraphicsQuality","Display","画质档",{"完整远景","流畅远景"},
             host_.settings.ReduceDistantDetail()?1:0,bool(host_.settings_store)},
         {"MusicVolume","Audio","音乐音量",Percent(100),snapshot?Level(snapshot->AudioLevel(0)):100,live_audio,false},
@@ -50,11 +63,19 @@ std::vector<portable::PlayerSettingOption> VulkanPlayerOptions::Read() const {
         {"InvertCameraY","Controller","反转镜头垂直轴",{"未支持调整"},0,false},
         {"ControllerBackend","Controller","连接方式",{controller_backend_.empty()?"未检测到手柄":controller_backend_},0,false}
     };
+    if(save_rendering_){
+        rows.insert(rows.begin()+1,{
+            RenderOption("FrameRateLimit","帧率上限",vulkan::FrameRateLimits,rendering_.frameRateLimit,"不限制"," FPS"),
+            RenderOption("Anisotropy","各向异性过滤",vulkan::AnisotropyLevels,rendering_.anisotropy,"关闭","×")
+        });
+    }
+    return rows;
 }
 
 void VulkanPlayerOptions::Apply(const std::vector<portable::PlayerSettingOption>& requested){
     const auto before=Read();std::unordered_set<std::string> ids;
     auto pending=host_.settings;
+    auto rendering=rendering_;
     bool voiceChanged=false,audioChanged=false,clipChanged=false;
     int music=0,sound=0,clip=0;
     for(const auto& option:requested){
@@ -68,9 +89,15 @@ void VulkanPlayerOptions::Apply(const std::vector<portable::PlayerSettingOption>
         else if(option.id=="VoiceEnabled"){pending.dialogue_voice_enabled=option.value!=0;voiceChanged=changed;}
         else if(option.id=="FieldBattleMusicResume")pending.field_battle_music_resume=option.value!=0;
         else if(option.id=="GraphicsQuality" && changed)pending.reduce_distant_detail_override=option.value!=0;
+        else if(option.id=="FrameRateLimit")rendering.frameRateLimit=vulkan::FrameRateLimits[option.value];
+        else if(option.id=="Anisotropy")rendering.anisotropy=vulkan::AnisotropyLevels[option.value];
         else if(option.id=="ClipDistance"){clip=option.value;clipChanged=changed;}
     }
     if(ids.size()!=before.size())throw std::invalid_argument("incomplete player options request");
+    if(rendering!=rendering_){
+        save_rendering_(rendering);
+        rendering_=rendering;
+    }
     // Commit portable preferences together. A graphics-only or enhancement-only edit
     // must not rewrite the original global data or touch mixer levels.
     if(pending!=host_.settings){

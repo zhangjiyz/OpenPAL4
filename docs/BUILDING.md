@@ -10,7 +10,7 @@ separate Windows RW reference host uses the original SDK.
 
 The [Dev full build workflow](../.github/workflows/dev-build.yml) runs both
 reusable build workflows on the same commit when a push to `dev` changes
-game sources, CI scripts, portable tools or workflows. Its eight targets are
+game or launcher sources, CI scripts, portable tools or workflows. Its eight targets are
 Android, Android DS, Windows, Linux, Switch, iOS arm64, macOS arm64 and macOS
 x86_64. Download each platform from the run's **Artifacts** section within
 seven days. The jobs build test artifacts only. They do not publish releases,
@@ -18,15 +18,23 @@ push Gitee updates or include commercial game data.
 
 ## VK continuous builds
 
-Four thin workflows run on source pushes to `main`, `master` and `codex/ci-*`.
+Six port workflows run on source pushes to `main`. Publishing an update
+manifest on `updates` does not trigger a game build.
 Each README badge links to that platform's runs on GitHub. The badges
 track `main` independently, not the result of the combined matrix.
 Use the individual workflow to retry a platform, or Actions → [VK builds](../.github/workflows/vk-build.yml)
-→ Run workflow for a manual matrix. Each job uses two compile workers. Runtime files
+→ Run workflow for the five-target matrix including Android DS. Its jobs use two compile workers each. Runtime files
 are staged outside the checkout and uploaded with SHA-256 sums for seven
 days. Build jobs have read-only repository access, no signing credentials
 and no write access to updater manifests. Only the separate Switch publisher
 below can promote a successful build to a player update.
+
+The [runtime and port versions](../launcher/versions/) are independent.
+For a port fix, change that port's version and, on Android, its integer
+build number. Do not change `core.txt` or another port's channel. For a new
+core, bump each port that actually ships it. The core number is metadata,
+not an update trigger. A port-only source push selects its own VK workflow;
+shared changes can rebuild all four for verification without publishing them.
 
 | Job | Entry under `tools/ci` | Output |
 | --- | --- | --- |
@@ -43,9 +51,34 @@ access for public dependencies. For Switch include both
 in source exports. No job includes original game data or starts the game.
 Device performance, graphics and signed upgrades require separate testing.
 
+### Update channels
+
+Only `main` (source) and `updates` (manifests) are long-lived branches.
+Release assets stay attached to version tags. Each launcher fetches one file
+from `https://gitee.com/betesla/OpenPAL4/raw/updates/<channel>.json`.
+Channels are `android`, `switch`, `windows`, `ios`, `macos-arm64` and
+`macos-x86_64`. Do not publish placeholders for ports without a release.
+Desktop Linux remains a manual download.
+
+For manual publication, upload the same verified package to the corresponding
+Release on GitHub and Gitee. In the public checkout, set `GITEE_TOKEN` and
+authenticate GitHub CLI (or set `GH_TOKEN`). Run
+`python3 tools/ci/promote_update.py CHANNEL JSON_PATH`. Supply
+`--package PATH` if the package is not beside the manifest or in the parent
+of its `updates/` folder. This verifies the local file and both public downloads,
+then fast-forwards both hosts with the same commit, preserving the other files.
+If another publication races, retry with the same input once the other channel
+has finished. Never replace a published build or force-push the branch.
+
+The lightweight compatibility tags `android-update` and `switch-update` serve
+`latest.json` to pre-migration clients. They start at Android 0.1.28/c29 and
+Switch 0.1.4. The publisher moves each alias once, after both hosts verify the
+first newer release using the new address. Old installations can upgrade via
+that bridge. Keep those packages available. Versioned release tags never move.
+
 ### Switch releases
 
-1. Bump `switch_game_version` in `game/ports/switch/vulkan_build.cmake` and
+1. Bump `launcher/versions/switch.txt` and
    edit `game/ports/switch/release-notes.txt` together. Push the reviewed
    **public** source export to GitHub `betesla/OpenPAL4:main`.
 2. [Gitee source mirror](../.github/workflows/gitee-sync.yml) fast-forwards
@@ -58,9 +91,9 @@ Device performance, graphics and signed upgrades require separate testing.
    hosts under `switch-vX.Y.Z`, never the legacy HOME repair archive.
    Same-version builds do not replace releases. Other platforms remain
    build-only; in particular the Android CI APK is not an upgrade.
-4. Both public downloads must match before the common `switch-update` commit
+4. Both public downloads must match before the common `updates` commit
    is pushed to GitHub, then Gitee. The launcher uses the latter. Check
-   [the live manifest](https://gitee.com/betesla/OpenPAL4/raw/switch-update/latest.json).
+   [the live manifest](https://gitee.com/betesla/OpenPAL4/raw/updates/switch.json).
    On a partial failure, re-run the failed publish job or dispatch it with
    the **original Switch VK run ID** while its artifact is retained. Do not
    retag another build or move a channel backwards.
@@ -78,12 +111,12 @@ directory, previous program and loader handoff are simulated. It neither
 connects to a console nor executes the downloaded NRO.
 
 ```sh
-version=0.1.3
+version=$(tr -d '\r\n' < launcher/versions/switch.txt)
 port=game/ports/switch
 work=$(mktemp -d)
-g++ -std=c++20 -Igame -I"$port" -I"$port/tests/recovery_host" \
-    tools/ci/switch_update_smoke.cpp "$port/switch_update.cpp" \
-    game/core/launcher/update_manifest.cpp -pthread -lcurl -o "$work/smoke"
+g++ -std=c++20 -I. -Igame -Ilauncher/ports/switch -I"$port" -I"$port/tests/recovery_host" \
+    tools/ci/switch_update_smoke.cpp launcher/ports/switch/switch_update.cpp \
+    launcher/core/update/update_manifest.cpp -pthread -lcurl -o "$work/smoke"
 ca=$(realpath "$port/certs")
 mkdir "$work/test" && (cd "$work/test" && ../smoke "$ca" "$version")
 ```
@@ -135,18 +168,21 @@ above does not acquire this Windows dependency.
 
 ## Apple build artifacts
 
-The [Apple builds workflow](../.github/workflows/apple.yml) runs on pushes
-to `dev-apple` that change `game/**` or the workflow itself. Once the workflow
-is on the default branch, maintainers can also select **Actions → Apple builds
-→ Run workflow** and choose a branch. No signing credentials, release
-tokens or game files are required.
+On pushes to `main`, [iOS VK](../.github/workflows/vk-ios.yml) builds the device IPA
+and [macOS VK](../.github/workflows/vk-macos.yml) builds both Mac architectures.
+Port-specific source and version files select just their own workflow. Shared
+runtime or Apple changes select both. Neither workflow runs on `updates`.
+Use the individual Run workflow buttons to retry a port, or run
+[Apple builds](../.github/workflows/apple.yml) manually for all three targets.
+Official main builds check their own Gitee channel. Forks and manual Apple builds stay offline unless configured. No signing credentials,
+release tokens or game files are required.
 
 Each job runs on a GitHub-hosted Intel Mac. Xcode cross-compiles both ARM64
 targets. Both use the shared standalone collision code.
 
 The run's **Artifacts** section retains the unsigned device IPA, both ad-hoc
 signed macOS ZIPs and their three [Gitee manifests](../game/ports/apple/README.md#发布更新)
-for seven days. Each job summary includes
+for seven days. An iOS run with an update repository also exports an AltStore Classic / SideStore source (altstore.json). It is not a live feed until the corresponding IPA is released and the source is hosted. Each job summary includes
 the package SHA-256. These builds do not create releases or change update
 channels. The IPA requires signing before installation. To package locally
 after configuring with Ninja, run the following commands.

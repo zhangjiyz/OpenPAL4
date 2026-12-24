@@ -1,4 +1,5 @@
 #include "apple_player.h"
+#include "story_speed_hint.h"
 #include "core/session/party_debug_actions.h"
 #include <cstdio>
 namespace pal4::vulkan { std::uint32_t AndroidPresentedFrameCount() noexcept; }
@@ -9,7 +10,6 @@ namespace pal4::vulkan { std::uint32_t AndroidPresentedFrameCount() noexcept; }
 #include <vector>
 
 namespace pal4::sdl_game {
-AppleGameSettings appleSettings;
 namespace {
 // SDL events, simulation and overlay draws all run on the game thread.
 enum Action { None, Tab, Feedback, Title, Advance, AutoSpeed, HP, Rage, MP, Lock, Money, Chase, Lethal, Fps, Graph,
@@ -66,6 +66,7 @@ struct ApplePanel::Impl {
     std::vector<float> history;
     std::uint32_t frames{};
     std::uint64_t sampleTime{};
+    StorySpeedHint storyHint;
     bool paused{};
     void Sample() {
         if(paused || (!appleSettings.fps && !appleSettings.graph)){
@@ -99,6 +100,7 @@ struct ApplePanel::Impl {
     }
     ~Impl() { Rml::RemoveContext("pal4-apple-panel"); panel={}; }
     void Release() {
+        if(panel.pressed==Hold && !panel.movie)storyHint.Reveal(SDL_GetTicks64()/1000.);
         panel.pressed=None;
         panel.ResetHold();
         drag=false;
@@ -196,10 +198,18 @@ struct ApplePanel::Impl {
         std::string html;
         auto add=[&](Action action,float x,float y,float a,float b,std::string label,bool on=false){
             if(action!=None)controls.push_back({action,x,y,a,b});
+            // Register the full hit target even after the smaller icon fades.
+            std::string hintStyle;
+            if(action==Hold && !panel.movie){
+                const auto opacity=panel.since?1.f:storyHint.Opacity(SDL_GetTicks64()/1000.);
+                if(opacity<=0)return;
+                x+=a*.25f;y+=b*.25f;a*=.5f;b*=.5f;
+                hintStyle="opacity:"+std::to_string(opacity)+";";
+            }
             auto px=[](float v){return std::to_string(int(std::round(v)))+"px;";};
             std::string style=action==Block?"notice":on || (action!=None && panel.pressed==action)?"active":"";
-            html+="<div class='"+style+"' style='left:"+px(x)+"top:"+px(y)+"width:"+px(a)+
-                "height:"+px(b)+"line-height:"+px(b-2)+"font-size:"+px(16*s)+"'>"+label+"</div>";
+            html+="<div class='"+style+"' style='"+hintStyle+"left:"+px(x)+"top:"+px(y)+"width:"+px(a)+
+                "height:"+px(b)+"line-height:"+px(b-2)+"font-size:"+px((hintStyle.empty()?16:12)*s)+"'>"+label+"</div>";
         };
         if(!panel.movie)add(Tab,anchor,mid-tab*.5f,tab,tab,rtl==open?"&gt;":"&lt;",
             panel.lock || panel.chase || panel.lethal);
@@ -239,7 +249,7 @@ struct ApplePanel::Impl {
             if(rtl && mid<83*s)x-=tab;
             add(Hold,x,10*s,80*s,48*s,panel.since?
                 std::to_string(std::min<Uint64>(100,(SDL_GetTicks64()-panel.since)/8))+"%":
-                panel.movie?"长按跳过":"长按10×",panel.Held());
+                panel.movie?"长按跳过":"10×",panel.Held());
         }
         Sample();
         if(appleSettings.fps || appleSettings.graph){

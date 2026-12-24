@@ -20,7 +20,7 @@ struct SceneCommand {
     VkDescriptorSet textures[2],palette;
     VkPipeline pipeline;
     std::array<std::byte,128> push;
-    std::uint32_t count,first,instance;
+    std::uint32_t count,first;
 
     void Record(VkCommandBuffer command) const noexcept {
         if(changes&buffers){
@@ -34,7 +34,7 @@ struct SceneCommand {
         if(changes&shader)vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
         if(changes&constants)vkCmdPushConstants(command,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
                                                 0,128,push.data());
-        if(count)vkCmdDrawIndexed(command,count,1,first,0,instance);
+        if(count)vkCmdDrawIndexed(command,count,1,first,0,0);
     }
 };
 
@@ -65,9 +65,9 @@ public:
     void Begin(VkCommandBuffer command) noexcept {
         if(command!=command_){Drain();command_=command;}
     }
-    void Commit(VkPipelineLayout layout,std::uint32_t count=0,std::uint32_t first=0,std::uint32_t instance=0){
+    void Commit(VkPipelineLayout layout,std::uint32_t count=0,std::uint32_t first=0){
         auto& packet=Current();
-        packet.layout=layout;packet.count=count;packet.first=first;packet.instance=instance;
+        packet.layout=layout;packet.count=count;packet.first=first;
         if(++used_==capacity){
             Join();
             auto* page=&pages_[page_];

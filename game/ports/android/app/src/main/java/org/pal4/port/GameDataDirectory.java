@@ -8,14 +8,14 @@ import java.io.File;
 final class GameDataDirectory {
     private GameDataDirectory() {}
 
-    private static String selectedLocation(Context context,String requested) {
+    static String selectedLocation(Context context,String requested) {
         return requested==null
             ?context.getSharedPreferences("game_storage",Context.MODE_PRIVATE).getString("location","internal")
             :requested;
     }
 
     // Resolve the PAL4 root without creating any gamedata or changing storage preferences.
-    static File saveRoot(Context context,String requested) {
+    static File root(Context context,String requested) {
         String location=selectedLocation(context,requested);
         if(!"internal".equals(location) && !"sd".equals(location))
             throw new IllegalArgumentException("未知游戏资源位置");
@@ -30,14 +30,19 @@ final class GameDataDirectory {
         return new File(base,"PAL4");
     }
 
-    static File open(Context context,String requested) {
-        String location=selectedLocation(context,requested);
-        File root=new File(saveRoot(context,location),"gamedata");
-        for(File directory:new File[]{root,new File(root.getParentFile(),"save"),new File(root,"Music"),new File(root,"PALWorld"),new File(root,"PALSound")})
-            if(!directory.isDirectory() && !directory.mkdirs())throw new IllegalStateException("无法创建资源目录："+directory);
-        if(!root.canRead() || !root.canWrite())throw new IllegalStateException("资源目录不可读写："+root);
+    // Do not switch the next launch to an empty volume on a probe or failed import.
+    static void remember(Context context,String location) {
+        if(location==null || location.equals(selectedLocation(context,null)))return;
         if(!context.getSharedPreferences("game_storage",Context.MODE_PRIVATE).edit().putString("location",location).commit())
             throw new IllegalStateException("无法保存资源位置设置");
-        return root;
+    }
+
+    static File open(Context context,String requested) {
+        File base=root(context,requested);
+        File data=new File(base,"gamedata");
+        for(File directory:new File[]{data,new File(base,"save"),new File(data,"Music"),new File(data,"PALWorld"),new File(data,"PALSound")})
+            if(!directory.isDirectory() && !directory.mkdirs())throw new IllegalStateException("无法创建资源目录："+directory);
+        if(!data.canRead() || !data.canWrite())throw new IllegalStateException("资源目录不可读写："+data);
+        return data;
     }
 }

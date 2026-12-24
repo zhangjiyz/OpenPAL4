@@ -1,4 +1,6 @@
 #include "../../render/vulkan/sdl_vulkan_host.h"
+#include "../../render/vulkan/scene_sampling.h"
+#include "../../render/vulkan/presentation_pacer.h"
 #if defined(_WIN32)
 #include "../../render/vulkan/sdl_vulkan_surface.h"
 #include "../../ports/android/android_surface_size.h"
@@ -11,7 +13,52 @@
 
 #include "vulkan_host_test_util.h"
 
+static_assert([] {
+    using namespace std::chrono;
+    using pal4::vulkan::PresentationPacer;
+    const auto start=steady_clock::time_point{}+seconds(1);
+    PresentationPacer unlimited;
+    if (unlimited.Deadline(start)!=start || unlimited.Deadline(start)!=start) return false;
+    for (unsigned fps : {30u,60u,90u,120u}) {
+        PresentationPacer cap(fps);
+        auto tick=start;
+        if (cap.Deadline(tick)!=start) return false;
+        for (unsigned frame=0;frame<fps;++frame)
+            tick=cap.Deadline(tick+milliseconds(2)); // work and wake-up jitter
+        if (abs(tick-start-seconds(1))>microseconds(20)) return false;
+        const auto resumed=start+seconds(10);
+        if (cap.Deadline(resumed)!=resumed || cap.Deadline(resumed)<=resumed) return false;
+    }
+    return true;
+}());
+
+static_assert([] {
+    using namespace pal4::vulkan;
+    if (ResolveSceneAnisotropy(16,VK_FALSE,16.f)!=1.f ||
+        ResolveSceneAnisotropy(16,VK_TRUE,1.f)!=1.f ||
+        ResolveSceneAnisotropy(16,VK_TRUE,6.f)!=6.f ||
+        ResolveSceneAnisotropy(3,VK_TRUE,16.f)!=1.f) return false;
+    for (unsigned level : {1u,2u,4u,8u,16u})
+        if (ResolveSceneAnisotropy(level,VK_TRUE,16.f)!=level) return false;
+    VkSamplerCreateInfo sampler{};
+    sampler.minFilter=sampler.magFilter=VK_FILTER_LINEAR;
+    ApplySceneAnisotropy(sampler,1.f,false,false);
+    ApplySceneAnisotropy(sampler,8.f,true,false);
+    ApplySceneAnisotropy(sampler,8.f,false,true);
+    sampler.minFilter=VK_FILTER_NEAREST;
+    ApplySceneAnisotropy(sampler,8.f,false,false);
+    if (sampler.anisotropyEnable) return false;
+    sampler.minFilter=VK_FILTER_LINEAR;
+    ApplySceneAnisotropy(sampler,8.f,false,false);
+    return sampler.anisotropyEnable && sampler.maxAnisotropy==8.f && sampler.maxLod==0.f;
+}());
+
 #if defined(_WIN32)
+static_assert(pal4::vulkan::HostPolicy{}.sceneAnisotropy==1);
+static_assert(pal4::vulkan::NeedsRobustBufferAccess(0x13b5,"Arm GPU"));
+static_assert(pal4::vulkan::NeedsRobustBufferAccess(0,"Mali-G610 MC6"));
+static_assert(pal4::vulkan::NeedsRobustBufferAccess(0,"Immortalis-G720"));
+static_assert(!pal4::vulkan::NeedsRobustBufferAccess(0x5143,"Adreno (TM) 660"));
 static_assert(!pal4::vulkan::NeedsSurfaceResize(VK_SUBOPTIMAL_KHR,true));
 static_assert(pal4::vulkan::NeedsSurfaceResize(VK_SUBOPTIMAL_KHR,false));
 static_assert(pal4::vulkan::NeedsSurfaceResize(VK_ERROR_OUT_OF_DATE_KHR,true));
@@ -59,6 +106,21 @@ int main() {
         }
         layout.Set(0,0);
         if(layout.Read(w,h))throw std::runtime_error("stale activity dimensions");
+        if(host->sceneAnisotropy()!=1.f)throw std::runtime_error("filtering enabled by default");
+        host.reset();
+        host=pal4::vulkan::CreateSdlHost(window,{30,16});
+        VkPhysicalDeviceFeatures supported{};
+        VkPhysicalDeviceProperties device{};
+        vkGetPhysicalDeviceFeatures(host->physicalDevice(),&supported);
+        vkGetPhysicalDeviceProperties(host->physicalDevice(),&device);
+        const auto expected=pal4::vulkan::ResolveSceneAnisotropy(16,supported.samplerAnisotropy,
+                                                                 device.limits.maxSamplerAnisotropy);
+        if(host->sceneAnisotropy()!=expected)throw std::runtime_error("device filter limit not applied");
+        const auto start=std::chrono::steady_clock::now();
+        for(unsigned frame=0;frame<7;++frame)ClearFrame(*host);
+        const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start);
+        if(elapsed.count()<198)throw std::runtime_error("30 FPS cap not applied");
+        std::cout<<"30 FPS: 7 presents in "<<elapsed.count()<<" ms, anisotropy="<<expected<<'\n';
         host.reset();
         // Model a stale Android foreground event, then a fresh native window.
         unsigned attempts{};

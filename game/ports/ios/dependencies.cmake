@@ -66,7 +66,7 @@ ExternalProject_Add(pal4_ios_ffmpeg_build
         --disable-everything --disable-shared --enable-static --enable-pic
         --disable-avdevice --disable-avfilter --enable-swscale --enable-swresample
         --enable-demuxer=bink --enable-decoder=bink,binkaudio_dct,binkaudio_rdft
-    BUILD_COMMAND /usr/bin/make -j4
+    BUILD_COMMAND /usr/bin/make -j1
     INSTALL_COMMAND /usr/bin/make install
     INSTALL_BYPRODUCTS ${fflibs})
 add_library(pal4_ios_ffmpeg INTERFACE)

@@ -11,6 +11,8 @@
 #include "../../app/sdl/role_ui.h"
 #include "core/session/game_session.h"
 #include "core/session/save.h"
+#include "media/audio/sound.h"
+#include "ui/game/ui_sound_event.h"
 #include "ui/game/mission_catalog.h"
 #include "ui/game/mission_page.h"
 #include "ui/game/slot_list_view.h"
@@ -258,9 +260,18 @@ public:
         if(std::exchange(return_to_toolbar_,false))ReturnToToolbar();
         if(const auto selector=std::exchange(pending_selection_,0u)){
             const bool gamepad=std::exchange(pending_gamepad_,false);
-            gamepad_dispatch_=gamepad;
-            try{SelectPage(selector);}catch(...){gamepad_dispatch_=false;throw;}
-            gamepad_dispatch_=false;
+            if(Enabled(selector)){
+                gamepad_dispatch_=gamepad;
+                try{SelectPage(selector);}catch(...){gamepad_dispatch_=false;throw;}
+                gamepad_dispatch_=false;
+                // sysToolBar uses PushButton::SoundClicked (0x4C3340), not list
+                // selection feedback. Only user activations pass through here;
+                // opening the initial page via SelectPage must stay silent.
+                if(host_.sound_services){
+                    try{(void)host_.sound_services->PlayNamedSound(DefaultUiSoundFile(SoundEvent::Clicked),1);}
+                    catch(const OriginalSoundNotFound&){} // Missing feedback must not interrupt navigation.
+                }
+            }
         }
         if(role_ && role_->TakeToolbarRequested())ReturnToToolbar();
         toolbar_->Update(elapsed);

@@ -95,7 +95,8 @@ int main(int argc,char** argv){
         CombatPlayerModel combat(player,equipment.Instances(),player.role.Text("RA_MODEL"),stats);
         CombatActorRegistry registry;const auto actor=registry.Register(combat);
         Lifecycle lifecycle;CombatModelPool pool(source,lifecycle);
-        HandRequests hands(*source);CombatPlayerEquipment activation(hands,120300);
+        std::int32_t story=20300;
+        HandRequests hands(*source);CombatPlayerEquipment activation(hands,[&story]{return story;});
         combat.BindCache(registry,actor,pool,activation);combat.Cache().Activate();
         Check(hands.calls.size()==1,"Q01 Player did not issue one hand load");
         const auto sequence=combat.Equipment()[0];const EquipmentInstance* weapon{};
@@ -120,6 +121,26 @@ int main(int argc,char** argv){
         try{combat.Cache().Activate();}catch(const std::runtime_error&){rejected=true;}
         Check(rejected && combat.Cache().Active(),"hand failure did not preserve original partial activation");
         combat.Cache().DeactivateCurrent();hands.fail=false;combat.Cache().Close();registry.Unregister(actor);
+        // The factory may span multiple encounters. T01 uses a different
+        // body and a story-selected sword, without replacing equipped 3501.
+        for(const auto progress : {20300,120299,120300}){
+            story=progress;
+            hands.calls.clear();
+            CombatPlayerModel archer(player,equipment.Instances(),player.role.Text("RA_MODEL"),stats);
+            const auto id=registry.Register(archer);
+            archer.BindCache(registry,id,pool,activation);
+            archer.Cache().Activate();
+            archer.Cache().PrepareStunt("T01");
+            const bool early=story<120300;
+            Check(archer.Playback().ModelName()=="101T01" && hands.calls.size()==2 &&
+                  !hands.calls[1].right && hands.calls[1].text[0]==(early?"JQ02A":"JQJA") &&
+                  hands.calls[1].text[1]==(early?"JQ02":"JQJ1"),
+                  "T01 stunt hand did not follow current story");
+            archer.Cache().RestoreRequestedModel(router,[&]{++touches;});
+            Check(archer.Playback().ModelName()==archer.RequestedModel() && archer.Equipment()[0]==sequence,
+                  "T01 changed the ordinary model or equipped weapon");
+            archer.Cache().Close();registry.Unregister(id);
+        }
         // Original M01 equips the second Player with these two records.
         equipment.Add(1,3526);equipment.Add(1,3604);hands.calls.clear();
         const auto& companion_source=scene.Slots()[1];

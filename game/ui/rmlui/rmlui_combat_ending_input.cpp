@@ -1,4 +1,5 @@
 #include "rmlui_combat_ending_input.h"
+#include "../../app/combat/ending_request.h"
 
 #include "core/combat/combat_ending_window_input.h"
 #include "core/combat/system_owner.h"
@@ -12,7 +13,7 @@ struct RmlCombatEndingInput::Impl final : ICombatEndingWindowInputRuntime {
     portable::ControlPageView& view;
     portable::ChapterCombatSystemOwner& system;
     RmlCombatEndingInputServices services;
-    std::optional<std::uint32_t> end;
+    CombatEndingRequest end;
     std::uint32_t result{3u},input{};
     bool busy{},closed{};
 
@@ -51,7 +52,7 @@ struct RmlCombatEndingInput::Impl final : ICombatEndingWindowInputRuntime {
         services.hideResult();
     }
     bool Dispatch(std::uint32_t key,bool mouse) {
-        if(closed || !view.Presented() || end || result==3u)return false;
+        if(closed || !view.Presented() || end.Pending() || result==3u)return false;
         if(busy)throw std::logic_error("Combat Ending input reentered");
         busy=true;input=key;
         struct Reset{bool& busy;~Reset(){busy=false;}} reset{busy};
@@ -59,8 +60,8 @@ struct RmlCombatEndingInput::Impl final : ICombatEndingWindowInputRuntime {
             CombatEndingWindowInput::HandleInput(window+40u,event,*this)!=0;
     }
     void RequestEnd(std::uint32_t value) {
-        if(closed || end)throw std::logic_error("Combat Ending end request unavailable");
-        end=value;
+        if(closed)throw std::logic_error("Combat Ending input is closed");
+        end.Request(value);
     }
 };
 
@@ -68,7 +69,7 @@ RmlCombatEndingInput::RmlCombatEndingInput(portable::ControlPageView& view,porta
     RmlCombatEndingInputServices services):impl_(std::make_unique<Impl>(view,system,std::move(services))){}
 RmlCombatEndingInput::~RmlCombatEndingInput(){try{Close();}catch(...){std::terminate();}}
 void RmlCombatEndingInput::SetResult(std::uint32_t value){
-    if(impl_->closed || (value!=3u && (impl_->busy || impl_->end)))
+    if(impl_->closed || (value!=3u && (impl_->busy || impl_->end.Pending())))
         throw std::logic_error("Combat Ending result unavailable");
     impl_->result=value;
 }
@@ -79,8 +80,8 @@ bool RmlCombatEndingInput::Pointer(const portable::ControlPointerEvent& action){
 void RmlCombatEndingInput::RequestEnd(std::uint32_t value){impl_->RequestEnd(value);}
 std::optional<std::uint32_t> RmlCombatEndingInput::TakeEndRequest(){
     if(impl_->busy)throw std::logic_error("cannot retire Combat Ending during input");
-    if(impl_->end)impl_->result=3u;
-    return std::exchange(impl_->end,std::nullopt);
+    if(impl_->end.Pending())impl_->result=3u;
+    return impl_->end.Take();
 }
 void RmlCombatEndingInput::Close(){
     auto& p=*impl_;
@@ -88,7 +89,7 @@ void RmlCombatEndingInput::Close(){
     if(p.busy)throw std::logic_error("cannot close Combat Ending during input");
     p.view.BindPointerPress({});
     p.view.SetInputBlocker("Root",false);
-    p.end.reset();
+    p.end={};
     p.closed=true;
 }
 }

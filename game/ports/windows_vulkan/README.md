@@ -2,23 +2,58 @@
 
 This directory contains the Windows build entry and Windows-specific checks. The player requires Vulkan 1.2 but does not require hardware ray tracing. The separate RT capability probe is not a launch check.
 
-See the [shared launcher](../../core/launcher/README.md) for state, packages, and verification.
-The normal no-argument player entry opens the Windows launcher. It remembers the
+See the [shared launcher](../../../launcher/README.md) for state, packages, and verification.
+The normal no-argument player entry opens the [Windows launcher](../../../launcher/ports/windows/launcher.cpp). It remembers the
 selected original `gamedata` directory per user and starts the existing player
 with that directory; it does not import a `pal4data` package. Any command-line
 arguments bypass the launcher unchanged, including automated and hidden runs.
 The settings button opens the existing title settings screen directly.
-The independent `导入存档` action accepts `.pal4save` without requiring installed
+The independent `单独导入存档` action accepts `.pal4save` without requiring installed
 game resources. Its displayed destination is the selected `gamedata` directory's
 parent `save` directory, matching the normal player launch. Existing slots are
-skipped by default; the optional overwrite checkbox first backs up conflicts.
+skipped by default. The import confirmation shows the destination and offers
+an explicit overwrite option that first backs up conflicts.
 The game cannot be started while an import is in progress.
+The launcher uses the shared home layout without loading game assets.
+The appearance button cycles through system (default), light and dark. The
+launcher stores that choice independently as the per-user DWORD
+`Software\OpenPAL4\Launcher\Theme` (0/1/2), without modifying Windows settings.
+System mode follows changes to `AppsUseLightTheme` on every launcher page. A missing
+value means the Windows default light appearance; unreadable or invalid values
+fall back to dark.
+It checks for `PALActor.cpk` and `script.cpk` and lists missing files alongside
+the selected path. The About view shows the build date and short Git revision,
+links to GitHub and Gitee and copies the support group number; Help explains
+Windows-specific setup.
+
+Only interactive game launches enable the Windows VK crash recorder. An
+unhandled Windows exception or a fatal SDL player exception (exit 4) writes
+a small pending record under `%LOCALAPPDATA%/OpenPAL4/windows-vk/reports`.
+The record contains the version, time, opaque random ID (filename) and a
+failure description (exception code, module basename and offset where
+available). It excludes memory dumps, screenshot, saves and gameplay logs.
+The next launcher shows a gently pulsing orange upload action. Only a click
+starts an HTTPS POST; failure keeps the same ID and content for retry.
+Only HTTP 200 and a matching report ID clear that record. Additional reports
+are offered on subsequent launches; no report is automatically submitted.
+The [Windows contract test](../../../launcher/ports/windows/tests/windows_launcher_tests.cpp) uses a private temporary directory and simulated
+receipts without network access.
+
+The homepage, crash reports and update checks use the Windows port version from
+`launcher/versions/windows.txt`. About also shows the independent core version
+from `launcher/versions/core.txt`. Existing build directories can clear the
+previous cached default with `-U PAL4_LAUNCHER_VERSION` on reconfiguration.
 
 The optional Windows update channel is configured at build time with
 `PAL4_WINDOWS_UPDATE_REPOSITORY` (Gitee `owner/repository`) and
 `PAL4_LAUNCHER_VERSION` (three-component release version). Startup checks
-`windows-update/latest.json` silently; an available update is indicated on the
-launcher and its notes are shown only on request. Explicit confirmation starts
+`https://gitee.com/owner/repository/raw/updates/windows.json` silently.
+The shared `updates` branch has one JSON file per channel; HTTP 404 means
+no Windows release has been published and clears any stale update indicator.
+A verified Release attachment is required before promoting the real manifest
+with `python3 tools/ci/promote_update.py windows JSON_PATH`.
+An available update is indicated on the launcher by an icon next to the version. Click the version to recheck, or
+click the icon for notes. Explicit confirmation in the details view starts
 a streaming download with progress. The staged file is read back and checked
 against its declared size and SHA-256 before it is made available in the user's
 temporary directory. Installation is manual and does not overwrite

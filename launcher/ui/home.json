@@ -1,0 +1,51 @@
+{
+  "title":"开源仙剑4",
+  "disclaimer":"开源免费，玩家共创，请使用正版游戏数据游玩儿",
+  "qq":"722274897",
+  "github":"https://github.com/betesla/OpenPAL4",
+  "gitee":"https://gitee.com/betesla/OpenPAL4",
+  "upload":"上传崩溃记录",
+  "aboutLabel":"关于",
+  "helpLabel":"使用帮助",
+  "exitLabel":"退出",
+  "play":"启动游戏",
+  "settings":"设置",
+  "importData":"导入游戏数据",
+  "chooseData":"选择游戏目录",
+  "importSaves":"单独导入存档",
+  "help":"首次使用\n1. 使用 Steam 或方块等平台的正版游戏数据。\n2. 在电脑用 OpenPAL4 数据打包器制作 .pal4data，包含运行界面。\n3. 将文件传到设备，在启动器选择「导入游戏数据」。\n4. 需要读入存档时，另行制作并导入 .pal4save。\n校验失败：按提示检查缺失文件，验证正版游戏完整性后重新打包。\n仅更新程序无需重新导入。发布页及支持群见「关于」。",
+  "desktopHelp":"首次使用\n1. 准备 Steam 或方块等平台的正版游戏数据。\n2. 选择包含 PALActor.cpk 和 script.cpk 的 gamedata 目录。\n3. 根据提示检查数据和运行界面，再启动游戏。\n导入 .pal4save 只处理存档。校验失败请先验证原版文件完整性。\n发布页及支持群见「关于」。",
+  "cards":[
+    ["play","进入游戏主菜单"],
+    ["settings","画质、操作与辅助功能"],
+    ["importData","选择 .pal4data 数据包"],
+    ["importSaves","选择 .pal4save 存档包"]
+  ],
+  "desktopData":["chooseData","定位正版游戏的 gamedata"],
+  "footer":["aboutLabel","helpLabel","exitLabel"],
+  "themeLabels":["跟随系统","浅色","深色"],
+  "themeAuto":"Auto",
+  "colors":{
+    "dark":{
+      "background":"0e1117","panel":"13171f","border":"303c4c","primary":"1a5c73",
+      "hover":"217894","pressed":"1a4f63","accent":"4de0db","text":"f3f6fb",
+      "muted":"acbacb","warning":"ff9759","warningPanel":"39251e","warningPulse":"583422",
+      "onPrimary":"ffffff","onHover":"ffffff","onAccent":"10272c"
+    },
+    "light":{
+      "background":"eff5f8","panel":"ffffff","border":"b9cdd6","primary":"12647b",
+      "hover":"167189","pressed":"104b61","accent":"006b70","text":"152c38",
+      "muted":"455e6c","warning":"943309","warningPanel":"fff5e9","warningPulse":"ffd7b5",
+      "onPrimary":"ffffff","onHover":"ffffff","onAccent":"ffffff"
+    }
+  },
+  "pulseMs":2500,
+  "layout":{
+    "width":1280,"height":720,
+    "titleBox":[72,30,560,56],"disclaimerBox":[72,91,1136,36],
+    "versionBox":[698,30,300,56],"themeBox":[1014,29,114,58],"updateBox":[1144,26,64,64],
+    "card":[72,154,556,112],"columnGap":24,"rowGap":20,
+    "statusBox":[72,418,1136,70],"crashBox":[72,500,1136,80],
+    "footer":[72,608,368,76],"footerGap":16
+  }
+}

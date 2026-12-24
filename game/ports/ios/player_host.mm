@@ -4,7 +4,6 @@
 
 #include "../apple/apple_player.h"
 #include "ios_window.h"
-#include "core/launcher/data_import.h"
 #include <SDL_syswm.h>
 #include <stdio.h>
 #include <stdexcept>
@@ -26,16 +25,6 @@ void WaitForActiveScene() {
         @autoreleasepool {
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
         }
-    }
-}
-
-std::string PathKey(std::string_view component, bool fromDisk) {
-    @autoreleasepool {
-        NSString *text = [[NSString alloc] initWithBytes:component.data() length:component.size()
-                                              encoding:NSUTF8StringEncoding];
-        NSString *nfc = text.precomposedStringWithCanonicalMapping;
-        if (!nfc || (!fromDisk && component != nfc.UTF8String)) return {};
-        return nfc.lowercaseString.UTF8String;
     }
 }
 
@@ -94,13 +83,8 @@ public:
         // A self-contained build reads assets in place. Never point the
         // importer, save writes or backup settings at the signed bundle.
         const auto bundled = fs::path(NSBundle.mainBundle.resourcePath.fileSystemRepresentation) / "PAL4Data";
-        locations = {bundled, root / "save", PathKey};
-        if (pal4::launcher::DataReady(locations)) return;
-
-        locations = {root / "resources", root / "save", PathKey, [](const fs::path& staged, const fs::path& dest) {
-            if (renamex_np(staged.c_str(), dest.c_str(), RENAME_EXCL) != 0)
-                throw std::runtime_error("无法安装资源，未覆盖已有文件。");
-        }};
+        locations = pal4::apple::ResourceLocations(root, bundled);
+        if (locations.root == bundled) return;
         fs::create_directories(locations.root);
         // Keep saves eligible for backup, but exclude the re-importable data.
         NSURL *data = [NSURL fileURLWithFileSystemRepresentation:locations.root.c_str()

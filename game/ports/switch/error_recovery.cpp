@@ -34,8 +34,8 @@ template<std::size_t N> void Copy(char (&out)[N],const char* text) noexcept {
     Copy(record.artifact_sha256,artifact);Copy(record.message,text);
     if(dump){record.error_descriptor=dump->error_desc;record.pc=dump->pc.x;
         record.lr=dump->lr.x;record.sp=dump->sp.x;record.fault_address=dump->far.x;}
-    // NextLoad is armed before gameplay. Even a second fault while collecting
-    // evidence can return directly through the already configured loader.
+    // Never call loader APIs in a damaged process. Only a development probe
+    // has a preconfigured next load; a player exits normally to its loader.
     record.handoff_result=handoff_result;
     // Dedicated raw FS handles avoid newlib FILE/iostream locks that might be
     // held by the failed thread. A failed write does not cancel loader return.
@@ -49,13 +49,13 @@ void Terminate() noexcept {Recover(pal4::dev::RecoveryKind::terminate,"std::term
 void AbortSignal(int) {Recover(pal4::dev::RecoveryKind::abort_signal,"SIGABRT",nullptr);}
 }
 namespace pal4::dev {
-void InitializeErrorRecovery(const char* version) noexcept {
+void InitializeErrorRecovery(const char* version,bool armDevLauncher) noexcept {
     if(initialized)return;
     initialized=true;
     Copy(build_version,version);
     std::set_terminate(Terminate);std::signal(SIGABRT,AbortSignal);
     struct stat info{};
-    if(envHasNextLoad() && stat(launcher_path,&info)==0 && S_ISREG(info.st_mode))
+    if(armDevLauncher && envHasNextLoad() && stat(launcher_path,&info)==0 && S_ISREG(info.st_mode))
         handoff_result=envSetNextLoad(launcher_path,launcher_path);
     launcher_ready=R_SUCCEEDED(handoff_result);
     if(R_SUCCEEDED(fsOpenSdCardFileSystem(&recovery_fs))){
@@ -64,8 +64,11 @@ void InitializeErrorRecovery(const char* version) noexcept {
         (void)fsFsCreateDirectory(&recovery_fs,"/switch/pal4-test");
         (void)fsFsCreateDirectory(&recovery_fs,"/switch/pal4-test/logs");
         (void)fsFsCreateFile(&recovery_fs,"/switch/pal4-test/logs/last-recovery.bin",sizeof(RecoveryRecord),0);
+        // Check before opening for write: SD volumes may deny concurrent
+        // opens. A normal run must preserve the file's crash timestamp.
+        const bool sized=stat(recovery_path,&info)==0 && info.st_size==sizeof(RecoveryRecord);
         if(R_SUCCEEDED(fsFsOpenFile(&recovery_fs,"/switch/pal4-test/logs/last-recovery.bin",FsOpenMode_Write,&recovery_file))){
-            file_ready=R_SUCCEEDED(fsFileSetSize(&recovery_file,sizeof(RecoveryRecord)));
+            file_ready=sized || R_SUCCEEDED(fsFileSetSize(&recovery_file,sizeof(RecoveryRecord)));
             if(!file_ready)fsFileClose(&recovery_file);
         }
     }
@@ -94,7 +97,7 @@ extern "C" {
 alignas(16) unsigned char __nx_exception_stack[64*1024];
 std::uint64_t __nx_exception_stack_size=sizeof(__nx_exception_stack);
 void __libnx_exception_handler(ThreadExceptionDump* dump){Recover(pal4::dev::RecoveryKind::cpu_exception,"CPU exception",dump);}
-#ifdef __SWITCH__
+#if defined(__SWITCH__) && !defined(PAL4_SWITCH_VERSION)
 // libnx calls this after default services, before game static constructors.
 void userAppInit(){pal4::dev::InitializeErrorRecovery(PAL4_TEST_VERSION);}
 #endif

@@ -188,6 +188,27 @@ int main(int argc,char** argv) {
             EffectObjectCounts objects;
             EffectPlayback playback([](auto)->EffectPlan{throw std::logic_error("unexpected 3040 effect");},
                                     textures,particle_random,particles,objects);
+            // Synthetic motion images can fall inside the system allocator's
+            // address range. Place the first tree header (after the 4-byte nil)
+            // on each field touched by the attachment and retirement facades.
+            for(const auto offset : {808u, 824u, 832u, 840u, 844u, 848u}) {
+                CombatActorRegistry actors;
+                const auto actor=actors.Register(monster);
+                constexpr auto image=0x10001000u;
+                ObjectMemory memory(ObjectMemoryLimits{image+offset-4u});
+                {
+                    CombatActorEffectOwner effects(actors,playback,router,memory);
+                    auto& cleanup=effects.Cleanup(actor,image);
+                    const auto head=cleanup.ReadWord(image+840u);
+                    Check(cleanup.ReadWord(head)==head && cleanup.ReadWord(head+4u)==cleanup.NilNode()
+                          && cleanup.ReadWord(head+8u)==head && cleanup.ReadWord(image+848u)==0u,
+                          "empty dynamic tree aliased a motion field");
+                    cleanup.WriteWord(head,head);
+                    cleanup.WriteWord(head+4u,cleanup.NilNode());
+                    cleanup.WriteWord(head+8u,head);
+                }
+                actors.Unregister(actor);
+            }
             const auto saved=random;
             for (const int poison : {17006,17007,17008,17009,17010,0}) {
                 StatEvents events;
@@ -464,6 +485,39 @@ int main(int argc,char** argv) {
                         else dynamic_monster.SetCurrentPropertyWord(word,before);
                     }
                 }
+                random=saved_random;
+                // 7685..7687 combine elemental and status immunities. Their
+                // original 9100 records use assignment, not additive bonuses.
+                const auto verify_immunities=[&](auto& model,unsigned actor,const char* event_a,const char* event_b){
+                    for(unsigned skill=7668u;skill<=7678u;++skill){
+                        const bool elemental=skill<7673u;
+                        const auto channel=skill-(elemental?7667u:7672u);
+                        const auto word=(elemental?36u:42u)+channel;
+                        const auto original=model.CurrentPropertyWord(word);
+                        constexpr auto previous=std::bit_cast<std::uint32_t>(.25f);
+                        model.SetCurrentPropertyWord(word,previous);
+                        auto expected=model.ActorState().current;
+                        expected[word]=std::bit_cast<std::uint32_t>(1.f);
+                        unsigned changes{};
+                        const auto sub=router.Subscribe(router.Key(elemental?event_a:event_b),1u,
+                            [&](std::uint32_t token){
+                                const auto payload=dynamic.ReadEventPayload(token);
+                                Check(payload.size()==3u && payload[0]==0x20000000u+actor*0x1000u+716u &&
+                                      payload[1]==channel && payload[2]==previous &&
+                                      model.CurrentPropertyWord(word)==expected[word],"incorrect immunity change event");
+                                ++changes;
+                            });
+                        dynamic.ProcessSkill(skill,actor,actor,actor);
+                        Check(model.ActorState().current==expected && changes==1u,"immunity assignment changed the wrong word");
+                        // Prescription 8083 grants 7034, another seal immunity setter.
+                        dynamic.ProcessSkill(skill==7674u?7034u:skill,actor,actor,actor);
+                        Check(model.ActorState().current==expected && changes==1u,"unchanged immunity notified twice");
+                        Check(router.Unsubscribe(sub),"immunity observer was lost");
+                        model.SetCurrentPropertyWord(word,original);
+                    }
+                };
+                verify_immunities(dynamic_monster,first,"me_immunity_a_changed","me_immunity_b_changed");
+                verify_immunities(dynamic_player,second,"re_immunity_a_changed","re_immunity_b_changed");
                 random=saved_random;
                 // The actual recovery record must preview on copies without changing live stats.
                 const auto recovery_player_before = dynamic_player.ActorState().current;

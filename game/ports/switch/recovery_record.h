@@ -41,11 +41,8 @@ inline std::string RecoveryJsonText(const char* text) {
     }
     return out+'"';
 }
-inline std::string ReadRecoveryJson(const char* path=recovery_path) {
-    RecoveryRecord record;
-    std::ifstream file(path,std::ios::binary);
-    if(!file.read(reinterpret_cast<char*>(&record),sizeof(record)) || !ValidRecovery(record))
-        return "{\"available\":false}";
+inline std::string RecoveryJson(const RecoveryRecord& record) {
+    if(!ValidRecovery(record))return "{\"available\":false}";
     std::ostringstream out;
     out<<"{\"available\":true,\"kind\":"<<static_cast<unsigned>(record.kind)
        <<",\"handoff_result\":"<<record.handoff_result<<",\"build\":"<<RecoveryJsonText(record.build)
@@ -55,5 +52,11 @@ inline std::string ReadRecoveryJson(const char* path=recovery_path) {
        <<"\",\"lr\":\"0x"<<record.lr<<"\",\"sp\":\"0x"<<record.sp
        <<"\",\"fault_address\":\"0x"<<record.fault_address<<"\"}";
     return out.str();
+}
+inline std::string ReadRecoveryJson(const char* path=recovery_path) {
+    RecoveryRecord record;
+    std::ifstream file(path,std::ios::binary);
+    if(!file.read(reinterpret_cast<char*>(&record),sizeof(record)))return "{\"available\":false}";
+    return RecoveryJson(record);
 }
 }

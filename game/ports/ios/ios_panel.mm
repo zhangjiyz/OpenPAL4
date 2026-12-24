@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #include "../apple/apple_player.h"
+#include "../apple/story_speed_hint.h"
 #include "core/session/party_debug_actions.h"
 #include <SDL_syswm.h>
 #include <algorithm>
@@ -8,7 +9,6 @@
 #include <vector>
 
 namespace pal4::vulkan { std::uint32_t AndroidPresentedFrameCount() noexcept; }
-namespace pal4::sdl_game { AppleGameSettings appleSettings; }
 
 using namespace pal4::sdl_game;
 namespace {
@@ -232,6 +232,7 @@ bool Enabled(Item item) {
 // story fast-forward. Releasing a submitted movie skip must not erase the request.
 @interface PAL4HoldButton : UIControl {
     NSTimeInterval _start;
+    StorySpeedHint _hint;
     CGFloat _progress;
     BOOL _holding, _submitted;
     UILabel *_label;
@@ -261,6 +262,9 @@ bool Enabled(Item item) {
     _submitted = NO;
     _label.text = movie ? @"跳过" : @"10×";
     _label.font = [UIFont boldSystemFontOfSize:movie ? 16 : 19];
+    _label.transform = movie ? CGAffineTransformIdentity : CGAffineTransformMakeScale(.5,.5);
+    _label.alpha = movie ? 1 : 0;
+    [self setNeedsDisplay];
     self.accessibilityLabel = movie ? @"长按跳过影片" : @"按住以十倍速推进剧情";
 }
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
@@ -270,6 +274,10 @@ bool Enabled(Item item) {
     if (_submitted || (!_movie && !state.story)) return NO;
     _start = NSProcessInfo.processInfo.systemUptime;
     _holding = YES;
+    if (!_movie) {
+        _label.alpha = 1;
+        [self setNeedsDisplay];
+    }
     return YES;
 }
 - (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
@@ -278,6 +286,7 @@ bool Enabled(Item item) {
     return NO;
 }
 - (void)resetPress {
+    if (_holding && !_movie) _hint.Reveal(NSProcessInfo.processInfo.systemUptime);
     _holding = NO;
     _progress = 0;
     state.fast = false;
@@ -286,6 +295,13 @@ bool Enabled(Item item) {
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self resetPress]; }
 - (void)cancelTrackingWithEvent:(UIEvent *)event { [self resetPress]; }
 - (void)updateAt:(NSTimeInterval)now {
+    if (!_movie && !self.hidden && !_holding) {
+        const CGFloat opacity = _hint.Opacity(now);
+        if (_label.alpha != opacity) {
+            _label.alpha = opacity;
+            [self setNeedsDisplay];
+        }
+    }
     if (!_holding || _submitted || state.fast) return;
     _progress = std::clamp((now-_start)/HoldSeconds, 0., 1.);
     if (_progress >= 1) {
@@ -299,6 +315,14 @@ bool Enabled(Item item) {
     [self setNeedsDisplay];
 }
 - (void)drawRect:(CGRect)rect {
+    // Only scale and fade the artwork. An invisible UIControl wouldn't hit-test.
+    if (!_movie) {
+        if (_label.alpha <= 0) return;
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSetAlpha(context, _label.alpha);
+        CGContextTranslateCTM(context, HoldSize / 4, HoldSize / 4);
+        CGContextScaleCTM(context, .5, .5);
+    }
     CGRect ring = CGRectInset(self.bounds,3,3);
     UIBezierPath *circle = [UIBezierPath bezierPathWithOvalInRect:ring];
     [Color((_submitted || state.fast) ? 0xeb4a341d : 0xd01c2028) setFill];

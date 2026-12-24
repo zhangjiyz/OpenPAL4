@@ -92,6 +92,52 @@ void CheckIntegerBinaryOpcode(std::uint8_t opcode,std::int32_t left,std::int32_t
     if(expected)Check(state==ScriptState::finished && globals[0]==*expected,"legacy binary integer result");
     else Check(state==ScriptState::failed && globals[0]==0,"legacy invalid integer division did not trap");
 }
+void CheckQ06Distance(float scale,std::optional<float> expected) {
+    // (2.5 - 5.5) * 50 / (sqrt(3 * 3 + 4 * 4) * scale).
+    // Scale by +/-0 to exercise the original VM's raw-word zero check.
+    const auto bits=[](float value){return std::bit_cast<std::uint32_t>(value);};
+    auto module=std::make_shared<CsbModule>();CsbFunction function;
+    function.name="Main";function.result.token=69;
+    function.instructions={{0,0,2,8,bits(2.5f)},{8,8,105,8,bits(5.5f)},
+        {16,16,2,8,bits(50.f)},{24,24,35,4,0},
+        {28,28,2,8,bits(3.f)},{36,36,2,8,bits(3.f)},{44,44,35,4,0},
+        {48,48,2,8,bits(4.f)},{56,56,2,8,bits(4.f)},{64,64,35,4,0},
+        {68,68,33,4,0},{72,72,97,8,static_cast<std::uint32_t>(-48)},
+        {80,80,88,4,0},{84,84,2,8,bits(scale)},{92,92,35,4,0},
+        {96,96,36,4,0},{100,100,100,8,static_cast<std::uint32_t>(-1)},{108,108,13,6,0}};
+    module->functions.push_back(std::move(function));ScriptGlobals globals{};
+    StringAllocationHost host;CsbExecution execution(module,"Main",globals,host);
+    const auto state=execution.Execute();
+    if(expected)Check(state==ScriptState::finished && globals[0]==std::bit_cast<std::int32_t>(*expected),
+        "Q06 float arithmetic or sqrtf result");
+    else Check(state==ScriptState::failed && execution.Error().find("float divide by zero")!=std::string::npos,
+        "Q06 float division by +0 should trap");
+}
+void CheckQ06Walk(std::shared_ptr<const CsbModule> module) {
+    struct Host final:IScriptServices {
+        // A 3,-4 displacement from Q06's center must become 33,-44 after walking.
+        static constexpr float X(){return std::bit_cast<float>(0x466b9c06u);}
+        static constexpr float Z(){return std::bit_cast<float>(0xc5c18661u);}
+        std::vector<int> calls;
+        ScriptResponse Invoke(const ScriptCall& call) override {
+            calls.push_back(call.system_id);
+            if(call.system_id==191)return {X()+3.f,false};
+            if(call.system_id==193)return {Z()-4.f,false};
+            if(call.system_id==259) {
+                Check(call.arguments==std::vector<ScriptValue>{X()+33.f,283.f,Z()-44.f,true},
+                    "unexpected Q06 walk target");
+                return {{},true};
+            }
+            return {};
+        }
+    } host;
+    ScriptGlobals globals{};globals[0]=71400;
+    CsbExecution execution(module,"func7002",globals,host,DecodeGbk);
+    Check(execution.Execute()==ScriptState::suspended && execution.PauseReason()==ScriptPause::service &&
+          host.calls==std::vector<int>{74,55,191,193,56,259},"Q06 did not reach walk service");
+    Check(execution.Execute()==ScriptState::finished && host.calls==std::vector<int>{74,55,191,193,56,259,75},
+          "Q06 did not unlock player after walk");
+}
 void CheckM11IntToFloat(std::int32_t input,std::uint32_t expected_bits) {
     auto module=std::make_shared<CsbModule>();
     CsbFunction function;function.name="Main";function.result.token=69;function.stack_slots=1;
@@ -223,6 +269,11 @@ void CheckModuleInitialization() {
 }
 int main(int argc,char** argv){
     try {
+        if(argc==3 && std::string_view(argv[2])=="--q06-walk") {
+            std::ifstream input(argv[1],std::ios::binary);PackageReader package(input);
+            CheckQ06Walk(std::make_shared<const CsbModule>(ReadCsb(package.Read("Q06.csb"))));
+            std::cout<<"original Q06 func7002 walk passed at story 71400\n";return 0;
+        }
         if(argc==3 && std::string_view(argv[2])=="--q04-init") {
             std::ifstream input(argv[1],std::ios::binary);PackageReader package(input);
             auto module=std::make_shared<const CsbModule>(ReadCsb(package.Read("Q04.csb")));
@@ -300,6 +351,9 @@ int main(int argc,char** argv){
         CheckM11IntToFloat(INT32_MIN,0xcf000000u);
         CheckM11IntToFloat(INT32_MAX,0x4f000000u);
         CheckWineDoubleArithmetic();
+        CheckQ06Distance(1.f,-30.f);
+        CheckQ06Distance(0.f,std::nullopt);
+        CheckQ06Distance(-0.f,std::bit_cast<float>(0x7f800000u));
         CheckStringConcatOperandOrder();
         CheckDoubleCameraPitchExpression(29.5f,22.5f);
         CheckDoubleCameraPitchExpression(3.25f,-3.75f);

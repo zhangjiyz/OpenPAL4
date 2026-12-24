@@ -43,6 +43,8 @@ public:
     virtual bool HasSurface() const noexcept { return true; }
     virtual void SetUncappedPresentation(bool enabled) = 0;
     virtual VkPresentModeKHR presentationMode() const noexcept = 0;
+    // Effective sampler limit enabled on this logical device, fixed at creation.
+    virtual float sceneAnisotropy() const noexcept { return 1.f; }
     virtual void WaitIdle() = 0;
     virtual void WaitFrameSubmission() = 0;
 

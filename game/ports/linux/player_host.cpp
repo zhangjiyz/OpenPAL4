@@ -15,6 +15,10 @@ fs::path UserDir(const char* variable, const char* fallback) {
 }
 class LinuxPlayerHost final : public PlayerHost {
 public:
+    bool OpenTitleSettingsAtStartup() const override {
+        const auto* value = std::getenv("PAL4_LAUNCHER_SETTINGS");
+        return value && std::string_view(value) == "1";
+    }
     bool AcceptArgument(std::string_view arg) const override { return arg == "--play"; }
     PlayerStartupDefaults Defaults() const override {
         PlayerStartupDefaults result;

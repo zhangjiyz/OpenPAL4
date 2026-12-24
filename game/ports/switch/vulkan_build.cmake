@@ -25,6 +25,7 @@ set(pal4_shader_compiler "${PAL4_GLSLANG}" -V --target-env vulkan1.2)
 set(pal4_shader_include -x)
 include(../../app/sdl/global_state.cmake)
 include(../../app/sdl/vulkan_player.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../launcher/build_info.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../../tools/portable/switch_capture.cmake")
 
 function(pal4_add_switch_vulkan_game)
@@ -34,19 +35,27 @@ function(pal4_add_switch_vulkan_game)
     target_link_libraries(pal4_chapter_combat_audio PRIVATE SDL2::SDL2)
     target_compile_options(OpenAL PRIVATE -ftls-model=local-exec)
     add_executable(pal4_switch_vulkan_game)
+    pal4_launcher_build_info(pal4_switch_vulkan_game)
     pal4_add_sdl_vulkan_player(pal4_switch_vulkan_game)
+    set(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../..")
+    target_include_directories(pal4_switch_vulkan_game PRIVATE "${root}" "${root}/game")
     target_sources(pal4_switch_vulkan_game PRIVATE
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/vulkan_player_host.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/launcher.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/switch_update.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/switch_data_import.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../core/launcher/update_manifest.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../core/launcher/data_import.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/error_recovery.cpp"
+        "${root}/launcher/ports/switch/launcher.cpp"
+        "${root}/launcher/ports/switch/switch_update.cpp"
+        "${root}/launcher/ports/switch/switch_data_import.cpp"
+        "${root}/launcher/core/update/update_manifest.cpp"
+        "${root}/launcher/core/import/data_import.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/feedback_upload.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/vulkan_title_settings_platform.cpp")
     target_link_libraries(pal4_switch_vulkan_game PRIVATE curl z nx Freetype::Freetype)
     set_target_properties(pal4_switch_vulkan_game PROPERTIES SUFFIX ".elf")
-    set(switch_game_version "0.1.3")
+    pal4_read_port_version(switch switch_game_version)
+    string(LENGTH "${switch_game_version}" version_length)
+    if(version_length GREATER 15)
+        message(FATAL_ERROR "Switch port version does not fit the NACP display version")
+    endif()
     set(PAL4_SWITCH_UPDATE_REPO "betesla/OpenPAL4" CACHE STRING "Gitee owner/repo for Switch update releases")
     if(PAL4_SWITCH_UPDATE_REPO AND NOT PAL4_SWITCH_UPDATE_REPO MATCHES "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         message(FATAL_ERROR "PAL4_SWITCH_UPDATE_REPO must be a Gitee owner/repo slug")
@@ -85,6 +94,7 @@ function(pal4_add_switch_vulkan_game)
     # Existing HOME icons request this legacy filename, not the game's NRO.
     # Send both paths to one updatable launcher without embedding a second copy.
     add_executable(pal4_switch_home_entry "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/home_entry.cpp")
+    target_include_directories(pal4_switch_home_entry PRIVATE "${root}")
     target_compile_features(pal4_switch_home_entry PRIVATE cxx_std_20)
     target_link_libraries(pal4_switch_home_entry PRIVATE nx)
     set_target_properties(pal4_switch_home_entry PROPERTIES SUFFIX ".elf")

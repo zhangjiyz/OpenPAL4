@@ -83,6 +83,17 @@ int main()try{
     const auto prior=std::filesystem::current_path();std::filesystem::current_path(directory);
     std::filesystem::create_directories("sdmc:/switch/pal4-dev");
     std::ofstream("sdmc:/switch/pal4-dev/pal4_dev_launcher.nro").put('x');
+    const auto player=fork();Check(player>=0,"fork failed");
+    if(player==0){
+        test_handoff_forbidden=true;
+        pal4::dev::InitializeErrorRecovery("integrated-player",false);
+        pal4::dev::ShutdownErrorRecovery();
+        std::_Exit(0);
+    }
+    int playerStatus{};
+    Check(waitpid(player,&playerStatus,0)==player && WIFEXITED(playerStatus) && WEXITSTATUS(playerStatus)==0,
+          "normal player exit armed HOME forwarder");
+    Check(pal4::dev::ReadRecoveryJson()=="{\"available\":false}","normal exit created a crash");
     Run(pal4::dev::RecoveryKind::application,true,"SD write failure",false,false,true);
     Run(pal4::dev::RecoveryKind::application);Run(pal4::dev::RecoveryKind::terminate);
     Run(pal4::dev::RecoveryKind::abort_signal);Run(pal4::dev::RecoveryKind::cpu_exception);
@@ -96,5 +107,5 @@ int main()try{
     auto invalid=pal4::dev::RecoveryRecord{};invalid.kind=pal4::dev::RecoveryKind::application;
     invalid.bytes=0;Check(!pal4::dev::ValidRecovery(invalid),"corrupt record accepted");
     std::filesystem::current_path(prior);std::filesystem::remove_all(directory);
-    std::cout<<"10 recovery process contracts passed: SD write failure, managed, terminate, abort, CPU hook, no-loader, UTF-8, rejected handoff, worker, missing launcher\n";
+    std::cout<<"11 recovery process contracts passed: normal exit, SD write failure, managed, terminate, abort, CPU hook, no-loader, UTF-8, rejected handoff, worker, missing launcher\n";
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

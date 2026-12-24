@@ -78,7 +78,7 @@ def publish(remote, sha, manifest, assets):
     tag = manifest["tag"]
     title = "OpenPAL4 Switch " + manifest["versionName"]
     body = (manifest["releaseNotes"] + "\n\n"
-            "已安装：在中文启动器选择「检查更新」，下载并确认安装。\n"
+            "已安装：在启动器选择右上角的下载图标（旧版选择「检查更新」），下载并确认安装。\n"
             "首次安装：将 .nro 改名为 pal4_vulkan.nro，放在 sdmc:/switch/pal4-vulkan/，"
             "从 hbmenu 打开并导入自己制作的 .pal4data。不含原版游戏资源。\n\n"
             "Source: " + sha)
@@ -119,19 +119,20 @@ def publish(remote, sha, manifest, assets):
 
 class PublicDownload(urllib.request.HTTPRedirectHandler):
     """Mirror the installed Switch launcher's allowed Gitee redirect paths."""
-    def __init__(self, remote, filename):
+    def __init__(self, remote, filename, raw_path=None):
         self.remote = remote
         self.filename = filename
+        self.raw_path = raw_path
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urllib.parse.urlsplit(newurl)
         if parsed.scheme != "https" or parsed.fragment:
             raise ValueError("Untrusted release redirect")
-        if self.remote == GITHUB:
+        if self.raw_path is not None:
+            allowed = (self.remote == GITEE and parsed.netloc == "raw.giteeusercontent.com" and
+                       parsed.path == f"/{REPO}/raw/{self.raw_path}")
+        elif self.remote == GITHUB:
             allowed = parsed.netloc == "release-assets.githubusercontent.com"
-        elif self.filename is None:
-            allowed = (parsed.netloc == "raw.giteeusercontent.com" and
-                       parsed.path == f"/{REPO}/raw/switch-update/latest.json")
         else:
             name = re.escape(self.filename)
             allowed = ((parsed.netloc == "gitee.com" and not parsed.query and
@@ -143,14 +144,14 @@ class PublicDownload(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def verify_public(remote, manifest, file, *, index=False):
+def verify_public(remote, manifest, file, *, raw_path=None):
     base = remote.removesuffix(".git")
-    if index:
-        url = (base + "/raw/switch-update/latest.json" if remote == GITEE else
-               f"https://raw.githubusercontent.com/{REPO}/switch-update/latest.json")
+    if raw_path:
+        url = (base + "/raw/" + raw_path if remote == GITEE else
+               f"https://raw.githubusercontent.com/{REPO}/{raw_path}")
     else:
         url = f"{base}/releases/download/{manifest['tag']}/{file.name}"
-    handlers = [PublicDownload(remote, None if index else file.name)]
+    handlers = [PublicDownload(remote, file.name, raw_path)]
     if remote == GITEE:
         ca = Path(__file__).resolve().parents[2] / "game/ports/switch/certs/TrustAsia_TLS_RSA_Root_CA.pem"
         handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca)))

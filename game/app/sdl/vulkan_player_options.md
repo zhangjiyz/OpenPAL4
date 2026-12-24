@@ -16,7 +16,20 @@ settings byte mirrors it. The enabled form uses bit 2 of the options word
 at byte 12 in the 64-byte P4ST v6 or v7 file; v1–v5 load with this flag clear.
 Without a quality override, disabling the music option writes v5 again.
 
-**设置 → 显示 → 画质档** is shared by all three VK platforms, including
+**设置 → 显示 → 帧率上限 / 各向异性过滤** are shared by the SDL/Vulkan
+player on Windows VK, Linux, macOS, iOS, Android and Switch. Apply and
+restart the game to use them. Android uses the launcher's display preferences;
+other hosts use `pal4-render.cfg` in the local settings directory, not P4ST
+or individual saves. Missing or invalid values use the defaults.
+
+- **不限制** (default), **30**, **60**, **90**, **120 FPS**: limit presentation
+  only. The software cap does not override VSync or the display refresh rate.
+- **关闭** (default), **2×**, **4×**, **8×**, **16×**: apply anisotropy to
+  linear-filtered scene materials only. Unsupported devices retain normal
+  filtering; smaller limits clamp the active value, not the saved preference.
+  The runtime log reports requested and active values at startup.
+
+**设置 → 显示 → 画质档** is shared by the VK platforms, including
 devices whose display mode is managed by the system. With no explicit choice
 (P4ST v1–v6), Android uses **流畅远景** and other platforms use **完整远景**.
 Applying a changed GraphicsQuality row writes v7: bit 3 of the options word

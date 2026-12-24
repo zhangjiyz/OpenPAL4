@@ -1,9 +1,9 @@
 #pragma once
 #include "recovery_record.h"
 namespace pal4::dev {
-// Call before SDL/game owners are constructed. Pre-arms the loader return to
-// Dev Launcher; normal game cleanup still runs on ordinary exits.
-void InitializeErrorRecovery(const char* version) noexcept;
+// Only the standalone development probe pre-arms return to Dev Launcher.
+// The integrated launcher shares the player NRO and must not reload on exit.
+void InitializeErrorRecovery(const char* version,bool armDevLauncher=true) noexcept;
 bool ErrorRecoveryAvailable() noexcept;
 void SetRecoveryArtifact(int argc,char** argv) noexcept;
 void ShutdownErrorRecovery() noexcept;

@@ -1,8 +1,9 @@
 #include "../../app/sdl/player_host.h"
 #include "dev_control.h"
 #include "vulkan_shader_paths.h"
-#include "launcher.h"
-#include "launch_policy.h"
+#include "error_recovery.h"
+#include "launcher/ports/switch/launcher.h"
+#include "launcher/ports/switch/launch_policy.h"
 
 #include <switch.h>
 
@@ -121,6 +122,10 @@ int RunPlayerHost(int argc, char** argv, RunPlayer run) {
             if(choice!=0) return 0;
             launcherShown=true;
         }
+        // Let the launcher read the previous record before opening the fatal
+        // writer. HOME now forwards to this very NRO: never pre-arm a loop.
+        pal4::dev::InitializeErrorRecovery(PAL4_SWITCH_VERSION, false);
+        pal4::dev::SetRecoveryArtifact(argc, argv);
         // The game control listener must never run during launcher setup or
         // an NRO handoff: the old code mapping disappears on the next load.
         if (network)
@@ -145,6 +150,7 @@ int RunPlayerHost(int argc, char** argv, RunPlayer run) {
     const bool returnToLauncher = handoff && ((control && control->ReturnRequested()) ||
                                               (!launcherShown && !artifact.empty()));
     control.reset();
+    pal4::dev::ShutdownErrorRecovery();
     if (returnToLauncher && R_FAILED(envSetNextLoad(pal4::dev::launcher_path, pal4::dev::launcher_path))) {
         std::cerr << "PAL4: development launcher handoff failed\n";
         return 1;

@@ -92,6 +92,39 @@ void Run(Rml::Context& c,const std::string& assets){
  systemView->SetApplyResult(true,"");
  systemView->Key(PlayerSettingsKey::close);
  Check(systemView->TakeClose() && !systemView->Visible(),"controller back did not close system-managed settings");
+
+ // Isolated display-group regression: preserve the baseline above while
+ // exercising the two restart-only choices on app and system display owners.
+ const PlayerSettingOption frame{"FrameRateLimit","Display","帧率上限",{"不限制","30","60","90","120"},0};
+ const PlayerSettingOption filter{"Anisotropy","Display","各向异性过滤",{"关闭","2×","4×","8×","16×"},0};
+ for(const auto dimensions:{Rml::Vector2i{800,600},Rml::Vector2i{640,360}}){
+  c.SetDimensions(dimensions);
+  for(const auto owner:{pal4::rmlui::DisplaySettingsOwnership::app,pal4::rmlui::DisplaySettingsOwnership::system}){
+   auto extra=pal4::rmlui::CreatePlayerSettingsView(c,assets,owner);
+   extra->Configure({}, {quality,frame,filter});extra->Show(current,modes);extra->Draw(0);
+   auto& region=Find(c,"SettingsRows");auto& bottom=Find(c,"NextAnisotropy");
+   const auto top=region.GetAbsoluteOffset(Rml::BoxArea::Content).y;
+   const auto y=bottom.GetAbsoluteOffset(Rml::BoxArea::Border).y;
+   Check(y>=top && y+bottom.GetBox().GetSize(Rml::BoxArea::Border).y<=top+region.GetClientHeight()+1,
+         "new display options do not fit the viewport");
+   Click(c,*extra,"NextFrameRateLimit");Click(c,*extra,"NextAnisotropy");
+   Check(extra->Options()[1].value==1 && extra->Options()[2].value==1,"new display pointer controls failed");
+   Click(c,*extra,"ApplySettings");Check(extra->TakeApplyRequest().has_value(),"new display options did not apply");
+   extra->SetApplyResult(true,"");extra->Hide();c.Update();
+  }
+ }
+ // More rows than the viewport should scroll with keyboard/controller focus.
+ c.SetDimensions({800,600});
+ auto scrollView=pal4::rmlui::CreatePlayerSettingsView(c,assets);
+ scrollView->Configure({}, {quality,frame,filter,{"Extra1","Display","Extra 1",{"Off","On"},0},
+                           {"Extra2","Display","Extra 2",{"Off","On"},0},
+                           {"Extra3","Display","Extra 3",{"Off","On"},0}});
+ scrollView->Show(current,modes);scrollView->Draw(0);
+ for(int i=0;i<10;++i)scrollView->Key(PlayerSettingsKey::next);
+ c.Update();Check(Find(c,"SettingsRows").GetScrollTop()>0,"controller focus did not scroll overflowing rows");
+ scrollView->Key(PlayerSettingsKey::increase);
+ Check(scrollView->Options().back().value==1,"scrolled controller option did not change");
+ scrollView->Hide();c.Update();
 }
 }
 int main(int argc,char** argv){Renderer renderer;Rml::SystemInterface system;bool initialized=false;try{Fixture fixture;Check(argc==1||argc==2,"usage: settings-tests [assets]");Rml::SetRenderInterface(&renderer);Rml::SetSystemInterface(&system);Check(Rml::Initialise(),"RmlUi init");initialized=true;auto* c=Rml::CreateContext("settings",{800,600});Check(c,"RmlUi context");Run(*c,argc==2?std::filesystem::absolute(argv[1]).generic_string():fixture.path.generic_string());Rml::RemoveContext("settings");Rml::Shutdown();initialized=false;std::cout<<"PASS settings tabs, retained drafts, monitor, disabled options, apply/retry and responsive pointer\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';if(initialized)Rml::Shutdown();return 1;}}

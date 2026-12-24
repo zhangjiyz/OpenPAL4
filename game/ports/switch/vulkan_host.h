@@ -3,13 +3,14 @@
 #define VK_USE_PLATFORM_VI_NN
 #endif
 #include "../../render/vulkan/vulkan_host.h"
+#include "../../render/vulkan/render_preferences.h"
 #include <memory>
 namespace pal4::switch_game {
 // Borrows libnx's default NWindow, which must remain alive until destruction.
 // The host owns its instance, device, surface, swapchain and synchronization.
 class VulkanHost final : public vulkan::Host {
 public:
-    VulkanHost();
+    explicit VulkanHost(vulkan::RenderPreferences preferences = {});
     ~VulkanHost() override;
     bool BeginFrame() override;
     void SubmitAndPresent() override;
@@ -21,6 +22,7 @@ public:
     void WaitFrameSubmission() override;
     void SetUncappedPresentation(bool) override;
     VkPresentModeKHR presentationMode() const noexcept override;
+    float sceneAnisotropy() const noexcept override;
     // Current (or most recently selected) scene slot.
     std::uint32_t frameSlot() const noexcept override;
     std::uint32_t frameSlotCount() const noexcept override { return kFrameSlotCount; }

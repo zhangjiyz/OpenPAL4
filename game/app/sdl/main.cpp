@@ -54,6 +54,7 @@
 #include "ui/rmlui/views/viewport.h"
 #include "ui/rmlui/views/player_settings_view.h"
 #include "vulkan_player_options.h"
+#include "render_preference_store.h"
 #include "vulkan_title_settings_platform.h"
 #include "../../ui/rmlui/rmlui_title_cast.h"
 #include "../../ui/rmlui/rmlui_title_quiz.h"
@@ -333,8 +334,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
         if(!o.material_study.empty() && !o.material_export)fragmentShader=host.ShaderPath("material_study.frag.spv");
 #endif
         const auto uiAssets=o.rmlui_data.string();auto uiReader=MakeRmlPlayerUiReader(h,o.save_root);
+        const auto renderPreferences=pal4::vulkan::LoadRenderPreferences(o.save_root);
         vulkanPlatform=std::make_unique<pal4::vulkan::SdlPlayerPlatform>(window,vertexShader,
-            fragmentShader,uiAssets,(o.logs/"rmlui-game.log").string(),uiReader);
+            fragmentShader,uiAssets,(o.logs/"rmlui-game.log").string(),uiReader,renderPreferences);
+        h.trace<<"display fps_limit="<<renderPreferences.frameRateLimit
+               <<" anisotropy="<<renderPreferences.anisotropy
+               <<" active="<<vulkanPlatform->NativeHost().sceneAnisotropy()<<std::endl;
 #if defined(__ANDROID__) || defined(__APPLE__)
         pal4::vulkan::ConfigureMainSamples(vulkanPlatform->Backend().device(),o.samples,
             [&](unsigned supported,unsigned samples){
@@ -381,6 +386,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             [&h]{return fs::path(h.game_data);},vertexShader,host.ShaderPath("combat_oldtv.frag.spv"));
 #endif
         h.trace<<"PAL4 " PAL4_TEST_VERSION " renderer="<<backend->device().info().renderer<<std::endl;
+        h.trace<<"vulkan_submission_slots="<<vulkanPlatform->NativeHost().frameSlotCount()<<std::endl;
         h.trace<<"shadow_mode="<<(o.no_shadows?"disabled":"original")<<std::endl;
 #ifdef __SWITCH__
         pal4::vulkan::Host::ResourceLimitsWriter resourceLimits;
@@ -580,6 +586,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 Mix_Volume(-1,int(std::lround(sound*MIX_MAX_VOLUME)));
             };
             VulkanPlayerOptions playerOptions(h,applyPlayerAudio,settingsPlatform->ControllerDescription());
+            playerOptions.ConfigureRendering(renderPreferences,[&](pal4::vulkan::RenderPreferences requested){
+                pal4::vulkan::SaveRenderPreferences(o.save_root,requested);
+            });
             if(host.OpenTitleSettingsAtStartup() && menu && !o.start && o.load_slot<0){
                 const auto current=settingsPlatform->Current();
                 playerSettings->Configure(settingsPlatform->Monitors(),playerOptions.Read());

@@ -7,6 +7,7 @@
     <key>CFBundleName</key><string>OpenPAL4</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${PAL4_APPLE_VERSION}</string>
+    <key>CFBundleLongVersionString</key><string>OpenPAL4 ${PAL4_APPLE_VERSION} (core ${PAL4_CORE_VERSION})</string>
     <key>CFBundleVersion</key><string>${PAL4_APPLE_BUILD}</string>
     <!-- SDL's UIKit display link requests the screen's maximum refresh rate. -->
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
@@ -35,6 +36,11 @@
         </dict>
     </dict>
     <key>LSRequiresIPhoneOS</key><true/>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>sidestore</string>
+        <string>altstore-classic</string>
+    </array>
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UTImportedTypeDeclarations</key>

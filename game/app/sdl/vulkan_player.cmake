@@ -23,15 +23,16 @@ function(pal4_add_sdl_vulkan_player target)
         "${src}/../../ui/game/ui_object_text_display.cpp"
         "${src}/../../ui/game/ui_object_panel_input.cpp")
     if(PAL4_IOS OR PAL4_DESKTOP_MACOS)
+        target_include_directories(${target} PRIVATE "${src}/../../..")
         set(apple_dir "${src}/../../ports/apple")
-        target_sources(${target} PRIVATE "${apple_dir}/apple_launcher.mm" "${apple_dir}/apple_reports.mm"
-            "${apple_dir}/apple_update.mm" "${src}/../../core/launcher/update_manifest.cpp")
+        include("${src}/../../../launcher/ports/apple/launcher.cmake")
+        pal4_add_apple_launcher(${target})
+        target_sources(${target} PRIVATE "${apple_dir}/launcher_bridge.mm" "${apple_dir}/apple_reports.mm")
+        set_source_files_properties("${apple_dir}/launcher_bridge.mm" "${apple_dir}/apple_reports.mm"
+            PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         if(PAL4_DESKTOP_MACOS)
             target_sources(${target} PRIVATE "${apple_dir}/apple_panel.cpp")
         endif()
-        set_source_files_properties("${apple_dir}/apple_launcher.mm" "${apple_dir}/apple_reports.mm"
-            "${apple_dir}/apple_update.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        target_link_libraries(${target} PRIVATE "-framework GameController")
     endif()
     if(NOT PAL4_DESKTOP_LINUX)
         target_sources(${target} PRIVATE "${src}/game_feedback.cpp" "${src}/../../ui/rmlui/feedback_view.cpp")

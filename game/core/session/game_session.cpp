@@ -738,7 +738,11 @@ void CreateChapterSceneObjects(ChapterHost& session){
     };
     bindings.quake.initialize=[&session](float duration,float amplitude,float frequency){if(!session.game_camera)throw std::logic_error("Machine quake camera unavailable");session.game_camera->InitializeQuake(duration,amplitude,frequency);};
     bindings.quake.active=[&session](bool active){if(!session.game_camera)throw std::logic_error("Machine quake camera unavailable");session.game_camera->SetQuakeActive(active);};
-    bindings.camera.start_all=[&session](std::string_view name){if(!session.camera_tracks || !session.arena)throw std::logic_error("Machine camera track owner unavailable");return session.camera_tracks->RunAll(session.arena->description.world,(session.arena->runtime_scene.empty()?session.arena->description.scene:session.arena->runtime_scene),name);};
+    bindings.camera.start_all=[&session](std::string_view name){
+        if(!session.camera_tracks || !session.arena)throw std::logic_error("Machine camera track owner unavailable");
+        const auto& area=session.arena->description;
+        return session.camera_tracks->RunAll(area.world,area.scene,name);
+    };
     bindings.camera.playing=[&session]{if(!session.camera_tracks)throw std::logic_error("Machine camera track owner unavailable");return session.camera_tracks->Playing();};
     bindings.camera.control_state=[&session]{return session.controller.OriginalState().words[0];};
     bindings.camera.set_control_state=[&session](std::uint32_t value){ResetServices reset(session);session.controller.ResetAndSync(value!=0,reset);};
@@ -949,7 +953,10 @@ void InitializeChapterGameSession(ChapterHost& session) {
     std::remove((session.directory+"/camera-track-probe.json").c_str());
     session.game_services->prepare_camera=[&session](const ScriptRequest& request) {
         if(!session.arena)throw std::logic_error("camera prepare requires active arena");
-        return session.camera_tracks->Prepare(session.arena->description.world,(session.arena->runtime_scene.empty()?session.arena->description.scene:session.arena->runtime_scene),std::get<std::string>(request.call.arguments[0]));
+        // Both script 287 and Machine camera11 read GameWorld +8/+12.
+        // The runtime variant (+224) selects NPCs/events, not the CAM directory.
+        const auto& area=session.arena->description;
+        return session.camera_tracks->Prepare(area.world,area.scene,std::get<std::string>(request.call.arguments[0]));
     };
     session.game_services->run_camera=[&session](const ScriptRequest& request) {
         return session.camera_tracks->RunSingle(request.token,std::get<std::string>(request.call.arguments[0]),std::get<bool>(request.call.arguments[1]));
@@ -2137,7 +2144,21 @@ void LoadChapterArenaCommand(ChapterHost& session,ArenaLoadCommand load,
             session.script_only_combat_bound=true;
         }
         RestoreChapterMonsterCache(session);
-        const auto entry="void "+command->world+"_"+runtime_scene+"_init()";
+        auto entry="void "+command->world+"_"+runtime_scene+"_init()";
+        // Archive and save keys are uppercased, CSB declarations are not.
+        // Recover the original SECTION spelling without changing cache keys
+        // or masking an existing (possibly already active) declaration.
+        if(!command->resource.empty() && !session.game->HasFunction(command->world,entry)){
+            const auto& area=session.arena->description;
+            for(const auto& row:session.original_scenes){
+                if(row.id!=area.id || row.world!=area.world)continue;
+                auto key=row.scene;
+                for(auto& c:key)if(c>='a' && c<='z')c=static_cast<char>(c-'a'+'A');
+                if(key!=runtime_scene)continue;
+                entry="void "+command->world+"_"+row.scene+"_init()";
+                break;
+            }
+        }
         // Original GameWorldSceneScriptLoader (51A820) only marks a queued
         // initializer when PushStackModule succeeds. Missing/active entries do
         // not abort loading; M01/2 has no initializer and its caller continues
@@ -2171,7 +2192,7 @@ void LoadChapterArenaCommand(ChapterHost& session,ArenaLoadCommand load,
         ++session.scene_initializers;
         session.game_script_bytes.RetainOnly(session.arena->description.world);
         diagnostics.Complete();
-        session.trace<<"Loaded original arena resources "<<command->world<<'/'<<command->scene<<"; queued "<<entry<<"; GOB/NPC draw owners loaded; EVF movement="<<bool(session.scene_events)<<"; interaction controller="<<bool(session.scene_interaction)<<std::endl;
+        session.trace<<"Loaded original arena resources "<<command->world<<'/'<<command->scene<<(initializer_queued?"; queued ":"; skipped ")<<entry<<"; GOB/NPC draw owners loaded; EVF movement="<<bool(session.scene_events)<<"; interaction controller="<<bool(session.scene_interaction)<<std::endl;
     } catch(const std::exception& error) {
         diagnostics.Fail(error.what());
         try{present_loading(std::nullopt);}catch(const std::exception& cleanup){session.trace<<"loading UI cleanup failed: "<<cleanup.what()<<std::endl;}

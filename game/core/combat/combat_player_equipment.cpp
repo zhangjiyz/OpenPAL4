@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace pal4::portable {
 namespace {
@@ -25,7 +26,7 @@ constexpr std::array fields{
 class Runtime final:public pal4::IActorManagerPlayerEquipmentRuntime {
     static constexpr std::uint32_t actor=0x1000,body=0x2000,inventory=0x3000,record=0x4000,texts=0x100000;
     CombatPlayerModel& player_;ICombatSceneModel& model_;ICombatPlayerHandModels& hands_;
-    std::int32_t version_;const EquipmentInstance* selected_{};
+    std::int32_t story_;const EquipmentInstance* selected_{};
     std::string_view Field(const EquipmentText& spec) const {
         if(!selected_)throw std::logic_error("Combat equipment record is not selected");
         const RoleField* found{};
@@ -55,12 +56,12 @@ class Runtime final:public pal4::IActorManagerPlayerEquipmentRuntime {
         return hands_.Load(player_,model_,decoded);
     }
 public:
-    Runtime(CombatPlayerModel& p,ICombatSceneModel& model,ICombatPlayerHandModels& h,std::int32_t v)
-        :player_(p),model_(model),hands_(h),version_(v){}
+    Runtime(CombatPlayerModel& p,ICombatSceneModel& model,ICombatPlayerHandModels& h,std::int32_t story)
+        :player_(p),model_(model),hands_(h),story_(story){}
     std::uint32_t ReadWord(std::uint32_t address) override{
         if(address==actor+896)return player_.Equipment()[0];
         if(address==actor+1192)return player_.RoleData().words[4];
-        if(address==Selection::kVersion)return static_cast<std::uint32_t>(version_);
+        if(address==Selection::kVersion)return static_cast<std::uint32_t>(story_);
         for(const auto& spec:fields){
             if(address==record+spec.offset)return Field(spec).empty()?0:texts+spec.offset;
             if(address==record+spec.offset+4 && (spec.offset==284 || spec.offset==300)){
@@ -90,11 +91,14 @@ public:
     void Refresh(){(void)Selection::Refresh(actor,body,*this);}
 };
 }
-CombatPlayerEquipment::CombatPlayerEquipment(ICombatPlayerHandModels& hands,std::int32_t version):hands_(hands),version_(version){}
+CombatPlayerEquipment::CombatPlayerEquipment(ICombatPlayerHandModels& hands,std::function<std::int32_t()> story)
+    :hands_(hands),story_(std::move(story)){
+    if(!story_)throw std::invalid_argument("Combat equipment requires the current story");
+}
 void CombatPlayerEquipment::RefreshEquipment(CombatPlayerModel& player,ICombatSceneModel& model){
     if(busy_)throw std::logic_error("Combat Player equipment refresh reentered");
     struct Guard{bool& value;~Guard(){value=false;}} guard{busy_};busy_=true;
-    Runtime runtime(player,model,hands_,version_);runtime.Refresh();
+    Runtime runtime(player,model,hands_,story_());runtime.Refresh();
 }
 
 namespace {

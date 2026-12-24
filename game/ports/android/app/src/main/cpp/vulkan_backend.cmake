@@ -57,6 +57,14 @@ pal4_add_sdl_vulkan_player(pal4_android)
 target_compile_definitions(pal4_android PRIVATE PAL4_TEST_VERSION="android-vulkan")
 target_link_libraries(pal4_android PRIVATE SDL2_mixer::SDL2_mixer android log)
 target_link_options(pal4_android PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--exclude-libs,ALL")
+# Static archive members are local even with JNIEXPORT. Check the final dynamic
+# table, not just the C++ declarations, before packaging an unusable Activity.
+set(_vulkan_activity "${CMAKE_CURRENT_LIST_DIR}/../../vulkan/java/org/pal4/port/VulkanActivity.java")
+set(_jni_check "${CMAKE_CURRENT_LIST_DIR}/verify_activity_jni.cmake")
+set_property(TARGET pal4_android APPEND PROPERTY LINK_DEPENDS "${_vulkan_activity}" "${_jni_check}")
+add_custom_command(TARGET pal4_android POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DPLAYER=$<TARGET_FILE:pal4_android>"
+            "-DACTIVITY=${_vulkan_activity}" -P "${_jni_check}" VERBATIM)
 
 set(ffmpegAbi "${PAL4_FFMPEG_ROOT}/${ANDROID_ABI}")
 target_include_directories(pal4_android PRIVATE "${ffmpegAbi}/include")

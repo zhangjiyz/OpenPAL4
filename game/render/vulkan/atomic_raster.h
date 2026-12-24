@@ -11,7 +11,7 @@
 namespace pal4::vulkan {
 class VulkanRenderTexture;
 struct AtomicRasterMetrics {
-    std::uint64_t gpuSkinVertices{},indexedDraws{},paletteDescriptorAllocations{};
+    std::uint64_t gpuSkinVertices{},indexedDraws{},paletteDescriptorAllocations{},cpuSkinVertices{};
     double beginMs{},textureMs{},bufferMs{},recordMs{};
     std::uint64_t textureUploads{},textureCacheHits{},bufferUploads{},bufferAllocations{},bufferReuses{},bufferPoolBytes{},drawCalls{},stateBindings{},stateBindingsAvoided{},descriptorAllocations{},descriptorCacheHits{};
     std::uint64_t staticBufferEntries{},staticBufferBytes{},staticBufferFallbacks{},staticBufferEvictions{},staticBufferEntryLimit{},staticBufferPages{};
@@ -26,13 +26,14 @@ public:
     ScopedSceneRasterState& operator=(const ScopedSceneRasterState&)=delete;
 private:std::uint64_t previous_{};bool enabled_{};
 };
-// Initial static Atomic raster path with RGBA8 texture sampling. Host/device
-// must outlive the rasterizer. Skin and MatFX require separate paths.
+// Host/device must outlive the rasterizer. Pipeline creation is injectable
+// so the error path can be exercised with real render passes and readback.
 class AtomicRaster final {
 public:
     AtomicRaster(Host&, portable::RenderDevice&, const std::filesystem::path& vertexSpv,
                  const std::filesystem::path& fragmentSpv, bool ui = false,
-                 const portable::EffectRenderState* effect = nullptr, bool particleInstances = false);
+                 const portable::EffectRenderState* effect = nullptr, bool particleInstances = false,
+                 PFN_vkCreateGraphicsPipelines createPipelines = vkCreateGraphicsPipelines);
     ~AtomicRaster();
     AtomicRaster(const AtomicRaster&)=delete;
     AtomicRaster& operator=(const AtomicRaster&)=delete;

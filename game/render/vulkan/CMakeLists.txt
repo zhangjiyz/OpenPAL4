@@ -130,6 +130,18 @@ if(TARGET pal4_portable_chapter_host)
 endif()
 if(TARGET librw)
     add_library(pal4_vulkan_atomic STATIC atomic_mesh.cpp atomic_raster.cpp atomic_submission.cpp librw_vulkan_device.cpp)
+    # Embed the specialized vertex modules without changing the player asset set.
+    foreach(shader IN ITEMS atomic_skin atomic_particle)
+        set(_pal4_vertex_include "${CMAKE_CURRENT_BINARY_DIR}/${shader}_spirv.inc")
+        add_custom_command(OUTPUT "${_pal4_vertex_include}"
+            COMMAND ${pal4_shader_compiler} ${pal4_shader_include}
+                -o "${_pal4_vertex_include}" "${CMAKE_CURRENT_SOURCE_DIR}/${shader}.vert"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${shader}.vert"
+            VERBATIM)
+        set_source_files_properties("${_pal4_vertex_include}" PROPERTIES HEADER_FILE_ONLY TRUE)
+        target_sources(pal4_vulkan_atomic PRIVATE "${_pal4_vertex_include}")
+    endforeach()
+    target_include_directories(pal4_vulkan_atomic PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_features(pal4_vulkan_atomic PUBLIC cxx_std_20)
     target_include_directories(pal4_vulkan_atomic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(pal4_vulkan_atomic PUBLIC librw pal4_vulkan_render_device)

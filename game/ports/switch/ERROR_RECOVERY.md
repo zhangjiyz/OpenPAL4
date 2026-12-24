@@ -1,50 +1,44 @@
-# 错误退出与自动测试恢复
+# Switch VK 崩溃记录与开发探针
 
-游戏的错误出口由 `error_recovery.cpp` 统一处理。普通退出仍沿原来的清理路径；
-不可继续的应用错误改为保存证据、设置下一次加载 Dev Launcher，再以返回码0交还
-homebrew loader，不进入“按＋退出”等待界面。真实错误类型存于恢复记录，返回码0
-仅用于避免 loader 把应用错误当作待确认的装载错误，不能作为测试成功标志。
+## 集成启动器
 
-覆盖入口包括启动目录/SDL/GL初始化失败、脚本进入 `ScriptState::failed`、捕获的
-CEGUI/标准/未知异常、`std::terminate`、SIGABRT，以及 libnx 能交付给用户异常处理器的
-CPU异常。`userAppInit` 在默认系统服务可用后、游戏静态构造前安装处理器；main
-中的初始化调用幂等。CPU处理器使用独立64KiB异常栈，保存PC/LR/SP/FAR和错误描述。
+主 NRO 的启动器在打开游戏前读取 `sdmc:/switch/pal4-test/logs/last-recovery.bin`，
+随后才启用游戏的原生异常处理器。HOME 入口现在会直接转发到同一个 NRO，
+所以主程序不会预设交接到这个入口。正常退出沿原清理流程返回，不重复启动。
+主动请求开发交接、安装更新后的重启仍由各自的正常控制流处理。
 
-恢复路径不再展开游戏对象、运行C++析构或atexit，也不调用 `fatalThrow`/`svcBreak`。
-SD记录使用启动时预先打开的独立原生FS句柄，避免复用发生故障的线程可能持有的
-stdio/iostream锁；记录失败返回值不阻止后续loader退出。最后的退出仍通过libnx的
-正常服务关闭与loader trampoline，不能把不受应用控制的驱动/内核终止当作已覆盖。
+`std::terminate`、SIGABRT 和 libnx 可投递的 CPU 异常会尝试通过预打开的独立
+FS 句柄写入定长记录；CPU 处理器使用单独的 64 KiB 异常栈。致命路径不执行游戏
+析构、atexit 或联网，不调用 loader 配置 API。记录写入失败不阻塞 loader 返回。
+返回码 0 仅为避免 loader 把错误当作待确认的装载错误，不能用来认定测试通过。
 
-## 运行条件与可观测性
+下次进入启动器时，只有有效的上述异常记录，且尚无对应报告编号的本地回执，
+才显示「上传崩溃记录」。正常退出不会生成或消除待提交记录。预分配空文件、
+截断记录、主动应用错误、启动错误和专用恢复探针不触发提示。这里只保留最近一份
+记录，新崩溃可能覆盖旧记录；不采集系统崩溃目录，不推断上次进程的退出原因。
 
-自动进入启动器需要当前 homebrew 环境支持 `envSetNextLoad`，并已存在
-`sdmc:/switch/pal4-dev/pal4_dev_launcher.nro`。正常通过 Dev Launcher 加载的PAL4 NRO
-满足该结构；直接作为原生NSO运行、没有homebrew loader的NSP不具备这项能力。
-游戏STATUS新增 `automatic_error_recovery`，便于验收时核对。
+点按或选择入口后显示说明，再次确认才由工作线程向
+`https://pal4.pal4funs.top/openpal4/launcher/vk/crash-report` 发送共享 JSON 报告。
+报告包括平台、版本、文件修改时间（毫秒，不可用时 0）、异常类型、错误消息、
+设备 tick、可用的构建摘要、loader 状态与 CPU 寄存器，不发送截图、存档或序列号。
+报告编号取记录 JSON 的 SHA-256 前 32 个十六进制字符。仅 HTTP 200 且报告编号
+与回执一致时写入 `last-recovery.bin.sent`；保留原记录，通信或回执失败可重试。
 
-启动时立即调用 `envSetNextLoad` 预设启动器路径，只有该调用实际成功才报告
-`automatic_error_recovery:true`；不再只凭文件存在和loader宣称支持来报告可恢复。
-错误路径直接使用预设结果，因此收集证据时再次异常也不需要重新配置loader。
-正常退出仍执行原清理流程，随后同样返回启动器。
+## 独立开发探针与旧版 P4Dev
 
-错误记录位于 `sdmc:/switch/pal4-test/logs/last-recovery.bin`。它包含类型、版本、
-由启动器传入的精确NRO SHA-256、错误消息、设备tick、loader交接结果和关键CPU寄存器。
-记录持续保留，表示“上次错误”，不是当前游戏仍出错的证明。缺失或格式不符时返回
-`available:false`，不会把残缺记录解释为成功恢复。
+独立 `tests/recovery_probe` 使用开发路径：`userAppInit` 在静态构造前安装处理器，
+并在 loader 支持且旧版 `sdmc:/switch/pal4-dev/pal4_dev_launcher.nro` 存在时
+预设交接。这与集成启动器的正常退出策略不同。
 
-新版Dev Launcher支持UDP控制命令 `LAST_ERROR`，用JSON返回该记录。控制台在启动器
-运行时执行下列命令会直接读取并存档该证据，不再依赖已退出游戏的DIAG/性能端口：
-
+旧版 Dev Launcher 支持 UDP 控制命令 `LAST_ERROR`，用 JSON 返回同一记录。
 ```powershell
 py -3 tools/portable/pal4_dev_console/console.py errors --host 192.168.1.4
 ```
 
-两端都需要更新才能具备完整的自动恢复和记录查询；旧游戏和旧启动器不会因电脑端
-脚本修改而获得这些能力。启动器回到等待状态，不自动反复启动刚失败的版本。
-
 ## 已运行的验证与边界
 
-宿主进程测试编译并调用实际 `error_recovery.cpp`，在子进程中覆盖应用错误、terminate、
+宿主进程测试现有 11 个场景，包括集成模式正常退出不预设 HOME 交接、不产生崩溃记录。
+开发模式编译并调用实际 `error_recovery.cpp`，在子进程中覆盖应用错误、terminate、
 SIGABRT、带寄存器的CPU处理器调用、不支持loader的分支和长UTF-8消息。检查进程及时以0退出、
 不运行析构/atexit、精确交接到Dev Launcher路径、持久记录、NRO身份及JSON消息转义。
 2026-11-12 复跑并扩展至十个子进程场景，全部通过：额外覆盖工作线程未捕获异常、
@@ -58,7 +52,7 @@ SIGABRT、带寄存器的CPU处理器调用、不支持loader的分支和长UTF-
 
 ```sh
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread \
-  -Ifresh/ports/switch/tests/recovery_host \
+  -Igame/ports/switch/tests/recovery_host \
   game/ports/switch/error_recovery.cpp \
   game/ports/switch/tests/error_recovery_tests.cpp -o /tmp/pal4-error-recovery-tests
 /tmp/pal4-error-recovery-tests

@@ -333,6 +333,14 @@ struct CombatSkillExecution::Impl final {
     static constexpr LivePropertyBinding attack_added{392u,88u,6u,0x8b6300u,0x8b5facu,
         "re_attack_added_changed","me_attack_added_changed",nullptr,nullptr,
         ActorDamageEventSetters::SetCountWord392,ActorDamageEventSetters::SetWord392};
+    // EASA uses actor virtuals 216/228, EASB 212/224.
+    // Both include NONE at index zero; event 64 (SEAL) is EASB index 2.
+    static constexpr LivePropertyBinding immunity_a{484u,216u,6u,0x8b6320u,0x8b5fccu,
+        "re_immunity_a_changed","me_immunity_a_changed",
+        ActorDamageEventSetters::SetCountFloat484,ActorDamageEventSetters::SetFloat484,nullptr,nullptr};
+    static constexpr LivePropertyBinding immunity_b{508u,212u,7u,0x8b6324u,0x8b5fd0u,
+        "re_immunity_b_changed","me_immunity_b_changed",
+        ActorDamageEventSetters::SetCountFloat508,ActorDamageEventSetters::SetFloat508,nullptr,nullptr};
     static const LivePropertyBinding* FindLivePropertyBinding(const ScriptBindingSpec& binding) {
         if(binding.getter_callback==0x588d60u && binding.setter_callback==0x588e80u &&
            binding.callback_index<scalar_float.count)return &scalar_float;
@@ -344,6 +352,10 @@ struct CombatSkillExecution::Impl final {
            binding.callback_index<attack_extract.count)return &attack_extract;
         if(binding.getter_callback==0x588e70u && binding.setter_callback==0x588c40u &&
            binding.callback_index<attack_added.count)return &attack_added;
+        if(binding.getter_callback==0x588e60u && binding.setter_callback==0x588ce0u &&
+           binding.callback_index<immunity_a.count)return &immunity_a;
+        if(binding.getter_callback==0x588e10u && binding.setter_callback==0x588ca0u &&
+           binding.callback_index<immunity_b.count)return &immunity_b;
         return nullptr;
     }
     float ReadBindingAttribute(std::uint32_t actor, std::uint32_t binding_token) {

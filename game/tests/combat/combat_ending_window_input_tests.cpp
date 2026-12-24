@@ -1,4 +1,6 @@
 #include "core/combat/combat_ending_window_input.h"
+#include "core/combat/combat_result_task_actions.h"
+#include "../../app/combat/ending_request.h"
 
 #include <cstdint>
 #include <iostream>
@@ -16,7 +18,11 @@ void Check(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-struct Runtime final : pal4::ICombatEndingWindowInputRuntime {
+struct Runtime final : pal4::ICombatEndingWindowInputRuntime, pal4::ICombatResultTaskRuntime {
+    pal4::CombatEndingRequest request;
+    void PlaySound(std::string_view, std::uint32_t) override { throw std::logic_error("unexpected sound"); }
+    void SetVisible(std::uint32_t, bool) override { throw std::logic_error("unexpected visibility"); }
+    void EndCombatSequence(std::uint32_t result) override { request.Request(result); }
     std::unordered_map<std::uint32_t, std::uint32_t> words;
     std::vector<std::string> calls;
 
@@ -40,6 +46,7 @@ struct Runtime final : pal4::ICombatEndingWindowInputRuntime {
                   words[kWindow + 436u],
               "old mode forwarded before reset");
         calls.emplace_back("end:" + std::to_string(prior_mode));
+        request.Request(prior_mode);
         return 0x77u;
     }
     void ShowResult(std::uint32_t window) override {
@@ -51,6 +58,24 @@ struct Runtime final : pal4::ICombatEndingWindowInputRuntime {
         calls.emplace_back("hide");
     }
 };
+
+void FinishDuringTimedClose() {
+    constexpr auto task = 0x4000u;
+    for (auto result : {0u, 1u, 2u}) {
+        Runtime runtime;
+        runtime.words[kWindow + 436u] = runtime.words[task + 60u] = result;
+        runtime.words[kWindow + 716u] = 2u;
+        Check(pal4::CombatEndingWindowInput::HandleMouseDown(kWindow, kEvent, runtime) == 1u &&
+              runtime.request.Pending(), "pointer defers finish");
+        Check(pal4::CombatResultTaskActions::FinishCombat(task, runtime) == 1u,
+              "timed close after pointer finish");
+        bool rejected = false;
+        try { runtime.request.Request((result + 1u) % 3u); }
+        catch (const std::logic_error&) { rejected = true; }
+        Check(rejected && runtime.request.Take() == result && !runtime.request.Take(),
+              "same-frame finish must leave exactly once with the original result");
+    }
+}
 
 void DirectFinish() {
     Runtime runtime;
@@ -142,6 +167,7 @@ void MouseBranches() {
 int main() {
     try {
         DirectFinish();
+        FinishDuringTimedClose();
         KeyBranches();
         MouseBranches();
     } catch (const std::exception& error) {

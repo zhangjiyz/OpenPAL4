@@ -52,7 +52,6 @@ ArenaResources LoadArenaResources(std::string_view world,std::string_view scene,
     if(runtime_scene.empty())runtime_scene=scene;
     Require(Name(runtime_scene),"invalid arena runtime scene name");
     const auto scene_base=std::string(world)+"/"+std::string(runtime_scene)+"/";
-    const auto runtime_base="arena/"+scene_base;
     const auto base="arena/"+std::string(world)+"/"+std::string(scene)+"/";
     ArenaResources result;result.runtime_scene=std::string(runtime_scene);result.description=original_description?original_description():Asset(read,base+"arena.p4d",ReadArenaDescription);
     Require(result.description.world==world && result.description.scene==scene,"arena request/description mismatch");
@@ -86,7 +85,7 @@ ArenaResources LoadArenaResources(std::string_view world,std::string_view scene,
     // The original scene archive may contain unrelated or malformed .cam members.
     if(!original_optional_member)
         for(const auto& camera:result.description.camera_files)
-            result.catalog.cameras.emplace_back(camera,Asset(read,runtime_base+camera,ReadSceneCameras));
+            result.catalog.cameras.emplace_back(camera,Asset(read,base+camera,ReadSceneCameras));
     for(const auto& npc:result.catalog.npcs) {
         Require(Name(npc.name) && Name(npc.resource),"invalid arena NPC resource");
         ArenaActor actor;actor.name=npc.name;actor.animation=npc.DefaultAction().value_or("");actor.position=npc.position;actor.rotation=npc.rotation;actor.state=npc.flags[0];

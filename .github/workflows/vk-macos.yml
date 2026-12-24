@@ -1,0 +1,33 @@
+name: macOS VK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/**'
+      - '!game/ports/**'
+      - 'game/ports/cmake/**'
+      - 'game/ports/common/**'
+      - 'game/ports/apple/**'
+      - 'game/ports/macos/**'
+      - 'launcher/**'
+      - '!launcher/ports/**'
+      - 'launcher/ports/macos/**'
+      - 'launcher/ports/apple/**'
+      - '!launcher/versions/**'
+      - 'launcher/versions/core.txt'
+      - 'launcher/versions/macos.txt'
+      - 'launcher/versions/macos-code.txt'
+      - '.github/workflows/apple.yml'
+      - '.github/workflows/vk-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/apple.yml
+    with:
+      port: macos
+      update_repo: ${{ github.repository == 'betesla/OpenPAL4' && 'betesla/OpenPAL4' || '' }}

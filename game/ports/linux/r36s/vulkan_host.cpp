@@ -1,4 +1,7 @@
 #include "display.h"
+#include "../../../render/vulkan/presentation_pacer.h"
+#include "../../../render/vulkan/render_preferences.h"
+#include "../../../render/vulkan/scene_sampling.h"
 #include "../../../render/vulkan/vulkan_host.h"
 #include "../../../render/vulkan/vulkan_host_memory.h"
 
@@ -42,7 +45,7 @@ VkFormat OutputFormat(VkPhysicalDevice gpu) {
 // A single persistent color attachment and readback buffer serve every frame.
 class R36sHost final : public Host {
 public:
-    void Initialize();
+    void Initialize(RenderPreferences preferences);
     ~R36sHost() override;
     bool BeginFrame() override { Begin(Frame::Main); return true; }
     void SubmitAndPresent() override;
@@ -55,6 +58,7 @@ public:
     void Resize() override {}
     void SetUncappedPresentation(bool) override {}
     VkPresentModeKHR presentationMode() const noexcept override { return VK_PRESENT_MODE_FIFO_KHR; }
+    float sceneAnisotropy() const noexcept override { return sceneAnisotropy_; }
     void WaitIdle() override { Check(vkDeviceWaitIdle(device_), "wait idle"); pending_ = false; }
     void WaitFrameSubmission() override;
     void BindSwapchainRetirement(std::function<void()> callback) override {
@@ -74,12 +78,14 @@ public:
 
 private:
     enum class Frame { Idle, Main, Auxiliary };
-    void SelectGpu();
+    void SelectGpu(std::uint32_t requestedAnisotropy);
     void CreateTarget();
     void Begin(Frame frame);
     void Submit();
     void RecordReadback();
     std::unique_ptr<Display> display_;
+    PresentationPacer pacer_;
+    float sceneAnisotropy_{1.f};
     VkInstance instance_{};
     VkPhysicalDevice gpu_{};
     VkDevice device_{};
@@ -117,7 +123,7 @@ R36sHost::~R36sHost() {
     if (instance_) vkDestroyInstance(instance_, nullptr);
 }
 
-void R36sHost::SelectGpu() {
+void R36sHost::SelectGpu(std::uint32_t requestedAnisotropy) {
     std::uint32_t count{};
     Check(vkEnumeratePhysicalDevices(instance_, &count, nullptr), "count GPUs");
     std::vector<VkPhysicalDevice> devices(count);
@@ -141,13 +147,19 @@ void R36sHost::SelectGpu() {
             gpu_ = gpu;
             family_ = i;
             format_ = format;
+            if (requestedAnisotropy > 1) {
+                VkPhysicalDeviceFeatures supported{};
+                vkGetPhysicalDeviceFeatures(gpu, &supported);
+                sceneAnisotropy_ = ResolveSceneAnisotropy(requestedAnisotropy,
+                    supported.samplerAnisotropy, props.limits.maxSamplerAnisotropy);
+            }
             return;
         }
     }
     throw std::runtime_error("R36S: no Vulkan hardware with graphics, compute and readable color output");
 }
 
-void R36sHost::Initialize() {
+void R36sHost::Initialize(RenderPreferences preferences) {
     const auto start = Clock::now();
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "OpenPAL4";
@@ -155,7 +167,8 @@ void R36sHost::Initialize() {
     VkInstanceCreateInfo instance{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance.pApplicationInfo = &app;
     Check(vkCreateInstance(&instance, nullptr, &instance_), "create instance");
-    SelectGpu();
+    pacer_ = PresentationPacer(preferences.frameRateLimit);
+    SelectGpu(preferences.anisotropy);
     const float priority = 1;
     VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queue.queueFamilyIndex = family_;
@@ -164,6 +177,11 @@ void R36sHost::Initialize() {
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device.queueCreateInfoCount = 1;
     device.pQueueCreateInfos = &queue;
+    VkPhysicalDeviceFeatures features{};
+    if (sceneAnisotropy_ > 1.f) {
+        features.samplerAnisotropy = VK_TRUE;
+        device.pEnabledFeatures = &features;
+    }
     Check(vkCreateDevice(gpu_, &device, nullptr, &device_), "create device");
     vkGetDeviceQueue(device_, family_, 0, &queue_);
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -294,10 +312,12 @@ void R36sHost::SubmitAndPresent() {
     WaitFrameSubmission();
     if (!coherent_) InvalidateHostMemory(device_, readMemory_);
     const auto ready = Clock::now();
+    pacer_.Wait();
+    const auto present = Clock::now();
     display_->Present(pixels_, format_ == VK_FORMAT_R8G8B8A8_UNORM);
     const auto end = Clock::now();
     submitTime_ += ready - start;
-    displayTime_ += end - ready;
+    displayTime_ += end - present;
     ++frames_;
     if (end - interval_ >= std::chrono::seconds(5)) {
         using Millis = std::chrono::duration<double, std::milli>;
@@ -311,9 +331,9 @@ void R36sHost::SubmitAndPresent() {
 }
 }  // namespace
 
-std::unique_ptr<Host> CreateR36sHost() {
+std::unique_ptr<Host> CreateR36sHost(RenderPreferences preferences) {
     auto host = std::make_unique<R36sHost>();
-    host->Initialize();
+    host->Initialize(preferences);
     return host;
 }
 }  // namespace pal4::vulkan

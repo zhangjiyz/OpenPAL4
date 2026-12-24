@@ -1,5 +1,8 @@
 #include "../../render/vulkan/atomic_submission.h"
+#include "../../render/vulkan/atomic_pipeline_retry.h"
+#include "skin_cpu_fallback_test.h"
 #include "../../render/vulkan/native_skin_template.h"
+#include "../../render/vulkan/skin_vertex_upload.h"
 #include "../../render/vulkan/librw_vulkan_device.h"
 #include "../../render/vulkan/sdl_vulkan_host.h"
 #include "../../render/vulkan/sdl_vulkan_surface.h"
@@ -19,6 +22,42 @@
 using namespace pal4::vulkan;
 namespace {
 void Check(bool ok, const char* message) { if(!ok) throw std::runtime_error(message); }
+void CheckPipelineRetry(){
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.flags=VK_PIPELINE_CREATE_ALLOW_DERIVATIVES_BIT;
+    const auto original=info.flags;
+    for(auto first:{VK_SUCCESS,VK_ERROR_DEVICE_LOST,VK_ERROR_OUT_OF_DEVICE_MEMORY,VK_ERROR_OUT_OF_HOST_MEMORY}){
+        int calls=0;
+        const auto attempt=CreateAtomicPipeline(info,[&](const auto&){++calls;return first;});
+        Check(calls==1 && !attempt.retried && attempt.result==first,"unexpected pipeline retry");
+    }
+    for(auto second:{VK_SUCCESS,VK_ERROR_UNKNOWN,VK_ERROR_DEVICE_LOST}){
+        int calls=0;
+        const auto attempt=CreateAtomicPipeline(info,[&](const auto& request){
+            const auto flags=calls?original|VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT:original;
+            Check(request.flags==flags,"wrong pipeline optimization flags");
+            return calls++?second:VK_ERROR_UNKNOWN;
+        });
+        Check(calls==2 && attempt.retried && attempt.result==second && info.flags==original,
+              "retry changed siblings or hid the final failure");
+    }
+}
+void CheckSkinUploadTail(){
+    // Q01/N01 has a 14-vertex skin. Simulate a reused page full of adjacent
+    // nonzero data and check all four final-group sizes and the next byte.
+    std::array<AtomicVertex,16> source{};
+    source[0].environmentColor[0]=1.f;
+    std::array<unsigned char,sizeof(source)+1> page{};
+    for(std::size_t count=13;count<=16;++count){
+        page.fill(0xff);
+        const auto bytes=count*sizeof(AtomicVertex),tail=SkinVertexTailBytes(count);
+        Check(bytes+tail==sizeof(source),"skin upload final group size");
+        CopyAtomicUpload(page.data(),source.data(),bytes,tail);
+        Check(!std::memcmp(page.data(),source.data(),bytes),"skin upload changed valid vertices");
+        for(auto i=bytes;i<sizeof(source);++i)Check(page[i]==0,"unsafe speculative skin lane");
+        Check(page.back()==0xff,"skin upload overwrote next allocation");
+    }
+}
 void CheckTextureSnapshots() {
     pal4::portable::Texture source{1,1,{11,22,33,255}};
     using RasterOwner=std::unique_ptr<rw::Raster,void(*)(rw::Raster*)>;
@@ -69,13 +108,15 @@ struct Readback {
         barrier.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;barrier.dstAccessMask=0;barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         vkCmdPipelineBarrier(host.commandBuffer(),VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&barrier);
     }
-    void CheckCenter() {
+    void CheckCenter(bool green=false) {
         void* data{};const auto e=host.extent();VkCheck(vkMapMemory(host.device(),memory,0,VK_WHOLE_SIZE,0,&data),"readback map");
         const auto* pixel=static_cast<const unsigned char*>(data)+(std::size_t(e.height/2)*e.width+e.width/2)*4;
         const bool bgra=host.format()==VK_FORMAT_B8G8R8A8_UNORM || host.format()==VK_FORMAT_B8G8R8A8_SRGB;
         const bool rgba=host.format()==VK_FORMAT_R8G8B8A8_UNORM || host.format()==VK_FORMAT_R8G8B8A8_SRGB;
-        const bool red=(bgra||rgba) && pixel[bgra?2:0]>200 && pixel[1]<30 && pixel[bgra?0:2]<30;
-        vkUnmapMemory(host.device(),memory);Check(red,"center pixel is not red (draw or depth failed)");
+        const auto redChannel=bgra?2:0;
+        const bool expected=(bgra||rgba) && pixel[green?1:redChannel]>200 &&
+            pixel[green?redChannel:1]<30 && pixel[bgra?0:2]<30;
+        vkUnmapMemory(host.device(),memory);Check(expected,"unexpected center pixel (draw, palette or depth failed)");
     }
 };
 struct Triangle {
@@ -171,6 +212,78 @@ public:
     }
     const pal4::portable::ActorRenderStats& stats()const override{return stats_;}
 };
+// Fail only the specialized integer bone-index pipeline. All other pipelines
+// and the eventual fallback draw use the real Vulkan device.
+unsigned skinPipelineCalls{};
+template<bool acceptRetry>
+VKAPI_ATTR VkResult VKAPI_CALL RejectSkinPipeline(VkDevice device,VkPipelineCache cache,
+        std::uint32_t count,const VkGraphicsPipelineCreateInfo* infos,
+        const VkAllocationCallbacks* allocator,VkPipeline* out){
+    const auto& input=*infos->pVertexInputState;
+    if(count==1 && input.vertexAttributeDescriptionCount==5 &&
+       input.pVertexAttributeDescriptions[3].format==VK_FORMAT_R32G32_UINT){
+        ++skinPipelineCalls;
+        if(!acceptRetry || !(infos->flags&VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT)){
+            *out=VK_NULL_HANDLE;
+            return VK_ERROR_UNKNOWN;
+        }
+    }
+    return vkCreateGraphicsPipelines(device,cache,count,infos,allocator,out);
+}
+void CheckRotatingSkinPages(Host& host,pal4::portable::RenderDevice& device,AtomicRaster& raster,bool cpu=false){
+    // The Switch/Android upload path suballocates vertices, indices and skin
+    // palettes in the same pages within a slot. Cross a page boundary and
+    // reuse every slot before reading back any of these frames.
+    raster.SetProfiling(true);
+    const std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    const AtomicRaster::SkinTransform transform[]={{0,identity}};
+    AtomicMesh triangle;
+    triangle.vertices={{{-.7f,-.7f,.3f},{},{1,1,1,1}},{{.7f,-.7f,.3f},{},{1,1,1,1}},
+                       {{0,.7f,.3f},{},{1,1,1,1}}};
+    triangle.indices={0,1,2};triangle.batches={{0,3,{0,0,1,1}}};
+    auto back=triangle;
+    for(auto& v:back.vertices)v.position[2]=.8f;
+    const auto owner=std::make_shared<int>(1);
+    for(auto& v:triangle.vertices)v.environmentColor[0]=1.f;
+    auto large=triangle;
+    large.vertices.resize(8501);
+    const std::array<float,4> away[]={{1,0,0,3},{0,1,0,0},{0,0,1,0}};
+    std::vector<std::unique_ptr<Readback>> images;
+    std::string error;
+    const auto green=[slots=host.frameSlotCount()](std::size_t i){return (i+i/slots)%2!=0;};
+    for(unsigned i=0;i<3*host.frameSlotCount()+1;++i){
+        auto visible=triangle;
+        visible.vertices.resize(13+i%4);
+        visible.batches[0].color={1,1,1,1};
+        const float shift=i%3?2.f:-2.f;
+        for(auto& v:visible.vertices){
+            v.position[0]+=shift;
+            // Encode the frame in the upload itself, not a push constant.
+            v.color=green(i)?std::array<float,4>{0,1,0,1}:std::array<float,4>{1,0,0,1};
+        }
+        const std::array<float,4> rows[]={{1,0,0,-shift},{0,1,0,0},{0,0,1,0}};
+        Check(device.beginFrame({0,0,0,255},error),error.c_str());
+        raster.Begin();
+        {
+            ScopedSceneRasterState record(i%2==0);
+            raster.DrawSkinRanges(large,transform,away);
+            raster.DrawSkinRanges(visible,transform,rows);
+            raster.DrawSkinRanges(large,transform,away);
+            raster.DrawStatic(back,identity,owner.get(),owner);
+        }
+        const auto metrics=raster.Metrics();
+        const auto total=large.vertices.size()*2+visible.vertices.size();
+        Check(metrics.cpuSkinVertices==(cpu?total:0) && metrics.gpuSkinVertices==(cpu?0:total),
+              "wrong skin path for rotating frame");
+        Check(metrics.paletteDescriptorAllocations==(cpu?0:3),"dummy or missing palette descriptor");
+        Check(device.endFrame(error),error.c_str());
+        images.push_back(std::make_unique<Readback>(host));
+        images.back()->Record();
+        Check(device.present(error),error.c_str());
+    }
+    host.WaitIdle();
+    for(std::size_t i=0;i<images.size();++i)images[i]->CheckCenter(green(i));
+}
 void CheckQueuedCameras(SDL_Window* window,const char* vertex,const char* fragment){
 #ifdef _WIN32
     constexpr auto version=VK_API_VERSION_1_2; // Match the desktop SPIR-V target.
@@ -203,7 +316,26 @@ void CheckQueuedCameras(SDL_Window* window,const char* vertex,const char* fragme
     const auto pixels=mask->CapturePixels();
     Check(std::abs(int(pixels.rgba[4*(32*64+32)])-102)<=3,"queued mask was stale or overwritten");
     Check(other->CapturePixels().rgba[4*(32*64+32)]==0,"queued mask shared another target's framebuffer");
+    for(auto* target:{static_cast<pal4::portable::RenderTexture*>(nullptr),static_cast<pal4::portable::RenderTexture*>(mask.get())}){
+        Check(device->setRenderTarget(target,error),error.c_str());
+        Check(device->beginFrame({0,0,0,255},error),error.c_str());
+        actor.Render({},{});
+        Check(device->endFrame(error),error.c_str());
+        Check(device->present(error),error.c_str());
+    }
+    Check(device->setRenderTarget(nullptr,error),error.c_str());
+    Check(raster.PipelineCacheSize()==3,"queued scene, offscreen and shadow pipelines must be distinct");
     host->WaitFrameSubmission();
+    CheckRotatingSkinPages(*host,*device,raster);
+    AtomicRaster fallback(*host,*device,vertex,fragment,false,nullptr,false,RejectSkinPipeline<false>);
+    CheckRotatingSkinPages(*host,*device,fallback,true);
+    Check(skinPipelineCalls==2,"skin failure must retry once, not once per draw or frame");
+    skinPipelineCalls=0;
+    AtomicRaster retry(*host,*device,vertex,fragment,false,nullptr,false,RejectSkinPipeline<true>);
+    CheckRotatingSkinPages(*host,*device,retry);
+    Check(skinPipelineCalls==2,"successful GPU retry must be cached");
+    CheckRotatingSkinPages(*host,*device,raster);
+    std::cout<<"Skin pipeline readback passed: GPU, persistent rejection -> CPU, retry -> GPU, GPU isolation\n";
 }
 }
 int main(int argc,char** argv) {
@@ -213,6 +345,9 @@ int main(int argc,char** argv) {
     int result=0;bool initialized=false,opened=false,started=false;
     try {
         Check(argc==3,"expected vertex and fragment SPIR-V paths");
+        CheckPipelineRetry();
+        CheckCpuSkinFallback();
+        CheckSkinUploadTail();
         CheckQueuedCameras(window,argv[1],argv[2]);
         auto host=CreateSdlHost(window);auto device=CreateRenderDevice(*host);
         { pal4::portable::RenderCamera camera;camera.nearPlane=1;camera.farPlane=11;camera.viewWindow={1,1};std::string error;

@@ -91,15 +91,15 @@ struct SdlPlayerPlatform::Impl {
     std::unique_ptr<Host> host;std::unique_ptr<portable::RenderBackend> backend;
     RmlVulkanHost ui;RmlUiFrameService uiFrames;VulkanFrames frames;
     Impl(SDL_Window* w,const std::filesystem::path& vertex,const std::filesystem::path& fragment,
-         std::string assets,const std::string& log,portable::UiReader reader)
-        :host(CreateSdlHost(w)),backend(CreateVulkanBackend(*host,vertex,fragment)),
+         std::string assets,const std::string& log,portable::UiReader reader,RenderPreferences preferences)
+        :host(CreateSdlHost(w,preferences)),backend(CreateVulkanBackend(*host,vertex,fragment)),
          ui(*host,backend->device(),vertex,fragment,std::move(assets),log,std::move(reader)),uiFrames(ui),frames(*host,backend->device(),w){
         SetMainAspect4x3(backend->device(),false);
     }
 };
 SdlPlayerPlatform::SdlPlayerPlatform(SDL_Window* window,const std::filesystem::path& vertex,const std::filesystem::path& fragment,
-    std::string assets,const std::string& log,portable::UiReader reader)
-    :impl_(std::make_unique<Impl>(window,vertex,fragment,std::move(assets),log,std::move(reader))){}
+    std::string assets,const std::string& log,portable::UiReader reader,RenderPreferences preferences)
+    :impl_(std::make_unique<Impl>(window,vertex,fragment,std::move(assets),log,std::move(reader),preferences)){}
 SdlPlayerPlatform::~SdlPlayerPlatform()=default;
 void SdlPlayerPlatform::BindChapter(portable::ChapterHost& host,bool disableShadows){BindChapterRenderer(host,*impl_->backend,*impl_->host,true,disableShadows);}
 portable::RenderBackend& SdlPlayerPlatform::Backend(){return *impl_->backend;}

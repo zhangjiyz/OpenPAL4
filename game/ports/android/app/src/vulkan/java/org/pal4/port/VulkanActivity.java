@@ -42,7 +42,7 @@ import java.util.Collections;
 public final class VulkanActivity extends SDLActivity {
     // JNI (I)V. Cache the supported sample bits, never the temporary launch choice.
     public void reportSceneSampleMaskFromNative(int mask) {
-        AndroidLauncherActivity.reportSceneSampleMask(this, mask);
+        AndroidGameSettings.reportSceneSampleMask(this, mask);
     }
 
     public String feedbackDeviceIdFromNative() { return GameFeedbackUpload.deviceId(this); }
@@ -64,12 +64,36 @@ public final class VulkanActivity extends SDLActivity {
     private static final String STORY_AUTO_ADVANCE = "story_auto_advance";
     private static final String STORY_AUTO_SPEED = "story_auto_speed";
     private static native void nativeSetMobileUi(boolean enabled);
+    private static native void nativeSetRenderSettings(int fpsLimit, int anisotropy);
+
+    // Called on the SDL thread when applying the shared in-game display page.
+    // Keep the active Surface and samplers unchanged until the next launch.
+    public boolean saveRenderSettings(int fps, int anisotropy) {
+        return AndroidGameSettings.displaySettings(this).edit()
+            .putInt(AndroidGameSettings.FPS_LIMIT, RenderSettings.fpsLimit(fps))
+            .putInt(AndroidGameSettings.ANISOTROPY, RenderSettings.anisotropy(anisotropy))
+            .commit();
+    }
+    private int frameRateLimit;
     private static native void nativeSurfaceSize(int width, int height);
 
     @Override
     protected SDLSurface createSDLSurface(android.content.Context context) {
         nativeSurfaceSize(0, 0);
         return new SDLSurface(context) {
+            @Override
+            public void surfaceCreated(android.view.SurfaceHolder holder) {
+                super.surfaceCreated(holder);
+                // A display hint, not the actual limit. Reapply on surface recreation.
+                if (Build.VERSION.SDK_INT >= 30 && frameRateLimit > 0) {
+                    try {
+                        holder.getSurface().setFrameRate(frameRateLimit, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                    } catch (IllegalArgumentException | IllegalStateException error) {
+                        Log.w("PAL4", "Display rejected refresh-rate hint", error);
+                    }
+                }
+            }
+
             @Override
             protected void onSizeChanged(int w, int h, int oldW, int oldH) {
                 super.onSizeChanged(w, h, oldW, oldH);
@@ -190,7 +214,7 @@ public final class VulkanActivity extends SDLActivity {
                     "--logs", new File(getFilesDir(), "vulkan-logs").getAbsolutePath());
                 final int slot = getIntent().getIntExtra("loadSlot", -1);
                 if (slot >= 0 && slot <= 99) Collections.addAll(args, "--load-slot", Integer.toString(slot));
-                SceneSamples.appendArguments(args, AndroidLauncherActivity.sceneSamples(this),
+                SceneSamples.appendArguments(args, AndroidGameSettings.sceneSamples(this),
                     getIntent().getIntExtra("sceneSamples", SceneSamples.UNKNOWN));
             }
             Collections.addAll(args, "--feedback-version", PlatformDisplay.feedbackVersion());
@@ -223,16 +247,16 @@ public final class VulkanActivity extends SDLActivity {
         super.onResume();
         movieActivityResumed = true;
         syncCombatTilt();
-        showFps = AndroidLauncherActivity.showFps(this);
-        showGraph = AndroidLauncherActivity.displaySettings(this)
-            .getBoolean(AndroidLauncherActivity.SHOW_FPS_GRAPH, false);
+        showFps = AndroidGameSettings.showFps(this);
+        showGraph = AndroidGameSettings.displaySettings(this)
+            .getBoolean(AndroidGameSettings.SHOW_FPS_GRAPH, false);
         if (allowMenu && librariesLoaded && !isFinishing()) {
             if (debugMenu == null) {
                 debugMenu = new DebugMenu();
                 addContentView(debugMenu, new FrameLayout.LayoutParams(-1, -1));
                 debugMenu.requestApplyInsets();
             }
-            debugMenu.setDebugEnabled(AndroidLauncherActivity.debugMenuEnabled(this));
+            debugMenu.setDebugEnabled(AndroidGameSettings.debugMenuEnabled(this));
             platformDisplay.resume(this);
         }
         syncMovieSkipVisibility();
@@ -368,7 +392,7 @@ public final class VulkanActivity extends SDLActivity {
 
     // This full-screen container is not clickable. Only its arrow and panel own touches.
     private final class DebugMenu extends FrameLayout {
-        private final SharedPreferences prefs = AndroidLauncherActivity.displaySettings(VulkanActivity.this);
+        private final SharedPreferences prefs = AndroidGameSettings.displaySettings(VulkanActivity.this);
         private static final String MENU_X = "menu_x", MENU_Y = "menu_y";
         private float xFraction = prefs.getFloat(MENU_X, 0f), yFraction = prefs.getFloat(MENU_Y, .35f);
         private final Arrow arrow = new Arrow();
@@ -419,12 +443,12 @@ public final class VulkanActivity extends SDLActivity {
             curve = option(display, "帧率曲线");
             number.setOnCheckedChangeListener((button, value) -> {
                 showFps = value;
-                prefs.edit().putBoolean(AndroidLauncherActivity.SHOW_FPS, value).apply();
+                prefs.edit().putBoolean(AndroidGameSettings.SHOW_FPS, value).apply();
                 syncFpsVisibility();
             });
             curve.setOnCheckedChangeListener((button, value) -> {
                 showGraph = value;
-                prefs.edit().putBoolean(AndroidLauncherActivity.SHOW_FPS_GRAPH, value).apply();
+                prefs.edit().putBoolean(AndroidGameSettings.SHOW_FPS_GRAPH, value).apply();
                 syncFpsVisibility();
             });
             stats = row();
@@ -712,8 +736,7 @@ public final class VulkanActivity extends SDLActivity {
         if (storyHoldButton == null) return;
         final boolean visible = displayedStorySpeedToken != 0 && displayedMovieId == 0 && !feedbackVisible &&
             movieActivityResumed && hasWindowFocus() && !isFinishing();
-        if (!visible) storyHoldButton.cancelHold();
-        storyHoldButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        storyHoldButton.setAvailable(visible);
     }
 
     private static boolean insideHoldButton(View button, float x, float y) {
@@ -749,6 +772,8 @@ public final class VulkanActivity extends SDLActivity {
 
     private final class StoryHoldButton extends View {
         private static final long HOLD_MS = 800;
+        private static final long HINT_MS = 1000, FADE_MS = 600;
+        private boolean introduced;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF ring = new RectF();
         private int pointer = -1;
@@ -766,6 +791,31 @@ public final class VulkanActivity extends SDLActivity {
             setFocusable(true);
         }
 
+        void setAvailable(boolean available) {
+            if (!available) {
+                cancelHold();
+                animate().cancel();
+                setAlpha(0f);
+                setVisibility(GONE);
+                return;
+            }
+            setVisibility(VISIBLE);
+            // Eligibility may change every few lines. Only introduce the hint
+            // once, then let touches bring it back, not focus or token changes.
+            if (!introduced) {
+                introduced = true;
+                showHint();
+            }
+        }
+
+        private void showHint() {
+            animate().cancel();
+            setAlpha(1f);
+            // Fade the artwork, not visibility: the original 64dp target still
+            // accepts a direct hold, including during or after the fade.
+            if (pointer < 0) animate().alpha(0f).setStartDelay(HINT_MS).setDuration(FADE_MS).start();
+        }
+
         private void advanceHold() {
             if (pointer < 0 || token != displayedStorySpeedToken || getVisibility() != VISIBLE) {
                 cancelHold();
@@ -781,23 +831,28 @@ public final class VulkanActivity extends SDLActivity {
         }
 
         void cancelHold() {
+            final boolean pressed = pointer >= 0;
             if (held) nativeSetStorySpeedHeld(token, false);
             held = false;
             pointer = -1;
             token = 0;
             progress = 0;
             removeCallbacks(tick);
+            if (pressed) showHint();
             invalidate();
         }
 
         @Override protected void onDetachedFromWindow() {
-            cancelHold();
+            setAvailable(false);
             super.onDetachedFromWindow();
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            canvas.save();
+            canvas.scale(.5f, .5f, getWidth() * .5f, getHeight() * .5f);
             drawHoldButton(this, canvas, paint, ring, progress, held, "10×", 19);
+            canvas.restore();
         }
 
         @Override public boolean performClick() {
@@ -811,6 +866,7 @@ public final class VulkanActivity extends SDLActivity {
                 if (!insideHoldButton(this, event.getX(), event.getY()) || displayedStorySpeedToken == 0) return false;
                 cancelHold();
                 pointer = event.getPointerId(0);
+                showHint();
                 token = displayedStorySpeedToken;
                 beganAt = SystemClock.uptimeMillis();
                 postOnAnimation(tick);
@@ -1008,9 +1064,11 @@ public final class VulkanActivity extends SDLActivity {
         if (startupError != null) throw new UnsatisfiedLinkError(startupError);
         super.loadLibraries();
         // Synchronize before SDL starts its game thread, without affecting parity runs.
-        SharedPreferences prefs = AndroidLauncherActivity.displaySettings(this);
-        nativeSetMobileUi(allowMenu && prefs.getBoolean(AndroidLauncherActivity.MOBILE_UI, true));
-        if (allowMenu && prefs.getBoolean(AndroidLauncherActivity.COMBAT_TILT, true))
+        SharedPreferences prefs = AndroidGameSettings.displaySettings(this);
+        nativeSetMobileUi(allowMenu && prefs.getBoolean(AndroidGameSettings.MOBILE_UI, true));
+        frameRateLimit = allowMenu ? AndroidGameSettings.fpsLimit(this) : 0;
+        nativeSetRenderSettings(frameRateLimit, allowMenu ? AndroidGameSettings.anisotropy(this) : 1);
+        if (allowMenu && prefs.getBoolean(AndroidGameSettings.COMBAT_TILT, true))
             combatTilt = new CombatTiltSensor(this);
         nativeSetStoryAutoAdvance(allowMenu && prefs.getBoolean(STORY_AUTO_ADVANCE, false));
         nativeSetStoryAutoSpeed(allowMenu && prefs.getBoolean(STORY_AUTO_SPEED, false));

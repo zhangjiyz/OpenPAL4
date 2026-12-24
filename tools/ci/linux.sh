@@ -8,7 +8,12 @@ cmake -S "$repo/game/ports/linux" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Releas
 cmake --build "$build" -j2 --target pal4_rw_collision_triangle_contract pal4_rw_collision_compat_contract
 "$build/vulkan/runtime/pal4_rw_collision_triangle_contract"
 "$build/vulkan/runtime/pal4_rw_collision_compat_contract"
-ctest --test-dir "$build" -R '^pal4-linux-launcher$' --no-tests=error --output-on-failure
+# Run the live theme-change test against a private display, not the user's desktop.
+test_display=(env -u DISPLAY)
+if command -v xvfb-run >/dev/null && command -v xauth >/dev/null; then
+  test_display=(xvfb-run -a)
+fi
+"${test_display[@]}" ctest --test-dir "$build" -R '^pal4-linux-launcher$' --no-tests=error --output-on-failure
 cmake --build "$build" -j2 --target pal4-linux-vulkan
 cmake --install "$build" --prefix "$work/OpenPAL4" --strip
 test -x "$work/OpenPAL4/OpenPAL4"

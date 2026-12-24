@@ -1,6 +1,7 @@
 #pragma once
 #include "core/combat/combat_player_model_cache.h"
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -52,10 +53,11 @@ private:
 };
 class CombatPlayerEquipment final:public IPlayerCacheActivation {
 public:
-    CombatPlayerEquipment(ICombatPlayerHandModels&,std::int32_t game_version);
+    // 539EA0 reads the current story (90DEC0), not a build version.
+    CombatPlayerEquipment(ICombatPlayerHandModels&,std::function<std::int32_t()> story);
     void RefreshEquipment(CombatPlayerModel&,ICombatSceneModel&) override;
 private:
-    ICombatPlayerHandModels& hands_;std::int32_t version_;bool busy_{};
+    ICombatPlayerHandModels& hands_;std::function<std::int32_t()> story_;bool busy_{};
 };
 class ScenePlayerWeaponVisuals {
 public:

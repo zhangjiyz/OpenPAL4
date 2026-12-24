@@ -9,12 +9,20 @@
 
 namespace pal4::vulkan {
 
+// Arm SDEN-3735689, 3779191: a readonly SSBO load can execute even in
+// inactive control flow (including the ordinary draw's unused skin path).
+constexpr bool NeedsRobustBufferAccess(std::uint32_t vendor,std::string_view name) noexcept {
+    return vendor==0x13b5 || name.starts_with("Mali-") || name.starts_with("Immortalis-");
+}
+
 struct HostPolicy {
     std::uint32_t apiVersion;
     bool recoverSurfaceLoss{};
     bool compositorHandlesOrientation{};
     bool followDrawableSize{};
     bool pipelineSceneSubmissions{};
+    std::uint32_t sceneAnisotropy{1};
+    std::uint32_t frameRateLimit{}; // 0: no software cap
 };
 
 // Android's compositor may keep presenting an old buffer scaled to a newly
@@ -64,6 +72,7 @@ public:
     bool ReadyToPresent() const noexcept;
     void SetUncappedPresentation(bool enabled) override;
     VkPresentModeKHR presentationMode() const noexcept override;
+    float sceneAnisotropy() const noexcept override;
     void WaitIdle() override;
     void WaitFrameSubmission() override;
     std::uint32_t frameSlotCount() const noexcept override;

@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include "vulkan_host.h"
+#include "render_preferences.h"
 namespace Rml {class Context;}
 namespace pal4::portable {struct ChapterHost;class RenderBackend;struct ScreenFadeState;}
 namespace pal4::vulkan {
@@ -15,7 +16,7 @@ namespace pal4::vulkan {
 class SdlPlayerPlatform final {
 public:
     SdlPlayerPlatform(SDL_Window*,const std::filesystem::path& vertex,const std::filesystem::path& fragment,
-                      std::string uiAssets,const std::string& uiLog,portable::UiReader reader={});
+                      std::string uiAssets,const std::string& uiLog,portable::UiReader reader={},RenderPreferences preferences={});
     ~SdlPlayerPlatform();
     void BindChapter(portable::ChapterHost&,bool disableShadows=false);
     portable::RenderBackend& Backend();

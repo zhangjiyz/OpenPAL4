@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <span>
+#include <stdexcept>
 
 namespace pal4::vulkan {
 inline bool AdjacentSkinMaterial(const AtomicBatch& a,const AtomicBatch& b){
@@ -14,8 +15,8 @@ inline bool AdjacentSkinMaterial(const AtomicBatch& a,const AtomicBatch& b){
            !a.environment && !a.lightTexture && !b.environment && !b.lightTexture;
 }
 
-// Only needed to prove non-overlap on the original-quality path. Never
-// compare unposed bind-space bounds against screen-space cutouts.
+// Use the same posed position for clip/coverage tests and CPU fallback.
+// An empty palette means this vertex already has an ordinary position.
 inline std::array<float,3> SkinCoveragePosition(const AtomicVertex& vertex,
         std::span<const std::array<float,4>> rows){
     const auto& p=vertex.position;
@@ -26,6 +27,7 @@ inline std::array<float,3> SkinCoveragePosition(const AtomicVertex& vertex,
         if(weight==0)continue;
         const auto pair=std::bit_cast<std::uint32_t>(vertex.lightUv[j/2]);
         const auto bone=(pair>>(16*(j%2)))&65535u;
+        if(bone>=rows.size()/3)throw std::invalid_argument("Vulkan skin palette bone index out of range");
         for(unsigned axis=0;axis<3;++axis){
             const auto& r=rows[bone*3+axis];
             result[axis]+=weight*(p[0]*r[0]+p[1]*r[1]+p[2]*r[2]+r[3]);

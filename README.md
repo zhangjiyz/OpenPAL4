@@ -4,12 +4,16 @@
 [![Windows VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-windows.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-windows.yml?query=branch%3Amain)
 [![Linux VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-linux.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-linux.yml?query=branch%3Amain)
 [![Switch VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-switch.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-switch.yml?query=branch%3Amain)
+[![iOS VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-ios.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-ios.yml?query=branch%3Amain)
+[![macOS VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-macos.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-macos.yml?query=branch%3Amain)
 
 **简体中文** · [English](docs/README.en.md)
 
-OpenPAL4 使用 C++20 重建《仙剑奇侠传四》的程序行为。项目涵盖场景加载、角色移动、剧情脚本、战斗、存读档和游戏界面。跨平台开发以 **Vulkan 为图形后端**，Windows、Switch、Android 和桌面 Linux 共用游戏逻辑、SDL 游戏循环和 RmlUi 界面。
+OpenPAL4 使用 C++20 重建《仙剑奇侠传四》的程序行为。项目涵盖场景加载、角色移动、剧情脚本、战斗、存读档和游戏界面。跨平台开发以 **Vulkan 为图形后端**，Windows、Switch、Android、桌面 Linux、iOS 和 macOS 共用游戏逻辑、SDL 游戏循环和 RmlUi 界面。
 
 [项目架构](docs/ARCHITECTURE.md) · [Vulkan 架构图](docs/architecture/vulkan-system.svg) · [开发构建参考](docs/BUILDING.md) · [发布记录](docs/release/STATUS.md)
+
+[跨平台启动器](launcher/README.md) · 支持 QQ 群：722274897
 
 ## 平台路线
 
@@ -18,9 +22,11 @@ OpenPAL4 使用 C++20 重建《仙剑奇侠传四》的程序行为。项目涵�
 | Windows | 已有 Vulkan 构建入口。另有原生 RenderWare（RW）版，用于与原版对照并定位逻辑或渲染差异。 |
 | Switch | [VK 安装与在线更新](game/ports/switch/README.md) |
 | Android | 已有 Vulkan 构建入口。 |
+| [iOS](game/ports/ios/README.md) | 15+、arm64 真机，自动构建未签名 IPA，安装前需签名。 |
+| [macOS](game/ports/macos/README.md) | 12+，Apple Silicon 和 Intel 分别自动打包。[Apple 构建说明](docs/BUILDING.md#apple-build-artifacts) |
 | Linux | [桌面 Linux](game/ports/linux/README.md) 已有 Vulkan 构建入口，[R36S（ArkOS）实验版](game/ports/linux/r36s/README.md)。 |
 
-项目仍在开发中。剧情与交互按场景回归，完整流程和各平台的可玩性仍在验证。上表描述完整开发工程。本仓库公开共享游戏代码、[VK 渲染器](game/render/vulkan)、[安卓](game/ports/android)、[Windows VK](game/ports/windows_vulkan)、[Switch](game/ports/switch) 和回归测试源码。构建和运行仍需相应 SDK、外部依赖和用户自行提供的原版游戏资源。
+项目仍在开发中。剧情与交互按场景回归，完整流程和各平台的可玩性仍在验证。上表描述完整开发工程。本仓库公开共享游戏代码、[VK 渲染器](game/render/vulkan)、[安卓](game/ports/android)、[Windows VK](game/ports/windows_vulkan)、[Switch](game/ports/switch)、[Apple 双端](game/ports/apple) 和回归测试源码。构建和运行仍需相应 SDK、外部依赖和用户自行提供的原版游戏资源。
 
 ## 源码导航
 

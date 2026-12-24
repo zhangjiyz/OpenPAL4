@@ -8,11 +8,19 @@
 `sdmc:/switch/pal4-vulkan/`，从 hbmenu 打开。导入 `.pal4data` 时会自动建立
 游戏资源目录。日常在线升级只替换主 NRO，不需要安装额外组件。
 
-[共享流程与测试](../../core/launcher/README.md)。本地发行包用
+[启动器源码](../../../launcher/ports/switch) · [共享流程与测试](../../../launcher/README.md)。本地发行包用
 `python game/ports/switch/package_launcher.py pal4_vulkan.nro OUT --notes "更新说明"`
-生成；OUT 选空目录。默认只生成主 NRO、`latest.json` 与校验清单。在线更新
-上传主 NRO，清单为 `switch-update` 分支的 `latest.json`。默认仓库
-betesla/OpenPAL4；本地打包不会自动上传。
+生成；OUT 选空目录。默认只生成主 NRO、`latest.json` 与校验清单。Release
+附件仍名为 `latest.json`，在线更新读取 `updates` 分支根目录的 `switch.json`
+（`https://gitee.com/betesla/OpenPAL4/raw/updates/switch.json`）。旧启动器通过
+`switch-update` 兼容标签读取原路径 `latest.json`，新启动器不回退到旧路径。
+默认仓库 betesla/OpenPAL4；本地打包不会自动上传。
+
+「关于」显示[核心版本](../../../launcher/versions/core.txt)和
+[Switch 版本](../../../launcher/versions/switch.txt)。NACP、文件名、标签及更新判断
+只使用 Switch 版本。打包会核对 NRO 中的 NACP，并将版本文件写入清单的
+`coreVersion`、`portVersion` 字段，兼容字段 `versionName` 始终等于 `portVersion`。
+旧清单只有 `versionName` 时仍可使用；仅核心版本变化不会提示升级或重发旧包。
 
 如 0.1.2 在检查更新时提示 SSL 证书错误，先检查主机日期和时间。仍失败时，
 从 [Gitee 发行版](https://gitee.com/betesla/OpenPAL4/releases) 或
@@ -28,18 +36,32 @@ betesla/OpenPAL4；本地打包不会自动上传。
 从 hbmenu 打开 PAL4 Vulkan 或从旧 HOME 图标启动，均直接显示同一中文启动器。
 原 HOME 图标的固定路径 `sdmc:/switch/pal4-dev/pal4_dev_launcher.nro` 现在只做
 无界面转交，不再显示 P4Dev。升级时只需更新 `pal4_vulkan.nro`，无需两套菜单。
-方向键选择、A 确认、B 返回，也可直接点按菜单行、文件切换文字、复选框及操作文字。
+方向键或摇杆选择、A 确认、B 返回，也可直接点按四张卡片、底部按钮、文件切换及复选框。
+启动前显示数据检查结果；缺少资源时直接指出具体目录、文件或未完成的导入。
+首次使用可点按数据提示或进入「使用帮助」；「关于」列出构建日期、Git 短提交号、
+发布页、支持群和致谢，并显示可直接扫描的 Gitee 项目二维码（离线内置）。
+长文本可用方向键上下滚动，或点按下方的「上翻」「下翻」。
 勾选覆盖后，确认操作与「导入」位置分开，避免连点覆盖。
 应用内的标题、读档、剧情、战斗和系统界面复用已有点击入口。
 触屏只接受单指点击，松手触发一次；不模拟摇杆、滑动或额外的虚拟按键。
 启动器第一帧提交后将版本和实际路径写入 `sdmc:/switch/pal4-vulkan/boot.log`。
-网络可用且配置发行仓库时自动检查更新；发现新版本后选择「检查更新」
-查看版本与说明，只有再次确认才下载，下载和校验完成后再次确认安装。
-可在该项按 X 手动重新检查。构建参数
+网络可用且配置发行仓库时自动检查更新；仅发现新版才显示版本号右侧的下载图标。
+点按图标或在上排向上选择，查看版本与说明。确认才下载，进度页可取消，校验完成后再次确认安装。
+可在首页按 X 手动重新检查。构建参数
 `-DPAL4_SWITCH_UPDATE_REPO=owner/repo` 指定公开 Gitee 仓库；
 未配置时离线功能仍可用。检查过程中可以先进入数据导入，亦可启动或退出；
 启动或退出时会取消联网任务。更新只允许覆盖本次实际启动的
 `sdmc:/switch/pal4-vulkan/pal4_vulkan.nro`，其他入口需手动更新。
+
+清单重定向必须使用 HTTPS，保持仓库名及 `/raw/updates/switch.json` 路径；
+仅允许 Gitee 主站及其原始文件 CDN。安装包仍按同仓库 Release、编号附件和
+Foruda 下载路径分别校验。可在安装了 libcurl 开发包的 Linux 主机上，从仓库根目录运行
+`c++ -std=c++20 -I. launcher/ports/switch/tests/update_urls_tests.cpp -lcurl -o /tmp/switch-urls && /tmp/switch-urls`
+离线验证，不会访问线上服务。
+
+仅在存在有效且未提交的游戏崩溃记录时，首页显示橙色「上传崩溃记录」。
+查看上传说明后，需再次确认才会发送；不会在后台自动上报。普通退出、缺数据和
+导入失败不会生成崩溃报告。参见[崩溃记录与回执](ERROR_RECOVERY.md)。
 
 「导入游戏数据」扫描 SD 根目录、`switch`、`switch/pal4-vulkan`
 及 `switch/pal4-test/PAL4` 的直接子文件，选择 `.pal4data` 后
@@ -80,7 +102,8 @@ Vulkan 入口复用 `sdmc:/switch/pal4-test/PAL4/gamedata` 与对应 UI 资源�
 用于迁移旧 HOME 入口。单独使用旧版 [P4Dev 开发工具](../../../tools/switch_dev_launcher/README.md)
 时，其 Play 附带的 `--pal4-dev-build` 仅标记构建，不再跳过菜单；
 带有明确读档等参数的测试仍直入游戏。入口和点击回归可在宿主机运行
-`c++ -std=c++20 tests/launcher_input_tests.cpp -o /tmp/launcher-input && /tmp/launcher-input`。
+`c++ -std=c++20 -I. -Igame launcher/ports/switch/tests/launcher_input_tests.cpp -o /tmp/launcher-input && /tmp/launcher-input`
+（在仓库根目录执行，另覆盖待上传记录及失败重试，不连接服务器）。
 
 ### 复制本机游戏资源
 

@@ -1,6 +1,7 @@
 #include "sdl_vulkan_surface.h"
 #include "../../../../android_surface_size.h"
 #include <SDL_system.h>
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <vulkan/vulkan_android.h>
 #include <stdexcept>
@@ -40,18 +41,23 @@ VkSurfaceKHR CreateAndroidSurface(VkInstance instance) {
     return result;
 }
 }
-std::unique_ptr<Host> CreateSdlHost(SDL_Window* window) {
-    return CreateSdlSurfaceHost(window, HostPolicy{
+std::unique_ptr<Host> CreateSdlHost(SDL_Window* window,RenderPreferences settings) {
+    auto host = CreateSdlSurfaceHost(window, HostPolicy{
         .apiVersion=VK_API_VERSION_1_1,
         .recoverSurfaceLoss=true,
         .compositorHandlesOrientation=true,
         .followDrawableSize=true,
-        .pipelineSceneSubmissions=true
+        .pipelineSceneSubmissions=true,
+        .sceneAnisotropy=settings.anisotropy,
+        .frameRateLimit=settings.frameRateLimit
     }, CreateAndroidSurface, [window] {
         int w{},h{};
         if(!android::surfaceSize.Read(w,h))SDL_GetWindowSize(window,&w,&h);
         return VkExtent2D{w>0?std::uint32_t(w):0,h>0?std::uint32_t(h):0};
     });
+    __android_log_print(ANDROID_LOG_INFO, "PAL4", "Display: fps_limit=%u anisotropy=%u active=%.1f",
+        settings.frameRateLimit,settings.anisotropy,host->sceneAnisotropy());
+    return host;
 }
 void HandleSdlWindowEvent(Host& host, SDL_Window* window, const SDL_Event& event) {
     if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERFOREGROUND){

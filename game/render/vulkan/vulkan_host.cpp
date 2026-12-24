@@ -1,4 +1,6 @@
 #include "vulkan_surface_host.h"
+#include "scene_sampling.h"
+#include "presentation_pacer.h"
 
 #include <algorithm>
 #include <array>
@@ -43,6 +45,8 @@ struct SurfaceHost::Impl {
     DrawableExtent drawableExtent;
     CreateSurface createSurface;
     HostPolicy policy{};
+    float sceneAnisotropy{1.f};
+    PresentationPacer pacer;
     VkInstance instance{};
     VkSurfaceKHR surface{};
     VkPhysicalDevice physical{};
@@ -245,6 +249,20 @@ SurfaceHost::SurfaceHost(std::span<const char* const> instanceExtensions, Create
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; queueInfo.queueFamilyIndex=s.family; queueInfo.queueCount=1; queueInfo.pQueuePriorities=&priority;
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; deviceInfo.queueCreateInfoCount=1; deviceInfo.pQueueCreateInfos=&queueInfo;
     deviceInfo.enabledExtensionCount=static_cast<std::uint32_t>(deviceExtensions.size()); deviceInfo.ppEnabledExtensionNames=deviceExtensions.data();
+    s.pacer=PresentationPacer(policy.frameRateLimit);
+    VkPhysicalDeviceProperties selected{};
+    vkGetPhysicalDeviceProperties(s.physical,&selected);
+    VkPhysicalDeviceFeatures features{};
+    const bool robust=NeedsRobustBufferAccess(selected.vendorID,selected.deviceName);
+    if(robust || policy.sceneAnisotropy>1){
+        VkPhysicalDeviceFeatures supported{};
+        vkGetPhysicalDeviceFeatures(s.physical,&supported);
+        if(robust)features.robustBufferAccess=supported.robustBufferAccess;
+        s.sceneAnisotropy=ResolveSceneAnisotropy(policy.sceneAnisotropy,supported.samplerAnisotropy,
+                                                 selected.limits.maxSamplerAnisotropy);
+        features.samplerAnisotropy=s.sceneAnisotropy>1.f;
+        deviceInfo.pEnabledFeatures=&features;
+    }
 #ifdef __APPLE__
     // VK_KHR_portability_subset must be enabled when advertised by the device.
     constexpr std::array appleExtensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME, "VK_KHR_portability_subset"};
@@ -311,6 +329,7 @@ void SurfaceHost::SubmitAndPresent() {
     s.Current().presented=true;s.lastScene=&s.Current();
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR}; present.waitSemaphoreCount=1; present.pWaitSemaphores=&finished;
     present.swapchainCount=1; present.pSwapchains=&s.swapchain; present.pImageIndices=&s.imageIndex;
+    s.pacer.Wait();
     const auto result=vkQueuePresentKHR(s.queue, &present);
 #if defined(__ANDROID__) || defined(__APPLE__)
     if (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR)
@@ -394,6 +413,7 @@ void SurfaceHost::SetUncappedPresentation(bool enabled) {
     impl_->uncappedPresentation=enabled;
 }
 VkPresentModeKHR SurfaceHost::presentationMode() const noexcept {return impl_->presentMode;}
+float SurfaceHost::sceneAnisotropy() const noexcept {return impl_->sceneAnisotropy;}
 void SurfaceHost::WaitIdle() { Check(vkDeviceWaitIdle(impl_->device), "wait device idle"); }
 void SurfaceHost::WaitFrameSubmission() {
     const auto& s=*impl_;

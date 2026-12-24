@@ -219,6 +219,17 @@ int main(int argc,char** argv)try{
         Check(count==1,"trade spinner direct tap");
         click(5);
         Check(count==(pal4::rmlui::MobileUiEnabled()?2u:1u),"trade spinner margin");
+        for(auto size:{Rml::Vector2i{1600,720},Rml::Vector2i{2400,1080},Rml::Vector2i{800,600}}){
+            context.SetDimensions(size);
+            page->Update(0);
+            const pal4::rmlui::UiViewport viewport(size.x,size.y);
+            const auto anchor=viewport.ToPixels(181.5f,0);
+            for(const auto name:{"ditu","dt2"}){
+                const auto panel=page->PhysicalRectangle(name);
+                Check(std::abs(panel[0]+panel[2]*.5f-anchor[0])<2.f,
+                      "shop description drifted away from preview");
+            }
+        }
         page->SetPresented(false);context.Update();
     }
     minimap.Sync(true);

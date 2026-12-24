@@ -4,7 +4,11 @@
 
 ## 构建和打包
 
-需要 macOS SDK、Apple Clang、CMake 3.26 或更新版本、Ninja 和主机端的 `glslangValidator`。
+Apple Silicon 和 Intel 共用 [macos.txt](../../../launcher/versions/macos.txt) 和
+[macos-code.txt](../../../launcher/versions/macos-code.txt)。发布时递增 macOS 构建号并分别生成两个架构的
+[更新清单](../apple/README.md)，不影响 iOS。
+
+需要 macOS SDK、Apple Clang、CMake 3.26 或更新版本、Ninja、Python 3 和主机端的 `glslangValidator`。
 
 从仓库根目录执行以下命令。首次配置和构建会下载固定版本的依赖。FFmpeg 仅启用游戏影片的 Bink 解码和音视频转换。请使用新构建目录，避免沿用旧版 Homebrew 库和系统默认部署目标。
 
@@ -20,6 +24,8 @@ done
 ```
 
 打包脚本检查单一架构、最低系统版本和动态库路径，再用本机临时签名生成 `.app` 和 ZIP。无需 Apple 账号，未做公证。Apple Silicon 和 Intel 包分别命名为 `OpenPAL4-macOS-AppleSilicon.zip` 和 `OpenPAL4-macOS-Intel.zip`。每个同名目录内都有可直接启动的 `OpenPAL4.app`，版本号和构建号保留在应用内。重复打包请更换输出目录或先移走旧包。
+
+打包脚本同时在 `output/macos/updates/` 生成 `macos-arm64.json` 和 `macos-x86_64.json`，每次只写本次构建架构对应的文件，不会自动发布。见 [Apple 更新步骤](../apple/README.md#发布更新)。
 
 ## 首次准备资源
 

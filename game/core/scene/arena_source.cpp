@@ -254,7 +254,8 @@ ArenaDescription ArenaSource::ReadOriginalDescription(std::string_view world,std
     if(!found)throw std::runtime_error("original scene definition missing");
     auto& s=*impl_;if(!s.package){s.stream=std::make_unique<std::ifstream>(ResolveOriginalPath(s.game_data/"scenedata.cpk"),std::ios::binary);if(!*s.stream)throw std::runtime_error("cannot open original scenedata.cpk");s.package=std::make_unique<PackageReader>(*s.stream);}
     std::map<std::string,std::string> candidates;
-    for(auto file:s.package->ListFiles()){if(file.size()<=4 || upper(file.substr(file.size()-4))!=".CAM" || !safe(file.substr(0,file.size()-4)))continue;const auto key=upper(file);if(s.package->Find(std::string(world)+"\\"+std::string(scene)+"\\"+file))candidates.emplace(key,file);}
+    const auto camera_directory=result.world+"\\"+result.scene+"\\";
+    for(auto file:s.package->ListFiles()){if(file.size()<=4 || upper(file.substr(file.size()-4))!=".CAM" || !safe(file.substr(0,file.size()-4)))continue;const auto key=upper(file);if(s.package->Find(camera_directory+file))candidates.emplace(key,file);}
     if(candidates.size()>256)throw std::runtime_error("too many original cameras");
     for(const auto& entry:candidates)result.camera_files.push_back(entry.second);
     std::string lower=std::string(world);for(auto& c:lower)if(c>='A' && c<='Z')c=static_cast<char>(c-'A'+'a');const auto package="PALWorld/"+lower+".cpk";auto& source=s.originals[package];if(!source)source=std::make_unique<Impl::Original>(s.game_data/package);

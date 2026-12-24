@@ -1,0 +1,13 @@
+execute_process(COMMAND "${NM}" -D --defined-only "${PLAYER}"
+                OUTPUT_VARIABLE symbols COMMAND_ERROR_IS_FATAL ANY)
+file(READ "${ACTIVITY}" source)
+string(REGEX MATCHALL "native[ \t\r\n]+[A-Za-z0-9_]+[ \t\r\n]+native[A-Za-z0-9_]+[ \t\r\n]*\\(" methods "${source}")
+if(NOT methods)
+    message(FATAL_ERROR "No native methods found in VulkanActivity")
+endif()
+foreach(declaration IN LISTS methods)
+    string(REGEX MATCH "native[A-Z][A-Za-z0-9_]+" method "${declaration}")
+    if(NOT method OR NOT symbols MATCHES "Java_org_pal4_port_VulkanActivity_${method}([\r\n]|$)")
+        message(FATAL_ERROR "Missing VulkanActivity JNI export: ${declaration}")
+    endif()
+endforeach()

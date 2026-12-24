@@ -1,5 +1,7 @@
 # Android DS 双屏掌机
 
+双屏版由本 fork 在 `dev` 分支维护，定期合并上游 `main` 的游戏和启动器更新。
+
 | 构建目标 | Gradle 工程目录 | 默认应用 ID | 指定 `pal4OutputRoot` 后的输出子目录 |
 | --- | --- | --- | --- |
 | 普通 Android | `game/ports/android` | `org.pal4.port` | `app/`、`native/` |
@@ -12,7 +14,7 @@
 
 ## GitHub Actions 测试包
 
-在 `dev` 推送游戏或构建相关改动后，打开 [Dev full build](../../../.github/workflows/dev-build.yml)
+在 `dev` 推送游戏、启动器或构建相关改动后，打开 [Dev full build](../../../.github/workflows/dev-build.yml)
 的运行记录，下载 `OpenPAL4-VK-android-ds-<提交号>`。解压后可通过 `SHA256SUMS.txt`
 校验 APK。工作流使用双屏 Gradle 工程，检查副屏类和 JNI 入口。与普通 Android CI
 一样，产物是未签名的 arm64 测试包，安装前需要自行签名。CI 包名为
@@ -50,10 +52,10 @@ python3 tools/ci/verify_apks.py \
 
 | 版本 | 清单路径 | 标签示例 | 已签名更新包示例 |
 | --- | --- | --- | --- |
-| 普通版 | `android-update/latest.json` | `android-v0.1.27-c28` | `OpenPAL4-Android-0.1.27-arm64-update.apk` |
+| 普通版 | `updates/android.json` | `android-v0.1.27-c28` | `OpenPAL4-Android-0.1.27-arm64-update.apk` |
 | 双屏版 | `android-ds-update/latest.json` | `android-ds-v0.1.27-c28` | `OpenPAL4-Android-DS-0.1.27-c28.apk` |
 
-清单字段沿用[安卓发布格式](../android/GITEE_RELEASE_UPDATES.md)。双屏 APK 文件名中的版本和构建号须与清单一致，
+清单字段沿用[安卓发布格式](../../../launcher/ports/android/GITEE_RELEASE_UPDATES.md)。双屏 APK 文件名中的版本和构建号须与清单一致，
 可选的 `platform` 字段须为 `android-ds`。发布时沿用原应用 ID 和签名。CI 生成的未签名 APK 只能用于测试。
 游戏反馈仍使用 `android` 平台字段，双屏版本号以 `ds-` 开头，不影响应用版本或更新比较。
 

@@ -29,6 +29,7 @@
  */
 #include "core/scripting/csb_execution.h"
 #include <bit>
+#include <cmath>
 #include <sstream>
 #include <stdexcept>
 
@@ -130,6 +131,13 @@ struct CsbExecution::Impl {
         throw std::runtime_error("legacy jump target missing");
     }
     bool Call(int id) {
+        // 0x7E1000 registers sqrtf (0x7E12E0) as math function 48, before
+        // PAL4's game services. Q06 reads the result with BC_RRET4.
+        if(id==48) {
+            const auto input=std::bit_cast<float>(Number(Pop()));
+            return_bits=std::bit_cast<std::uint32_t>(std::sqrt(input));
+            return false;
+        }
         if(id==19) {
             const auto length=Number(Pop());const auto text=String(Pop());
             if(length!=text->size())throw std::runtime_error("legacy string factory length mismatch");
@@ -272,6 +280,17 @@ struct CsbExecution::Impl {
             Top()=std::bit_cast<std::uint32_t>(static_cast<float>(value));
             break;
         }
+        case 33:case 35:case 36: { // BC_ADDf, BC_MULf, BC_DIVf (0x7EEAF4, 0x7EEB1C, 0x7EEB30).
+            const auto right_bits=Number(Top());
+            // The VM compares the raw word, so -0.0 is not the +0.0 trap.
+            if(i.opcode==36 && right_bits==0)throw std::runtime_error("legacy float divide by zero");
+            const auto right=std::bit_cast<float>(right_bits);
+            (void)Pop();
+            const auto left=std::bit_cast<float>(Number(Top()));
+            const float result=i.opcode==33?left+right:i.opcode==35?left*right:left/right;
+            Top()=std::bit_cast<std::uint32_t>(result);
+            break;
+        }
         case 42: { // BC_F2I: replace the float at SP with a signed integer.
             const auto value=std::bit_cast<float>(Number(Top()));
             if(!(value>=-0x1p31f && value<0x1p31f))
@@ -357,6 +376,11 @@ struct CsbExecution::Impl {
         case 103: { // AngelScript 2.2 BC_CMPIf: compare SP to a float immediate by subtraction.
             const float difference=std::bit_cast<float>(Number(Top()))-std::bit_cast<float>(u);
             Top()=difference==0.f?0u:difference<0.f?std::uint32_t(-1):1u;
+            break;
+        }
+        case 105: { // BC_SUBIf (0x7EF31E): subtract the immediate in place.
+            const float difference=std::bit_cast<float>(Number(Top()))-std::bit_cast<float>(u);
+            Top()=std::bit_cast<std::uint32_t>(difference);
             break;
         }
         case 102: { // AngelScript 2.2 BC_SUBIi: SP = SP - immediate, modulo 2^32.

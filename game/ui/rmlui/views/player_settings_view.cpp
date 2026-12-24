@@ -24,7 +24,13 @@ class Settings final:public PlayerSettingsView {
     static constexpr std::array<const char*,4> tabs_{"Display","Audio","Game","Controller"};
     Rml::Element* Find(std::string_view name){return session_.Document("player-settings").QuerySelector("[data-name=\""+std::string(name)+"\"]");}
     void Text(std::string_view name,std::string_view text){if(auto* element=Find(name)){if(auto* content=element->QuerySelector(".content"))element=content;element->SetInnerRML(EscapeText(text));}}
-    void Status(std::string_view text,std::optional<bool> result={}){if(auto* e=Find("SettingsStatus")){e->SetClass("success",result&&*result);e->SetClass("failed",result&&!*result);}Text("SettingsStatus",text);}
+    void Status(std::string_view text,std::optional<bool> result={}){
+        if(auto* e=Find("SettingsStatus")){e->SetClass("success",result&&*result);e->SetClass("failed",result&&!*result);}
+        const bool restart_hint=tab_==0 && std::any_of(options_.begin(),options_.end(),[](const auto& option){
+            return option.id=="FrameRateLimit" || option.id=="Anisotropy";
+        });
+        Text("SettingsStatus",text.empty()&&restart_hint?"帧率上限与各向异性过滤需重启游戏生效":text);
+    }
     std::string Value(std::string_view row){
         if(row=="Resolution")return std::to_string(draft_.width)+" × "+std::to_string(draft_.height);
         if(row=="WindowMode")return draft_.mode==PlayerWindowMode::windowed?"窗口":draft_.mode==PlayerWindowMode::fullscreen?"独占全屏":"无边框全屏";
@@ -36,7 +42,19 @@ class Settings final:public PlayerSettingsView {
     void Highlight(){
         if(!open_)return;Rml::ElementList buttons;session_.Document("player-settings").QuerySelectorAll(buttons,"button");for(auto* b:buttons)b->SetPseudoClass("focus",false);
         const std::string target=selected_==0?"Tab"+std::string(tabs_[tab_]):selected_<=rows_.size()?"Next"+rows_[selected_-1]:selected_==rows_.size()+1?"ApplySettings":"CloseSettings";
-        if(auto* e=Find(target))e->SetPseudoClass("focus",true);
+        if(auto* e=Find(target)){
+            e->SetPseudoClass("focus",true);
+            // Keep keyboard/controller selection reachable when a platform or
+            // an older UI pack has more rows than fit in the viewport.
+            if(selected_>0 && selected_<=rows_.size())if(auto* viewport=Find("SettingsRows")){
+                const auto top=viewport->GetAbsoluteOffset(Rml::BoxArea::Content).y;
+                const auto y=e->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+                const auto bottom=top+viewport->GetClientHeight();
+                const auto end=y+e->GetBox().GetSize(Rml::BoxArea::Border).y;
+                if(y<top)viewport->SetScrollTop(viewport->GetScrollTop()+y-top);
+                else if(end>bottom)viewport->SetScrollTop(viewport->GetScrollTop()+end-bottom);
+            }
+        }
     }
     void Update(){
         for(const auto& row:rows_){Text(row+"Value",Value(row));for(const auto* prefix:{"Previous","Next"})if(auto* b=Find(std::string(prefix)+row))b->SetPseudoClass("disabled",awaiting_||!Enabled(row));}
@@ -70,7 +88,7 @@ class Settings final:public PlayerSettingsView {
         for(unsigned i=0;i<tabs_.size();++i)if(auto* b=Find("Tab"+std::string(tabs_[i])))b->SetClass("selected",tab_==i);
         selected_=std::min(selected_,unsigned(rows_.size()+2));Update();context_.Update();
     }
-    void SwitchTab(int delta){if(awaiting_)return;tab_=(int(tab_)+delta+4)%4;selected_=0;RenderTab();}
+    void SwitchTab(int delta){if(awaiting_)return;tab_=(int(tab_)+delta+4)%4;selected_=0;RenderTab();Status("");}
     void Change(const std::string& row,int delta){
         if(awaiting_||!Enabled(row))return;const auto cycle=[&](int i,int n){return (i+delta+n)%n;};
         if(row=="Resolution"){const auto f=std::find(modes_.begin(),modes_.end(),PlayerDisplayMode{draft_.width,draft_.height});const auto& m=modes_[cycle(f==modes_.end()?0:int(f-modes_.begin()),int(modes_.size()))];draft_.width=m.width;draft_.height=m.height;}
@@ -85,7 +103,7 @@ class Settings final:public PlayerSettingsView {
     void Events(){for(const auto& e:session_.DrainEvents()){
         if(e.type!="click"||!open_||awaiting_)continue;
         if(e.control=="ApplySettings"){Apply();continue;}if(e.control=="CloseSettings"){Close();continue;}
-        bool tab=false;for(unsigned i=0;i<tabs_.size();++i)if(e.control=="Tab"+std::string(tabs_[i])){tab_=i;selected_=0;RenderTab();tab=true;break;}if(tab)continue;
+        bool tab=false;for(unsigned i=0;i<tabs_.size();++i)if(e.control=="Tab"+std::string(tabs_[i])){tab_=i;selected_=0;RenderTab();Status("");tab=true;break;}if(tab)continue;
         for(unsigned i=0;i<rows_.size();++i)if(e.control=="Previous"+rows_[i]||e.control=="Next"+rows_[i]){selected_=i+1;Change(rows_[i],e.control.starts_with("Next")?1:-1);break;}
     }}
 public:
@@ -101,7 +119,17 @@ public:
         modes_.clear();for(const auto& m:modes){if(m.width<=0||m.height<=0)throw std::invalid_argument("invalid display mode");if(std::find(modes_.begin(),modes_.end(),m)==modes_.end())modes_.push_back(m);}
         const PlayerDisplayMode active{current.width,current.height};if(std::find(modes_.begin(),modes_.end(),active)==modes_.end())modes_.insert(modes_.begin(),active);
         const bool reopening=open_;const auto old_tab=tab_;Hide();draft_=current;apply_.reset();close_=awaiting_=false;tab_=reopening?old_tab:0;selected_=0;
-        const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("player-settings",root_+"layouts/PlayerSettings.rml");open_=true;RenderTab();Status("");
+        const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("player-settings",root_+"layouts/PlayerSettings.rml");open_=true;
+        // Installed UI packs may predate the extra two graphics controls.
+        // Only desktop layouts with four native display rows need more height.
+        if(display_owner_==DisplaySettingsOwnership::app &&
+           std::count_if(options_.begin(),options_.end(),[](const auto& o){return o.section=="Display";})>2){
+            if(auto* root=Find("SettingsRoot")){
+                root->SetProperty("top","55dp");
+                root->SetProperty("height","490dp");
+            }
+        }
+        RenderTab();Status("");
     }
     void Hide()override{if(open_){PointerCancel();session_.Close("player-settings");open_=false;}}
     bool Visible()const noexcept override{return open_;}

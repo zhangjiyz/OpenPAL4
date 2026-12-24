@@ -1047,7 +1047,7 @@ void StartActualM01Request(const std::filesystem::path& game_data,
     CombatPlayerStateEvents player_state_events(router);
 #endif
     CombatPlayerHandModels hands(*backend, source);
-    CombatPlayerEquipment player_activation(hands, 120300);
+    CombatPlayerEquipment player_activation(hands, []{return 120300;});
     std::array<CombatRoster::PlayerBinding, 4> bindings{};
     for (std::size_t i = 0; i < players.Slots().size(); ++i) {
         if (!players.Slots()[i].inventory_enabled) continue;

@@ -1,4 +1,5 @@
 #include "player_host.h"
+#include "../../../../../../app/sdl/render_preference_store.h"
 #include "ui/rmlui/mobile_ui.h"
 #include "../../../../combat_tilt_mailbox.h"
 #include "../../../../android_surface_size.h"
@@ -29,6 +30,34 @@ std::atomic<std::uint64_t> storySpeedGate{}, nextStorySpeedToken{2};
 
 namespace pal4::vulkan {
 std::uint32_t AndroidPresentedFrameCount() noexcept;
+
+namespace {
+// Posted from loadLibraries on the UI thread before each new SDL session.
+std::atomic<RenderPreferences> renderSettings{RenderPreferences{}};
+}
+extern "C" JNIEXPORT void JNICALL Java_org_pal4_port_VulkanActivity_nativeSetRenderSettings(
+    JNIEnv*, jclass, jint fps, jint anisotropy) {
+    renderSettings.store(RenderPreferences{std::uint32_t(fps),std::uint32_t(anisotropy)}.Normalized());
+}
+
+RenderPreferences LoadRenderPreferences(const std::filesystem::path&) {
+    return renderSettings.load();
+}
+void SaveRenderPreferences(const std::filesystem::path&,RenderPreferences value) {
+    auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if(!env)throw std::runtime_error("Android settings: missing JNI environment");
+    auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+    auto type=activity?env->GetObjectClass(activity):nullptr;
+    auto save=type?env->GetMethodID(type,"saveRenderSettings","(II)Z"):nullptr;
+    const bool saved=save && env->CallBooleanMethod(activity,save,
+        static_cast<jint>(value.frameRateLimit),static_cast<jint>(value.anisotropy));
+    const bool failed=env->ExceptionCheck();
+    if(failed)env->ExceptionClear();
+    if(type)env->DeleteLocalRef(type);
+    if(activity)env->DeleteLocalRef(activity);
+    if(failed || !saved)throw std::runtime_error("Android settings: cannot save display options");
+    renderSettings.store(value);
+}
 }
 
 extern "C" JNIEXPORT jint JNICALL Java_org_pal4_port_VulkanActivity_nativePresentedFrameCount(

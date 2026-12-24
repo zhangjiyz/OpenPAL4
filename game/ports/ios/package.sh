@@ -37,4 +37,5 @@ done
 (cd "$stage" && COPYFILE_DISABLE=1 zip -q -X -r "$name" Payload)
 unzip -tq "$stage/$name"
 mv "$stage/$name" "$out/"
+python3 "$(dirname "$0")/../../../launcher/ports/apple/make_update.py" ios "$out/$name"
 echo "$out/$name"

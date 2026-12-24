@@ -1,6 +1,15 @@
 # Apple 启动器
 
-macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 macOS 上使用 RmlUi，在 iOS 上使用 UIKit 实现安卓版的布局和触控方式。版本和构建号在 [version.cmake](version.cmake) 中统一维护，当前对应上游标签 `android-v0.1.27-c28`。双击 Mac 应用或打开 iOS 应用进入启动器。Mac 命令行传入测试参数时跳过启动器。
+macOS 和 iOS 使用[统一启动器](../../../launcher/README.md)和存档导入逻辑，原生实现位于 [launcher/ports/apple](../../../launcher/ports/apple/)。启动器使用统一首页、主题与关于页；可在 Auto、浅色、深色之间切换。游戏内悬浮菜单在 macOS 上使用 RmlUi，在 iOS 上使用 UIKit 实现触控。双击 Mac 应用或打开 iOS 应用进入启动器。Mac 命令行传入测试参数时跳过启动器。
+
+右上角分两行显示当前端版本（含构建号）和[核心版本](../../../launcher/versions/core.txt)。两端初值均为 `0.1.27`、构建号 `28`，之后各自发布，不读取 Android 版本或构建号。
+
+| 端 | 端版本（CFBundleShortVersionString） | 构建号（CFBundleVersion） |
+| --- | --- | --- |
+| iOS | [ios.txt](../../../launcher/versions/ios.txt) | [ios-code.txt](../../../launcher/versions/ios-code.txt) |
+| macOS（两架构共享） | [macos.txt](../../../launcher/versions/macos.txt) | [macos-code.txt](../../../launcher/versions/macos-code.txt) |
+
+每个文件是一行 UTF-8 文本。端版本和核心版本均为三段数字，构建号是 1 至 2100000000 的整数。[构建配置](version.cmake)会跟踪当前端和核心的版本文件，修改后复用构建目录也会重新配置。
 
 | 入口 | 操作 |
 | --- | --- |
@@ -10,7 +19,7 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 | 导入游戏数据 | 选择含高清界面的 `.pal4data`。默认跳过存档，勾选同时导入时会跳过已有槽位。通过访达传入的资源包也需在启动器中手动选择。 |
 | 单独导入存档 | 选择 `.pal4save`。默认跳过已有存档，勾选覆盖后会先将同编号存档和配图备份至 `save/.openpal4-save-backups/`。 |
 
-启动器支持手柄方向键、左摇杆和 A/B。文件选择器使用系统控件。应用异常结束后，下一次启动尝试将上次运行的日志尾部和场景状态保存到应用数据目录下的 `reports/last-interruption.json`。有报告时显示「导出崩溃报告」。系统回收后台进程或强制关闭也可能留下记录。这是本机诊断信息，未连接安卓专用崩溃接口，也不包含系统崩溃堆栈。
+启动器支持手柄方向键、左摇杆和 A/B。文件选择器使用系统控件。应用异常结束后，下一次启动尝试将上次运行的日志尾部和场景状态保存到应用数据目录下的 `reports/last-interruption.json`。有待处理的报告时，首页高亮提示。点开后可导出原件或确认上传设备、内存、加载状态及日志摘要。系统回收后台进程或强制关闭也可能留下记录，不含系统崩溃堆栈。不自动上传，收到匹配回执才标记成功，本地原件保留。服务端须部署支持 ios 和 macos 的[共享接收器](../../../tools/portable/android_crash_receiver.md)，与安卓旧接口分开。
 
 ### 中断报告
 
@@ -33,7 +42,7 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 
 「陀螺仪切换战斗目标」默认开启。iOS 使用设备传感器，Mac 使用 SDL 识别到的带陀螺仪的游戏手柄。只有在前台手动选择多个可切换目标时才会读取传感器。以开始选目标时的姿势为准，向左或向右倾斜约 12° 切换一次，回到 5° 以内后可以再次切换。仍需手动确认。没有可用传感器时沿用原有操作。选择怪物时显示游戏数据中的属性说明，切换到队友或退出选择后隐藏。关闭陀螺仪不影响提示。
 
-拖动箭头可调整位置，点击展开或收起。也可点击面板首行的「收起」，无需拖动箭头。自动剧情推进和自动 10 倍速分别记住选择，同时开启才会自动快进。长按 10× 可手动快进。影片播放期间显示长按跳过。返回主界面需确认，未保存的进度会丢失。
+拖动箭头可调整位置，点击展开或收起。也可点击面板首行的「收起」，无需拖动箭头。自动剧情推进和自动 10 倍速分别记住选择，同时开启才会自动快进。右上角 10× 图标缩至一半，首次显示 1 秒后用 0.6 秒淡出。轻点原区域唤回，直接长按仍可手动快进。影片播放期间显示长按跳过。返回主界面需确认，未保存的进度会丢失。
 
 面板和启动器共用帧率、帧率曲线开关。每 500 毫秒按实际呈现帧计数采样，保留最近 60 次。启用调试后，进入游戏可给全队精、气、神各加 100，加钱 1000，锁血 100，禁止怪物主动追击或开启一击毙命。后三个开关仅本次运行有效，数值增益会随存档保存。
 
@@ -41,30 +50,38 @@ macOS 和 iOS 共用启动器和存档导入逻辑。游戏内悬浮菜单在 ma
 
 ## 发布更新
 
-本地新构建和 `dev` 自动构建默认关闭在线更新。启动器不会自动联网检查，手动检查时会提示尚未配置。
+推送到 `main` 时，[iOS VK](../../../.github/workflows/vk-ios.yml) 自动构建设备 IPA，[macOS VK](../../../.github/workflows/vk-macos.yml) 自动构建 Apple Silicon 和 Intel 两份 ZIP。单端改动只构建对应端，共享运行时或 Apple 公共代码改动构建两端。各端可单独重跑，也可以手动运行 Apple builds 一次构建三个目标。产物和各自的更新清单保留 7 天，不会自动发布或修改 `updates`。
+
+主仓 iOS VK / macOS VK 自动接入 betesla/OpenPAL4 更新渠道。源码本地构建、其他仓库及手动 Apple builds 默认关闭，手动检查时会提示尚未配置。
 发布时在 CMake 配置阶段传入 `-DPAL4_APPLE_UPDATE_REPO=owner/repo`，或手动运行 Apple builds 时填写 `update_repo`。
 如果复用已配置的构建目录，传入空值 `-DPAL4_APPLE_UPDATE_REPO=` 可关闭更新。
 
-配置后启动器自动或手动读取 `https://gitee.com/owner/repo/raw/<分支>/latest.json`。
-iOS、Apple Silicon 和 Intel 分别检查自己的渠道。所有构建仍会在 Actions 中生成并验证清单。
+配置后启动器自动或手动读取 `https://gitee.com/owner/repo/raw/updates/<channel>.json`。
+所有渠道共用一个 `updates` 分支，iOS、Apple Silicon 和 Intel 各读分支根目录下的一个文件。
+未发布的渠道不放占位清单；HTTP 404 表示该渠道暂无更新。表中的版本、构建号和文件名仅作示例。
 
-| 构建目标 | 清单分支 | Release 标签示例 | 同一轮构建的附件 |
+| 构建目标 | 清单文件 | Release 标签示例 | 同一轮构建的附件 |
 | --- | --- | --- | --- |
-| iOS arm64 | `ios-update` | `ios-v0.1.27-c28` | `OpenPAL4-0.1.27-28-iOS-arm64-unsigned.ipa` |
-| macOS Apple Silicon | `macos-arm64-update` | `macos-arm64-v0.1.27-c28` | `OpenPAL4-macOS-AppleSilicon.zip` |
-| macOS Intel | `macos-x86_64-update` | `macos-x86_64-v0.1.27-c28` | `OpenPAL4-macOS-Intel.zip` |
+| iOS arm64 | `ios.json` | `ios-v0.1.27-c28` | `OpenPAL4-0.1.27-28-iOS-arm64-unsigned.ipa` |
+| macOS Apple Silicon | `macos-arm64.json` | `macos-arm64-v0.1.27-c28` | `OpenPAL4-macOS-AppleSilicon.zip` |
+| macOS Intel | `macos-x86_64.json` | `macos-x86_64-v0.1.27-c28` | `OpenPAL4-macOS-Intel.zip` |
 
 ### 构建和发布步骤
 
-1. 更新 [version.cmake](version.cmake) 中的版本及构建号。与 [Android 发布流程](../android/GITEE_RELEASE_UPDATES.md) 一样，仅当 `versionCode` 高于已安装的 `CFBundleVersion` 时提示更新。每个渠道的构建号必须递增。
-2. [Apple builds](../../../.github/workflows/apple.yml) 从成品内的 Info.plist 读取版本，计算成品大小和 SHA-256。清单字段与安卓一致，包括 `tag`、`versionCode`、`versionName`、`portVersion`、`releaseNotes`、`file`、`size`、`sha256`。手动运行可填写 `release_notes`，留空时使用安装提示。更新说明限 1200 个 UTF-16 代码单元，整份 UTF-8 清单限 4096 字节。
-3. 在构建时指定的 Gitee 仓库创建清单 `tag` 对应的 Release，上传同一轮构建的原始 IPA 或 ZIP，保持 `file` 中的文件名。用匿名下载核对大小和 SHA-256 后，再把 Actions 中的 `<分支>-latest.json` 改名为 `latest.json` 放入对应分支根目录。Actions 只生成产物，不写入 Gitee。
-4. 用已配置相同仓库的旧版本检查、下载和验证。仅允许同仓库 Release 及其 Gitee 附件和 CDN 跳转，包最大 512 MiB。iOS 通过分享菜单取出 IPA 后自行签名安装，Mac 在访达中定位 ZIP 后手动解压替换应用。旧版仍检查原来的 GitHub 源，需要手动安装一次带 Gitee 支持的版本。
+1. 修改表中对应端的版本并递增构建号。macOS 的两份清单共用同一组版本和构建号，但标签及安装包按架构区分。仅当本渠道的 `versionCode` 高于已安装的 `CFBundleVersion` 时才提示更新；核心版本变更不会单独触发升级。
+2. [Apple builds](../../../.github/workflows/apple.yml) 将成品 Info.plist 与本次构建的版本文件核对，计算成品大小和 SHA-256。清单包含 `tag`、`versionCode`、`versionName`、`portVersion`、`coreVersion`、`releaseNotes`、`file`、`size`、`sha256`。其中 `versionName` 始终等于 `portVersion`。旧清单可省略 `coreVersion` 和 `portVersion`，此时使用 `versionName` 显示端版本，不猜测核心版本。手动运行可填写 `release_notes`，留空时使用安装提示。更新说明限 1200 个 UTF-16 代码单元，整份 UTF-8 清单限 4096 字节。
+3. 打包脚本在安装包旁生成 `updates/<channel>.json`。Actions 按原文件名上传安装包和 `<channel>.json`，主仓 iOS 额外生成 altstore.json 供正式发布后订阅；构建本身不写入更新分支。项目正式发布时在 GitHub 和 Gitee 创建清单 `tag` 对应的 Release，上传同一轮构建的原始 IPA 或 ZIP，保持 `file` 中的文件名。
+4. 用匿名下载核对附件大小和 SHA-256 后，再用 `python3 tools/ci/promote_update.py CHANNEL JSON_PATH` 发布真实清单。例如：`python3 tools/ci/promote_update.py ios output/ios/updates/ios.json`。不要为端或架构另建分支。
+5. 用已配置相同仓库且支持统一清单路径的旧构建检查、下载和验证。仅允许同仓库 Release 及其 Gitee 附件和 CDN 跳转，包最大 512 MiB。iOS 下载并校验后可选择已配置的 SideStore 或 AltStore Classic，交接时工具将自行从同一发布链接下载并重签。没有工具或打开失败时分享 IPA 自行签名，不能静默替换自身。保持原签名团队及 Bundle ID，更新前备份存档。Mac 在访达中定位 ZIP 后手动解压替换应用。仍使用旧路径的客户端需要先手动安装支持新路径的版本。
 
-本地打包后也可运行下列命令，脚本在安装包旁创建对应的 `<分支>/latest.json`，可通过环境变量 `RELEASE_NOTES` 指定更新说明。
+本地调用 `game/ports/ios/package.sh` 或 `game/ports/macos/package.sh` 时，可通过环境变量 `RELEASE_NOTES` 指定更新说明。若需在发布前根据现有成品重新生成清单，运行：
 
 ```sh
-python3 game/ports/apple/make_update.py ios output/ios/OpenPAL4-0.1.27-28-iOS-arm64-unsigned.ipa
-python3 game/ports/apple/make_update.py macos-arm64 output/macos/OpenPAL4-macOS-AppleSilicon.zip
-python3 game/ports/apple/make_update.py macos-x86_64 output/macos/OpenPAL4-macOS-Intel.zip
+python3 launcher/ports/apple/make_update.py ios output/ios/OpenPAL4-0.1.27-28-iOS-arm64-unsigned.ipa --alt-source output/ios/altstore.json --gitee-repo betesla/OpenPAL4
+python3 launcher/ports/apple/make_update.py macos-arm64 output/macos/OpenPAL4-macOS-AppleSilicon.zip
+python3 launcher/ports/apple/make_update.py macos-x86_64 output/macos/OpenPAL4-macOS-Intel.zip
 ```
+
+离线校验：在仓库根目录运行 `python3 -B -m unittest discover -s launcher/ports/apple/tests -p 'test_*.py'`。
+测试仅使用 Python 标准库、临时模拟包和 CMake 3.26+ 脚本，不需要 Xcode。Apple 构建工作流另用实际产物运行
+[`update_tests.mm`](../../../launcher/ports/apple/tests/update_tests.mm)，核对新旧清单、架构、更新判断和下载校验。

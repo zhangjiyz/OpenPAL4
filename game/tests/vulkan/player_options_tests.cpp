@@ -1,4 +1,5 @@
 #include "app/sdl/vulkan_player_options.h"
+#include "app/sdl/render_preference_store.h"
 #include "core/effects/dialog_manager_settings.h"
 #include "core/saves/native_dialog_settings_snapshot.h"
 #include "core/session/game_session.h"
@@ -16,10 +17,70 @@ PlayerSettingOption& Row(std::vector<PlayerSettingOption>& rows,const char* id){
     const auto it=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return row.id==id;});
     if(it==rows.end())throw std::runtime_error("missing settings row");return *it;
 }
+void CheckRendering(){
+    ChapterHost host;
+    VulkanPlayerOptions options(host);
+    const auto original=options.Read();
+    Check(std::none_of(original.begin(),original.end(),[](const auto& row){
+        return row.id=="FrameRateLimit" || row.id=="Anisotropy";
+    }),"render settings require platform persistence");
+    int saves=0;
+    vulkan::RenderPreferences saved;
+    const auto save=[&](vulkan::RenderPreferences prefs){++saves;saved=prefs;};
+    options.ConfigureRendering({45,3},save);
+    auto defaults=options.Read();
+    Check(Row(defaults,"FrameRateLimit").value==0 && Row(defaults,"Anisotropy").value==0,
+        "invalid platform preferences were not normalized");
+    options.ConfigureRendering({60,8},save);
+    auto rows=options.Read();
+    auto& fps=Row(rows,"FrameRateLimit");
+    auto& af=Row(rows,"Anisotropy");
+    Check(rows.size()==original.size()+2 && fps.section=="Display" && af.section=="Display" &&
+        fps.enabled && af.enabled && fps.value==2 && af.value==3 &&
+        fps.choices==std::vector<std::string>{"不限制","30 FPS","60 FPS","90 FPS","120 FPS"} &&
+        af.choices==std::vector<std::string>{"关闭","2×","4×","8×","16×"},"render choices and selection");
+    options.Apply(rows);
+    Check(!saves,"unchanged preferences were saved");
+    fps.value=3;af.value=5;
+    bool rejected=false;
+    try{options.Apply(rows);}catch(const std::invalid_argument&){rejected=true;}
+    Check(rejected && !saves,"invalid filtering partially saved frame rate");
+    af.value=4;
+    std::reverse(rows.begin(),rows.end());
+    options.Apply(rows);
+    auto current=options.Read();
+    Check(saves==1 && saved==vulkan::RenderPreferences{90,16} &&
+        Row(current,"FrameRateLimit").value==3 && Row(current,"Anisotropy").value==4,"combined render save");
+    Row(current,"FrameRateLimit").value=0;
+    options.Apply(current);
+    Check(saves==2 && saved==vulkan::RenderPreferences{0,16},"frame limit reset changed filtering");
+    options.ConfigureRendering(saved,[](auto){throw std::runtime_error("save failed");});
+    Row(current,"Anisotropy").value=0;
+    bool failed=false;
+    try{options.Apply(current);}catch(const std::runtime_error&){failed=true;}
+    auto retained=options.Read();
+    Check(failed && Row(retained,"Anisotropy").value==4,"failed save changed displayed preferences");
+    options.ConfigureRendering({},{});
+    Check(options.Read().size()==original.size(),"removing save callback retained render rows");
+}
 }
 int main(){
+    CheckRendering();
     const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path=std::filesystem::temp_directory_path()/("pal4-vulkan-options-"+std::to_string(stamp)+".set");
+    const auto root=path.parent_path()/path.stem();
+    Check(vulkan::LoadRenderPreferences(root)==vulkan::RenderPreferences{},"missing render settings");
+    for(auto rate:vulkan::FrameRateLimits)for(auto level:vulkan::AnisotropyLevels){
+        const vulkan::RenderPreferences requested{rate,level};
+        vulkan::SaveRenderPreferences(root,requested);
+        Check(vulkan::LoadRenderPreferences(root)==requested,"render settings round trip");
+    }
+    std::ofstream(root/"pal4-render.cfg")<<"PAL4Render1 60 23";
+    Check(vulkan::LoadRenderPreferences(root)==vulkan::RenderPreferences{60,1},"invalid filter fallback");
+    std::ofstream(root/"pal4-render.cfg")<<"PAL4Render1 120";
+    Check(vulkan::LoadRenderPreferences(root)==vulkan::RenderPreferences{},"truncated render settings");
+    std::filesystem::remove(root/"pal4-render.cfg");
+    std::filesystem::remove(root);
     ChapterHost host;DialogManagerState state{};NativeDialogSettingsSnapshot snapshot;snapshot.Reset(state);
     snapshot.SetAudioLevel(0,.8f);snapshot.SetAudioLevel(1,.6f);snapshot.SetAudioLevel(2,.6f);
     host.global_settings=&state;host.global_snapshot=&snapshot;

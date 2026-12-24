@@ -2,6 +2,14 @@ name: Apple builds
 
 on:
   workflow_call:
+    inputs:
+      update_repo:
+        type: string
+        default: ''
+      port:
+        description: Select ios, macos, or both Apple ports
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       update_repo:
@@ -12,45 +20,33 @@ on:
         description: Optional plain text for the three update manifests
         type: string
         required: false
+
   push:
     branches: [dev-apple]
-    paths:
-      - '.github/workflows/apple.yml'
-      - 'game/**'
+    paths: ['.github/workflows/apple.yml', 'game/**', 'launcher/**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: apple-${{ github.ref }}
+  group: apple-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: ${{ matrix.port }} / ${{ matrix.arch }}
+    name: ${{ matrix.channel }}
     # Cross-compile ARM64 with Xcode to avoid ARM runner capacity limits.
     runs-on: macos-26-intel
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - port: ios
-            arch: arm64
-            channel: ios
-            extension: ipa
-          - port: macos
-            arch: arm64
-            channel: macos-arm64
-            extension: zip
-          - port: macos
-            arch: x86_64
-            channel: macos-x86_64
-            extension: zip
+        channel: ${{ fromJSON(inputs.port == 'ios' && '["ios"]' || inputs.port == 'macos' && '["macos-arm64","macos-x86_64"]' || '["ios","macos-arm64","macos-x86_64"]') }}
     env:
-      PORT: ${{ matrix.port }}
-      ARCH: ${{ matrix.arch }}
+      PORT: ${{ matrix.channel == 'ios' && 'ios' || 'macos' }}
+      ARCH: ${{ matrix.channel == 'macos-x86_64' && 'x86_64' || 'arm64' }}
       CHANNEL: ${{ matrix.channel }}
+      EXTENSION: ${{ matrix.channel == 'ios' && 'ipa' || 'zip' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,10 +78,21 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
             -DPAL4_GLSLANG="$RUNNER_TEMP/bin/glslangValidator" "${args[@]}"
 
+      - name: Build the standalone native launcher and test interruption reports
+        run: |
+          cmake --build build/apple --target pal4_apple_launcher --parallel 2
+          clang++ -std=c++20 -fobjc-arc -I. -framework Foundation \
+            launcher/ports/apple/tests/crash_upload_tests.mm \
+            launcher/ports/apple/apple_crash_upload.mm -o build/check-crash
+          build/check-crash
+
       - name: Compile OpenPAL4
-        run: cmake --build build/apple --target OpenPAL4 --parallel 4
+        run: cmake --build build/apple --target OpenPAL4 --parallel 3
 
       - name: Package and verify
+        env:
+          UPDATE_REPO: ${{ inputs.update_repo }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           binary=build/apple/OpenPAL4.app/OpenPAL4
           if [[ "$PORT" == macos ]]; then
@@ -93,35 +100,42 @@ jobs:
           fi
           test "$(lipo -archs "$binary")" = "$ARCH"
           bash "game/ports/$PORT/package.sh" build/apple output
+          if [[ "$PORT" == ios && -n "$UPDATE_REPO" ]]; then
+            python3 launcher/ports/apple/make_update.py ios output/*.ipa \
+              --alt-source output/altstore.json --gitee-repo "$UPDATE_REPO"
+          fi
           cd output
-          unzip -tq *.${{ matrix.extension }}
-          shasum -a 256 *.${{ matrix.extension }} | tee -a "$GITHUB_STEP_SUMMARY"
+          unzip -tq *.${{ env.EXTENSION }}
+          shasum -a 256 *.${{ env.EXTENSION }} | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Generate and test the Gitee update manifest against the packaged file
-        env:
-          RELEASE_NOTES: ${{ inputs.release_notes }}
+      - name: Test the Gitee update manifest against the packaged file
         run: |
-          python3 game/ports/apple/make_update.py "$CHANNEL" output/*.${{ matrix.extension }}
-          sources=(game/ports/apple/tests/update_tests.mm game/ports/apple/apple_update.mm
-                   game/core/launcher/update_manifest.cpp)
-          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation "${sources[@]}" -o build/check-offline
+          sources=(launcher/ports/apple/tests/update_tests.mm launcher/ports/apple/apple_update.mm
+                   launcher/core/update/update_manifest.cpp)
+          clang++ -std=c++20 -fobjc-arc -I. -framework Foundation "${sources[@]}" -o build/check-offline
           build/check-offline
-          clang++ -std=c++20 -fobjc-arc -Igame -framework Foundation '-DPAL4_APPLE_UPDATE_REPO="test/OpenPAL4"' \
+          clang++ -std=c++20 -fobjc-arc -I. -framework Foundation '-DPAL4_APPLE_UPDATE_REPO="test/OpenPAL4"' \
             "${sources[@]}" -o build/check-update
-          build/check-update "$CHANNEL" "output/$CHANNEL-update/latest.json" output/*.${{ matrix.extension }}
-          # Raw artifacts use the basename and must be unique within the run.
-          cp "output/$CHANNEL-update/latest.json" "output/$CHANNEL-update-latest.json"
+          build/check-update "$CHANNEL" "output/updates/$CHANNEL.json" output/*.${{ env.EXTENSION }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: output/*.${{ matrix.extension }}
+          path: output/*.${{ env.EXTENSION }}
           archive: false
           if-no-files-found: error
           retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: output/${{ matrix.channel }}-update-latest.json
+          path: output/updates/${{ matrix.channel }}.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.channel == 'ios' && inputs.update_repo != ''
+        with:
+          path: output/altstore.json
           archive: false
           if-no-files-found: error
           retention-days: 7

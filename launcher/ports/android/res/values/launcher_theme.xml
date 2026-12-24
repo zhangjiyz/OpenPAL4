@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pal4_launcher_app_name">开源仙剑4</string>
+    <color name="pal4_launcher_background">#0E1117</color>
+    <color name="pal4_launcher_accent">#4DE0DB</color>
+    <style name="Pal4LauncherTheme" parent="android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:colorAccent">@color/pal4_launcher_accent</item>
+        <item name="android:windowBackground">@color/pal4_launcher_background</item>
+        <item name="android:statusBarColor">@color/pal4_launcher_background</item>
+        <item name="android:navigationBarColor">@color/pal4_launcher_background</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

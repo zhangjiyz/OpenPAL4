@@ -10,10 +10,13 @@
 安装对应显卡的 Vulkan 驱动。Ubuntu 24.04 的其余运行依赖：
 
 ```sh
-sudo apt install libvulkan1 libsdl2-2.0-0 libsdl2-mixer-2.0-0 libmpv2 python3
+sudo apt install libvulkan1 libsdl2-2.0-0 libsdl2-mixer-2.0-0 libmpv2 python3 python3-tk
 ```
 
-解压后在程序目录运行。首次任选一种方式：
+解压后在程序目录运行 `./OpenPAL4`，桌面启动器可选择已有的本地游戏目录、
+检查缺失资源和导入编号存档；已有存档不会被覆盖。「设置」会直接进入游戏标题画面的设置页。
+不强制从 PC 导入数据。启动器不需要 Vulkan 即可打开；启动游戏仍需 Vulkan。
+无图形环境或未安装 Tk 时无参数入口会回退为直接启动游戏。任何命令行参数均绕过图形界面，保留原有用法：
 
 ```sh
 ./OpenPAL4 "/路径/PAL4.pal4data"           # 校验、导入并启动
@@ -25,9 +28,11 @@ sudo apt install libvulkan1 libsdl2-2.0-0 libsdl2-mixer-2.0-0 libmpv2 python3
 默认写入 `~/.local/share/pal4/resources/`，成功后只需运行 `./OpenPAL4`。
 导入不会覆盖已有目录，也不导入包中存档。可直接指定其他已解包目录，无需更换已导入的数据。
 未导入时默认尝试工作目录的 `PAL4/gamedata`，自动查找同级
-`mods/openpal4/gamedatas/ui` 或 `ui/rmlui`。Linux 文件名区分大小写。
+`mods/openpal4/gamedatas/ui` 或 `ui/rmlui`。原版资源会按游戏运行时的规则处理大小写；高清 UI 路径需保持原有大小写。
 
 存档在 `~/.local/share/pal4/save/`，设置在其上一级，日志在 `~/.local/state/pal4/logs/`。
+启动器只在观察到游戏由崩溃信号终止时保留错误报告；只有用户确认后才上传信号、时间及版本，
+不会自动上传日志或存档。启动器关闭期间无法监测游戏进程。
 设置绝对路径的 `XDG_DATA_HOME`、`XDG_STATE_HOME` 可替换这两个基础目录。
 `--save-root` 指向包含 `save/` 的目录；`--logs` 指向日志目录。
 例如 `./OpenPAL4 --load-slot 1 --fullscreen`。不需要 Python 时可直接使用同目录的 ELF。
@@ -44,12 +49,19 @@ cmake --build build/linux-vk --target pal4-linux-vulkan -j10
 cmake --install build/linux-vk --prefix "$PWD/OpenPAL4-Linux" --strip
 ```
 
+首页仅显示 Linux 端版本（默认读取 `launcher/versions/linux.txt`，未正式发版时为 `dev`）。
+「关于」同时显示 `launcher/versions/core.txt` 中的核心版本和 Linux 端版本。
+发行包可用 `-DPAL4_LINUX_PORT_VERSION=实际版本号` 单独覆盖本端版本。
+旧构建目录若缓存过端版本，首次用 `-U PAL4_LINUX_PORT_VERSION` 重新配置以恢复文件默认值。
+
 安装目录是可移动的，保留程序旁的五个 `.spv` 文件。直接构建的 ELF 在
 `build/linux-vk/vulkan/`。运行 `./OpenPAL4 --self-test` 可在不创建窗口的情况下
 核对原版数据库、N01 场景和 OJ29 模型；它不能验证 GPU 渲染。
 
-安装入口的参数、XDG 路径、坏包和不覆盖存档行为由
-`ctest --test-dir build/linux-vk -R '^pal4-linux-launcher$' --output-on-failure` 检查。
+安装入口的参数、XDG 路径、坏包、不覆盖存档和主题切换由启动器测试检查。
+安装 `python3-tk xvfb xauth` 后运行
+`xvfb-run -a ctest --test-dir build/linux-vk -R '^pal4-linux-launcher$' --output-on-failure`，
+可在独立虚拟屏幕验证已打开的弹窗跟随换色。没有 Tk 或显示环境时对应测试会跳过。
 
 ## 隔离回归
 

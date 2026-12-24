@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.26)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 project(OpenPAL4 LANGUAGES C CXX OBJC OBJCXX)
-include(../apple/version.cmake)
+include(../../../launcher/ports/apple/version.cmake)
+pal4_read_apple_version(macos)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "Use a macOS toolchain for the macOS player")
 endif()
@@ -27,20 +28,20 @@ pal4_add_vulkan_player_platform()
 pal4_add_sdl_global_state(SDL2::SDL2)
 target_compile_definitions(pal4_vulkan_player_platform PUBLIC PAL4_DESKTOP_MACOS=1)
 
-add_executable(OpenPAL4 MACOSX_BUNDLE player_host.cpp resource_import.mm
-    ../../core/launcher/data_import.cpp)
-set_source_files_properties(resource_import.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+add_executable(OpenPAL4 MACOSX_BUNDLE player_host.cpp)
+pal4_launcher_build_info(OpenPAL4)
 pal4_add_sdl_vulkan_player(OpenPAL4)
 target_compile_definitions(OpenPAL4 PRIVATE PAL4_TEST_VERSION="${PAL4_APPLE_VERSION}-c${PAL4_APPLE_BUILD}-macos-vulkan")
 add_dependencies(OpenPAL4 pal4_macos_ffmpeg_build)
 # Cocoa SDL2 looks up the statically linked entry point with dlsym.
 target_link_options(OpenPAL4 PRIVATE "LINKER:-u,_vkGetInstanceProcAddr" "LINKER:-exported_symbol,_vkGetInstanceProcAddr")
 target_link_libraries(OpenPAL4 PRIVATE SDL2_mixer::SDL2_mixer-static pal4_macos_ffmpeg
-    "-framework AppKit" "-framework UniformTypeIdentifiers")
+    "-framework AppKit")
 set_target_properties(OpenPAL4 PROPERTIES
     OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.openpal4.macos"
     MACOSX_BUNDLE_BUNDLE_NAME "OpenPAL4"
+    MACOSX_BUNDLE_LONG_VERSION_STRING "OpenPAL4 ${PAL4_APPLE_VERSION} (core ${PAL4_CORE_VERSION})"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PAL4_APPLE_VERSION}"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PAL4_APPLE_BUILD}")
 include(../apple/app_icon.cmake)

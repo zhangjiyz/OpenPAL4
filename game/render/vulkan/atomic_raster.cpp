@@ -1,8 +1,14 @@
 #include "vulkan_host_memory.h"
+#include "scene_sampling.h"
 #include "../../core/base/low_memory.h"
 #include "atomic_raster.h"
+#include "atomic_pipeline_retry.h"
+#include "atomic_pipeline_variants.h"
+#include "skin_cpu_fallback.h"
+#include <cstdio>
 #include "scene_command_stream.h"
 #include "skin_cutout_group.h"
+#include "skin_vertex_upload.h"
 #ifdef PAL4_VULKAN_MATERIAL_STUDY
 #include "material_study.h"
 #endif
@@ -31,6 +37,16 @@
 namespace pal4::vulkan {
 namespace {
 constexpr std::size_t kAtomicPushConstantBytes=128;
+constexpr std::uint32_t skinCode[]{
+#include "atomic_skin_spirv.inc"
+};
+constexpr std::uint32_t particleCode[]{
+#include "atomic_particle_spirv.inc"
+};
+using Variants=AtomicPipelineVariants;
+bool SkinCompilerFailure(VkResult result){
+    return result==VK_ERROR_UNKNOWN || result==VK_ERROR_INVALID_SHADER_NV;
+}
 thread_local std::uint64_t activeBspScope{},nextBspScope{};
 thread_local std::unique_ptr<SceneCommandStream> sceneCommands;
 void FinishSceneCommands() noexcept {
@@ -110,12 +126,23 @@ struct AtomicRaster::Impl {
     AtomicMesh particleBatch;
     std::optional<portable::EffectRenderState> effect;
     std::vector<std::uint32_t> vertex,fragment;
-    struct PipelineSet {VkPipeline pipeline{},opaquePipeline{};VkPipeline culledPipelines[2][2]{};VkPipeline readOnlyDepthPipelines[2][3]{};VkPipeline environmentPipelines[3]{};};
-    using PipelineKey=std::tuple<VkFormat,VkFormat,bool,VkSampleCountFlagBits>;
+    struct PipelineSet {
+        Variants ordinary,skin;
+        unsigned readySkinMask{};
+        bool shadow{};
+    };
+    // Device owns its cached passes for our lifetime. Matching formats alone
+    // don't cover the different external dependencies of queued offscreen work.
+    using PipelineKey=std::pair<VkRenderPass,bool>;
     std::map<PipelineKey,std::unique_ptr<PipelineSet>> pipelines;
     PipelineSet* activeSet{};
     VkPipelineLayout layout{};
-    VkShaderModule vertexModule{},fragmentModule{};
+    VkShaderModule vertexModule{},fragmentModule{},skinModule{};
+    PFN_vkCreateGraphicsPipelines createPipelines;
+    bool skinUnavailable{};
+    std::vector<AtomicVertex> cpuSkin;
+    void BuildPipelines(PipelineSet& p,VkRenderPass pass,VkSampleCountFlagBits samples,unsigned skinMask);
+    bool PrepareSkin(const AtomicMesh& mesh);
     VkDescriptorSetLayout textureLayout{},paletteLayout{};
 #if defined(__SWITCH__) || defined(__ANDROID__)
     VkDescriptorPool persistentDescriptorPool{};
@@ -126,7 +153,7 @@ struct AtomicRaster::Impl {
     std::uint32_t spareCount{};
     bool persistentPoolUnavailable{};
 #endif
-    struct CachedState {std::uint64_t scope{};VkCommandBuffer command{};VkPipeline pipeline{};VkPipelineLayout layout{};VkRect2D viewport{},scissor{};VkDescriptorSet descriptors[2]{},palette{};std::array<std::byte,kAtomicPushConstantBytes> constants{};bool viewportSet{},scissorSet{},constantsSet{};};
+    struct CachedState {std::uint64_t scope{};VkCommandBuffer command{};VkPipeline pipeline{};VkPipelineLayout layout{};VkRect2D viewport{},scissor{};VkDescriptorSet descriptors[2]{};std::array<std::byte,kAtomicPushConstantBytes> constants{};bool viewportSet{},scissorSet{},constantsSet{};};
     CachedState state;
 #if defined(__SWITCH__) || defined(__ANDROID__)
     static constexpr VkDeviceSize staticBlockBytes=256,staticPageBytes=1024ull*1024ull;
@@ -219,7 +246,6 @@ struct AtomicRaster::Impl {
     VkDeviceSize cachedTextureBytes{};
     struct FrameResources {
         VkDescriptorPool descriptorPool{};
-        VkDescriptorSet emptyPalette{};
         std::vector<Buffer> buffers;
         std::size_t bufferCursor{};
         VkDeviceSize pageUsed{};
@@ -232,8 +258,10 @@ struct AtomicRaster::Impl {
     std::vector<FrameResources> frameResources;
     FrameResources* activeFrame;
     FrameResources& Frame() noexcept {return *activeFrame;}
-    Impl(Host& h,portable::RenderDevice& d,const std::filesystem::path& v,const std::filesystem::path& f,bool u,const portable::EffectRenderState* e)
-        :host(h),renderDevice(d),ui(u),effect(e?std::optional(*e):std::nullopt),vertex(Shader(v)),fragment(Shader(f)),
+    Impl(Host& h,portable::RenderDevice& d,const std::filesystem::path& v,const std::filesystem::path& f,bool u,const portable::EffectRenderState* e,
+         bool particles,PFN_vkCreateGraphicsPipelines create)
+        :host(h),renderDevice(d),ui(u),particleInstances(particles),effect(e?std::optional(*e):std::nullopt),
+         vertex(particles?std::vector<std::uint32_t>{}:Shader(v)),fragment(Shader(f)),createPipelines(create),
          frameResources(h.frameSlotCount()),activeFrame(&frameResources.at(h.frameSlot())) {
 #if defined(__SWITCH__) || defined(__ANDROID__)
         VkPhysicalDeviceProperties properties{};vkGetPhysicalDeviceProperties(host.physicalDevice(),&properties);
@@ -242,11 +270,8 @@ struct AtomicRaster::Impl {
 #endif
     }
     void DestroyPipelines(PipelineSet& p) noexcept {
-        if(p.pipeline)vkDestroyPipeline(host.device(),p.pipeline,nullptr);
-        if(p.opaquePipeline)vkDestroyPipeline(host.device(),p.opaquePipeline,nullptr);
-        for(auto& row:p.culledPipelines)for(auto& value:row)if(value)vkDestroyPipeline(host.device(),value,nullptr);
-        for(auto& row:p.readOnlyDepthPipelines)for(auto& value:row)if(value)vkDestroyPipeline(host.device(),value,nullptr);
-        for(auto& value:p.environmentPipelines)if(value)vkDestroyPipeline(host.device(),value,nullptr);
+        for(auto* table:{&p.ordinary,&p.skin})
+            for(auto value:table->handles)if(value)vkDestroyPipeline(host.device(),value,nullptr);
         p={};
     }
     void DestroyBuffer(Buffer& buffer) noexcept {
@@ -275,6 +300,7 @@ struct AtomicRaster::Impl {
         if(paletteLayout)vkDestroyDescriptorSetLayout(host.device(),paletteLayout,nullptr);
         if(textureLayout)vkDestroyDescriptorSetLayout(host.device(),textureLayout,nullptr);
         if(fragmentModule)vkDestroyShaderModule(host.device(),fragmentModule,nullptr);
+        if(skinModule)vkDestroyShaderModule(host.device(),skinModule,nullptr);
         if(vertexModule)vkDestroyShaderModule(host.device(),vertexModule,nullptr);}
     // Upload is queued before the first sampling draw on the same queue. The
     // fence protects staging and command-pool lifetime, independently of the
@@ -359,7 +385,7 @@ struct AtomicRaster::Impl {
             DestroyBuffer(buffer);
             frame.buffers.pop_back();
         }
-        frame.bufferCursor=0;frame.emptyPalette=VK_NULL_HANDLE;
+        frame.bufferCursor=0;
         frame.pageUsed=0;
         for(auto& texture:frame.textures)DestroyTexture(texture);
         if(frame.renderTextureSampler)vkDestroySampler(host.device(),frame.renderTextureSampler,nullptr);
@@ -568,6 +594,7 @@ struct AtomicRaster::Impl {
             case rw::Texture::BORDER:return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;default:throw std::invalid_argument("unsupported Vulkan texture address mode");}};
         VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sampler.magFilter=sampler.minFilter=linear?VK_FILTER_LINEAR:VK_FILTER_NEAREST;
         sampler.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;sampler.maxLod=0;
+        ApplySceneAnisotropy(sampler,host.sceneAnisotropy(),ui,effect.has_value());
         sampler.addressModeU=ui?VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE:(source?addressing(source->getAddressU()):VK_SAMPLER_ADDRESS_MODE_REPEAT);
         sampler.addressModeV=ui?VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE:(source?addressing(source->getAddressV()):VK_SAMPLER_ADDRESS_MODE_REPEAT);
         sampler.addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT;Check(vkCreateSampler(host.device(),&sampler,nullptr,&t.sampler),"create texture sampler");
@@ -606,10 +633,12 @@ struct AtomicRaster::Impl {
         frame.textureSets.emplace(t.view,set);
         return set;
     }
-    Buffer Upload(const void* data,VkDeviceSize bytes,VkBufferUsageFlags usage) {
+    Buffer Upload(const void* data,VkDeviceSize payload,VkBufferUsageFlags usage,std::size_t tail=0) {
         ProfileScope timer(profiling?&metrics.bufferMs:nullptr);if(profiling)++metrics.bufferUploads;
-        if(!data || !bytes || !(usage&(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)))
+        if(!data || !payload || payload>SIZE_MAX-tail || !(usage&(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)))
             throw std::invalid_argument("invalid Vulkan atomic buffer");
+        const VkDeviceSize bytes=payload+tail;
+        const auto copy=[&](void* dst){CopyAtomicUpload(dst,data,static_cast<std::size_t>(payload),tail);};
         auto& frame=Frame();
         auto& buffers=frame.buffers;
         auto& bufferCursor=frame.bufferCursor;
@@ -623,7 +652,7 @@ struct AtomicRaster::Impl {
             if(bufferCursor){
                 auto page=buffers[bufferCursor-1];
                 if(const auto offset=UploadOffset(frame.pageUsed,page.capacity,bytes,alignment)){
-                    std::memcpy(static_cast<std::byte*>(page.mapped)+*offset,data,static_cast<std::size_t>(bytes));
+                    copy(static_cast<std::byte*>(page.mapped)+*offset);
                     if(!page.coherent)FlushHostMemory(host.device(),page.memory);
                     page.offset=*offset;
                     frame.pageUsed=*offset+bytes;
@@ -635,7 +664,7 @@ struct AtomicRaster::Impl {
         }
         const auto slot=bufferCursor;
         if(slot<buffers.size() && buffers[slot].capacity>=bytes && buffers[slot].usage==usage){
-            auto& target=buffers[slot];std::memcpy(target.mapped,data,static_cast<std::size_t>(bytes));if(!target.coherent)FlushHostMemory(host.device(),target.memory);++bufferCursor;
+            auto& target=buffers[slot];copy(target.mapped);if(!target.coherent)FlushHostMemory(host.device(),target.memory);++bufferCursor;
             if(profiling){++metrics.bufferReuses;metrics.bufferPoolBytes=bufferPoolBytes;}return target;
         }
         Buffer candidate{};VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -673,7 +702,7 @@ struct AtomicRaster::Impl {
             Check(vkBindBufferMemory(host.device(),candidate.buffer,candidate.memory,0),"bind atomic buffer");
             Check(vkMapMemory(host.device(),candidate.memory,0,VK_WHOLE_SIZE,0,&candidate.mapped),"map atomic buffer");
             candidate.capacity=info.size;candidate.allocationBytes=requirements.size;candidate.usage=usage;candidate.coherent=(properties.memoryTypes[index].propertyFlags&VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)!=0;
-            std::memcpy(candidate.mapped,data,static_cast<std::size_t>(bytes));
+            copy(candidate.mapped);
             if(!candidate.coherent)FlushHostMemory(host.device(),candidate.memory);
             if(slot==buffers.size())buffers.push_back(candidate);
             else {bufferPoolBytes-=buffers[slot].allocationBytes;DestroyBuffer(buffers[slot]);buffers[slot]=candidate;}
@@ -682,25 +711,16 @@ struct AtomicRaster::Impl {
             return candidate;
         }catch(...){DestroyBuffer(candidate);throw;}
     }
-    VkDescriptorSet Palette(std::span<const std::array<float,4>> rows,VkBuffer vertices){
+    VkDescriptorSet Palette(std::span<const std::array<float,4>> rows){
         auto& frame=Frame();
-        // Ordinary draws still statically reference the SSBO in the shared
-        // shader. Bind the first 16 bytes of a live vertex buffer (offset
-        // zero, never accessed) instead of allocating a dummy upload.
-        const bool dummy=rows.empty();
-        if(dummy && frame.emptyPalette)return frame.emptyPalette;
-        VkDescriptorBufferInfo info{vertices,0,16};
-        if(!dummy){
-            const auto buffer=Upload(rows.data(),rows.size_bytes(),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            info={buffer.buffer,buffer.offset,rows.size_bytes()};
-        }
+        const auto buffer=Upload(rows.data(),rows.size_bytes(),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        const VkDescriptorBufferInfo info{buffer.buffer,buffer.offset,rows.size_bytes()};
         VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         allocation.descriptorPool=frame.descriptorPool;allocation.descriptorSetCount=1;allocation.pSetLayouts=&paletteLayout;
         VkDescriptorSet set{};Check(vkAllocateDescriptorSets(host.device(),&allocation,&set),"allocate skin palette");
         VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};write.dstSet=set;write.descriptorCount=1;
         write.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;write.pBufferInfo=&info;
         vkUpdateDescriptorSets(host.device(),1,&write,0,nullptr);
-        if(dummy)frame.emptyPalette=set;
         if(profiling)++metrics.paletteDescriptorAllocations;
         return set;
     }
@@ -770,17 +790,28 @@ struct AtomicRaster::Impl {
         }catch(...){page->blocks.Free(*first,blocks);throw;}
     }
 #endif
-    VkShaderModule Module(std::vector<std::uint32_t>& words){
-        VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=words.size()*4;info.pCode=words.data();
-        VkShaderModule module{};Check(vkCreateShaderModule(host.device(),&info,nullptr,&module),"create shader module");
-        // vkCreateShaderModule consumed the SPIR-V; all variants reuse this module.
-        std::vector<std::uint32_t>().swap(words);
-        return module;
+    VkResult Module(std::span<const std::uint32_t> words,VkShaderModule& module){
+        VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        info.codeSize=words.size_bytes();info.pCode=words.data();
+        return vkCreateShaderModule(host.device(),&info,nullptr,&module);
+    }
+    void PrepareModules(){
+        if(!vertexModule){
+            const auto code=particleInstances?std::span<const std::uint32_t>(particleCode):std::span<const std::uint32_t>(vertex);
+            Check(Module(code,vertexModule),"create atomic vertex module");
+            std::vector<std::uint32_t>().swap(vertex);
+        }
+        if(!fragmentModule){
+            Check(Module(fragment,fragmentModule),"create atomic fragment module");
+            std::vector<std::uint32_t>().swap(fragment);
+        }
     }
 };
-AtomicRaster::AtomicRaster(Host& h,portable::RenderDevice& d,const std::filesystem::path& v,const std::filesystem::path& f,bool ui,const portable::EffectRenderState* effect,bool particleInstances):impl_(std::make_unique<Impl>(h,d,v,f,ui,effect)){
+AtomicRaster::AtomicRaster(Host& h,portable::RenderDevice& d,const std::filesystem::path& v,const std::filesystem::path& f,
+        bool ui,const portable::EffectRenderState* effect,bool particleInstances,PFN_vkCreateGraphicsPipelines create)
+    :impl_(std::make_unique<Impl>(h,d,v,f,ui,effect,particleInstances,create)){
+    if(!create)throw std::invalid_argument("missing graphics pipeline creation function");
     if(particleInstances && (!effect || ui))throw std::invalid_argument("particle raster requires effect state");
-    impl_->particleInstances=particleInstances;
     if(particleInstances)impl_->particleBatch.batches.push_back({0,4,{1,1,1,1},nullptr});
 }
 AtomicRaster::~AtomicRaster()=default;
@@ -790,8 +821,7 @@ AtomicRasterMetrics AtomicRaster::Metrics()const noexcept{return impl_->metrics;
 void AtomicRaster::PrepareShaders() {
     auto& s=*impl_;
     if(!s.renderDevice.resourceChangesAllowed())throw std::logic_error("Vulkan shader lease requires an idle device");
-    if(!s.vertexModule)s.vertexModule=s.Module(s.vertex);
-    if(!s.fragmentModule)s.fragmentModule=s.Module(s.fragment);
+    s.PrepareModules();
 }
 #ifdef __SWITCH__
 void AtomicRaster::BeginStaticPreparation(){
@@ -854,105 +884,160 @@ void AtomicRaster::Begin() {
     layout.setLayoutCount=4;
     layout.pSetLayouts=layouts;
     if(!s.layout)Check(vkCreatePipelineLayout(s.host.device(),&layout,nullptr,&s.layout),"create atomic pipeline layout");
-    const auto formats=ActiveAttachmentFormats(s.renderDevice);
     const auto samples=ActiveSampleCount(s.renderDevice);
-    const Impl::PipelineKey key{formats[0],formats[1],IsShadowMaskPass(s.renderDevice),samples};
+    const Impl::PipelineKey key{pass,IsShadowMaskPass(s.renderDevice)};
     if(const auto found=s.pipelines.find(key);found!=s.pipelines.end()){s.activeSet=found->second.get();return;}
-    if(!s.vertexModule)s.vertexModule=s.Module(s.vertex);
-    if(!s.fragmentModule)s.fragmentModule=s.Module(s.fragment);
+    s.PrepareModules();
     auto [created,inserted]=s.pipelines.try_emplace(key,std::make_unique<Impl::PipelineSet>());
     if(!inserted)throw std::logic_error("duplicate Vulkan pipeline cache key");
     auto& p=*created->second;
-    try {
-        VkPipelineShaderStageCreateInfo shaders[2]{};
-        shaders[0].sType=shaders[1].sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        shaders[0].stage=VK_SHADER_STAGE_VERTEX_BIT;shaders[0].module=s.vertexModule;shaders[0].pName="main";
-        shaders[1].stage=VK_SHADER_STAGE_FRAGMENT_BIT;shaders[1].module=s.fragmentModule;shaders[1].pName="main";
-        const VkBool32 shadowInvert=IsShadowMaskPass(s.renderDevice)?VK_TRUE:VK_FALSE;
-        const VkSpecializationMapEntry shadowEntry{0,0,sizeof(shadowInvert)};
-        const VkSpecializationInfo shadowSpecialization{1,&shadowEntry,sizeof(shadowInvert),&shadowInvert};
-        shaders[1].pSpecializationInfo=&shadowSpecialization;
-        VkVertexInputBindingDescription binding{0,sizeof(AtomicVertex),VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription attributes[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(AtomicVertex,position)},
-            {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(AtomicVertex,uv)},{2,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(AtomicVertex,color)},
-            {3,0,VK_FORMAT_R32G32_UINT,offsetof(AtomicVertex,lightUv)},
-            {4,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(AtomicVertex,environmentColor)}};
-        VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};input.vertexBindingDescriptionCount=1;input.pVertexBindingDescriptions=&binding;
-        input.vertexAttributeDescriptionCount=5;input.pVertexAttributeDescriptions=attributes;
-        VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};assembly.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        const VkBool32 instanceMode=VK_TRUE;
-        const VkSpecializationMapEntry instanceEntry{1,0,sizeof(instanceMode)};
-        const VkSpecializationInfo instanceSpec{1,&instanceEntry,sizeof(instanceMode),&instanceMode};
-        if(s.particleInstances){
-            using Sprite=portable::ParticleInstance;
-            shaders[0].pSpecializationInfo=&instanceSpec;
-            binding={0,sizeof(Sprite),VK_VERTEX_INPUT_RATE_INSTANCE};
-            attributes[0]={0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Sprite,center)};
-            attributes[1]={1,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Sprite,halfRight)};
-            attributes[2]={2,0,VK_FORMAT_R8G8B8A8_UNORM,offsetof(Sprite,color)};
-            attributes[3]={3,0,VK_FORMAT_R32G32B32_UINT,offsetof(Sprite,halfUp)};
-            attributes[4]={4,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Sprite,uv)};
-            assembly.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-        }
-        VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};viewport.viewportCount=1;viewport.scissorCount=1;
-        VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};raster.polygonMode=VK_POLYGON_MODE_FILL;raster.cullMode=VK_CULL_MODE_NONE;raster.lineWidth=1;
-        if (s.effect && s.effect->cull != portable::EffectCullMode::none) {
-            // RW names the winding to discard. With Vulkan back-face culling
-            // the opposite winding must be front-facing (notably glow quads).
-            raster.cullMode = VK_CULL_MODE_BACK_BIT;
-            raster.frontFace = s.effect->cull == portable::EffectCullMode::clockwise
-                ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
-        }
-        VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};multisample.rasterizationSamples=samples;
-        VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-        const bool shadowMask=IsShadowMaskPass(s.renderDevice);
-        depth.depthTestEnable=s.effect?s.effect->depth_test:(!s.ui&&!shadowMask); depth.depthWriteEnable=s.effect?s.effect->depth_write:(!s.ui&&!shadowMask); depth.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
-        VkPipelineColorBlendAttachmentState attachment{};attachment.colorWriteMask=VK_COLOR_COMPONENT_R_BIT|VK_COLOR_COMPONENT_G_BIT|VK_COLOR_COMPONENT_B_BIT;
-        if(!shadowMask)attachment.colorWriteMask|=VK_COLOR_COMPONENT_A_BIT;
-        attachment.blendEnable=VK_TRUE;attachment.srcColorBlendFactor=s.ui?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_SRC_ALPHA;attachment.dstColorBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        attachment.colorBlendOp=VK_BLEND_OP_ADD;attachment.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;attachment.dstAlphaBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;attachment.alphaBlendOp=VK_BLEND_OP_ADD;
-        if(s.effect){
-            const auto factor=[](portable::EffectBlendFactor f){switch(f){
-                case portable::EffectBlendFactor::zero:return VK_BLEND_FACTOR_ZERO;case portable::EffectBlendFactor::one:return VK_BLEND_FACTOR_ONE;
-                case portable::EffectBlendFactor::source_color:return VK_BLEND_FACTOR_SRC_COLOR;case portable::EffectBlendFactor::inverse_source_color:return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-                case portable::EffectBlendFactor::source_alpha:return VK_BLEND_FACTOR_SRC_ALPHA;case portable::EffectBlendFactor::inverse_source_alpha:return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-                case portable::EffectBlendFactor::destination_color:return VK_BLEND_FACTOR_DST_COLOR;case portable::EffectBlendFactor::inverse_destination_color:return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
-                case portable::EffectBlendFactor::destination_alpha:return VK_BLEND_FACTOR_DST_ALPHA;case portable::EffectBlendFactor::inverse_destination_alpha:return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;}
-                throw std::invalid_argument("unknown Vulkan effect blend factor");};
-            attachment.blendEnable=s.effect->blend;attachment.srcColorBlendFactor=factor(s.effect->source);attachment.dstColorBlendFactor=factor(s.effect->destination);
-            attachment.srcAlphaBlendFactor=attachment.srcColorBlendFactor;attachment.dstAlphaBlendFactor=attachment.dstColorBlendFactor;
-        }
-        VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};blend.attachmentCount=1;blend.pAttachments=&attachment;
-        const VkDynamicState dynamicValues[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
-        VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dynamic.dynamicStateCount=2;dynamic.pDynamicStates=dynamicValues;
-        VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=2;info.pStages=shaders;info.pVertexInputState=&input;
-        info.pInputAssemblyState=&assembly;info.pViewportState=&viewport;info.pRasterizationState=&raster;info.pMultisampleState=&multisample;
-        info.pColorBlendState=&blend;info.pDepthStencilState=&depth;info.pDynamicState=&dynamic;info.layout=s.layout;info.renderPass=pass;
-        Check(vkCreateGraphicsPipelines(s.host.device(),VK_NULL_HANDLE,1,&info,nullptr,&p.pipeline),"create atomic graphics pipeline");
-        attachment.blendEnable=VK_FALSE;
-        if(!s.particleInstances)Check(vkCreateGraphicsPipelines(s.host.device(),VK_NULL_HANDLE,1,&info,nullptr,&p.opaquePipeline),"create opaque atomic graphics pipeline");
-        raster.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
-        if(!s.ui && !s.effect)for(int mode=0;mode<2;++mode){
-            raster.cullMode=mode==0?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_FRONT_BIT;
-            for(int blended=0;blended<2;++blended){
-                attachment.blendEnable=blended?VK_TRUE:VK_FALSE;
-                Check(vkCreateGraphicsPipelines(s.host.device(),VK_NULL_HANDLE,1,&info,nullptr,&p.culledPipelines[blended][mode]),"create culled atomic graphics pipeline");
-            }
-        }
-        if(!s.ui && !s.effect){
-            attachment.blendEnable=VK_TRUE;attachment.srcColorBlendFactor=VK_BLEND_FACTOR_ONE;
-            attachment.dstColorBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-            for(int mode=0;mode<3;++mode){raster.cullMode=mode==0?VK_CULL_MODE_NONE:mode==1?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_FRONT_BIT;
-                Check(vkCreateGraphicsPipelines(s.host.device(),VK_NULL_HANDLE,1,&info,nullptr,&p.environmentPipelines[mode]),"create environment atomic graphics pipeline");}
-            attachment.srcColorBlendFactor=VK_BLEND_FACTOR_SRC_ALPHA;
-        }
-        if(!s.ui && !s.effect){depth.depthWriteEnable=VK_FALSE;
-            for(int mode=0;mode<3;++mode){raster.cullMode=mode==0?VK_CULL_MODE_NONE:mode==1?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_FRONT_BIT;
-                for(int blended=0;blended<2;++blended){attachment.blendEnable=blended?VK_TRUE:VK_FALSE;
-                    Check(vkCreateGraphicsPipelines(s.host.device(),VK_NULL_HANDLE,1,&info,nullptr,&p.readOnlyDepthPipelines[blended][mode]),"create read-only depth atomic graphics pipeline");}}
-        }
-    }catch(...){s.DestroyPipelines(p);s.pipelines.erase(created);throw;}
+    p.shadow=key.second;
+    try {s.BuildPipelines(p,pass,samples,0);}
+    catch(...){s.DestroyPipelines(p);s.pipelines.erase(created);throw;}
     s.activeSet=&p;
+}
+
+// Only compilation failures of the specialized skin path are recoverable.
+// Keep earlier pipelines alive: submitted frames can still reference them.
+bool AtomicRaster::Impl::PrepareSkin(const AtomicMesh& mesh){
+    if(skinUnavailable)return false;
+    auto& p=*activeSet;
+    const auto missing=Variants::SkinMask(mesh,p.shadow)&~p.readySkinMask;
+    if(!missing)return true;
+    if(!skinModule){
+        VkShaderModule module{};
+        const auto result=Module(skinCode,module);
+        if(SkinCompilerFailure(result)){
+            std::fprintf(stderr,"Vulkan: skin module rejected (%d); using CPU skinning\n",int(result));
+            skinUnavailable=true;
+            return false;
+        }
+        Check(result,"create skin vertex module");
+        skinModule=module;
+    }
+    BuildPipelines(p,ActiveRenderPass(renderDevice),ActiveSampleCount(renderDevice),missing);
+    return !skinUnavailable;
+}
+void AtomicRaster::Impl::BuildPipelines(PipelineSet& p,VkRenderPass pass,VkSampleCountFlagBits samples,unsigned skinMask){
+    auto& s=*this;
+    const bool skin=skinMask!=0;
+    VkPipelineShaderStageCreateInfo shaders[2]{};
+    shaders[0].sType=shaders[1].sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    shaders[0].stage=VK_SHADER_STAGE_VERTEX_BIT;shaders[0].module=skin?s.skinModule:s.vertexModule;shaders[0].pName="main";
+    shaders[1].stage=VK_SHADER_STAGE_FRAGMENT_BIT;shaders[1].module=s.fragmentModule;shaders[1].pName="main";
+    const VkBool32 shadowInvert=p.shadow?VK_TRUE:VK_FALSE;
+    const VkSpecializationMapEntry shadowEntry{0,0,sizeof(shadowInvert)};
+    const VkSpecializationInfo shadowSpecialization{1,&shadowEntry,sizeof(shadowInvert),&shadowInvert};
+    shaders[1].pSpecializationInfo=&shadowSpecialization;
+    VkVertexInputBindingDescription binding{0,sizeof(AtomicVertex),VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attributes[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(AtomicVertex,position)},
+        {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(AtomicVertex,uv)},{2,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(AtomicVertex,color)},
+        {3,0,skin?VK_FORMAT_R32G32_UINT:VK_FORMAT_R32G32_SFLOAT,offsetof(AtomicVertex,lightUv)},
+        {4,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(AtomicVertex,environmentColor)}};
+    VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};input.vertexBindingDescriptionCount=1;input.pVertexBindingDescriptions=&binding;
+    input.vertexAttributeDescriptionCount=5;input.pVertexAttributeDescriptions=attributes;
+    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};assembly.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    if(s.particleInstances){
+        using Sprite=portable::ParticleInstance;
+        binding={0,sizeof(Sprite),VK_VERTEX_INPUT_RATE_INSTANCE};
+        attributes[0]={0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Sprite,center)};
+        attributes[1]={1,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Sprite,halfRight)};
+        attributes[2]={2,0,VK_FORMAT_R8G8B8A8_UNORM,offsetof(Sprite,color)};
+        attributes[3]={3,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Sprite,halfUp)};
+        attributes[4]={4,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Sprite,uv)};
+        assembly.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    }
+    VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};viewport.viewportCount=1;viewport.scissorCount=1;
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};raster.polygonMode=VK_POLYGON_MODE_FILL;raster.cullMode=VK_CULL_MODE_NONE;raster.lineWidth=1;
+    if (s.effect && s.effect->cull != portable::EffectCullMode::none) {
+        // RW names the winding to discard. With Vulkan back-face culling
+        // the opposite winding must be front-facing (notably glow quads).
+        raster.cullMode = VK_CULL_MODE_BACK_BIT;
+        raster.frontFace = s.effect->cull == portable::EffectCullMode::clockwise
+            ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    }
+    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};multisample.rasterizationSamples=samples;
+    VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    const bool shadowMask=p.shadow;
+    depth.depthTestEnable=s.effect?s.effect->depth_test:(!s.ui&&!shadowMask); depth.depthWriteEnable=s.effect?s.effect->depth_write:(!s.ui&&!shadowMask); depth.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
+    VkPipelineColorBlendAttachmentState attachment{};attachment.colorWriteMask=VK_COLOR_COMPONENT_R_BIT|VK_COLOR_COMPONENT_G_BIT|VK_COLOR_COMPONENT_B_BIT;
+    if(!shadowMask)attachment.colorWriteMask|=VK_COLOR_COMPONENT_A_BIT;
+    attachment.blendEnable=VK_TRUE;attachment.srcColorBlendFactor=s.ui?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_SRC_ALPHA;attachment.dstColorBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    attachment.colorBlendOp=VK_BLEND_OP_ADD;attachment.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;attachment.dstAlphaBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;attachment.alphaBlendOp=VK_BLEND_OP_ADD;
+    if(s.effect){
+        const auto factor=[](portable::EffectBlendFactor f){switch(f){
+            case portable::EffectBlendFactor::zero:return VK_BLEND_FACTOR_ZERO;case portable::EffectBlendFactor::one:return VK_BLEND_FACTOR_ONE;
+            case portable::EffectBlendFactor::source_color:return VK_BLEND_FACTOR_SRC_COLOR;case portable::EffectBlendFactor::inverse_source_color:return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+            case portable::EffectBlendFactor::source_alpha:return VK_BLEND_FACTOR_SRC_ALPHA;case portable::EffectBlendFactor::inverse_source_alpha:return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            case portable::EffectBlendFactor::destination_color:return VK_BLEND_FACTOR_DST_COLOR;case portable::EffectBlendFactor::inverse_destination_color:return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+            case portable::EffectBlendFactor::destination_alpha:return VK_BLEND_FACTOR_DST_ALPHA;case portable::EffectBlendFactor::inverse_destination_alpha:return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;}
+            throw std::invalid_argument("unknown Vulkan effect blend factor");};
+        attachment.blendEnable=s.effect->blend;attachment.srcColorBlendFactor=factor(s.effect->source);attachment.dstColorBlendFactor=factor(s.effect->destination);
+        attachment.srcAlphaBlendFactor=attachment.srcColorBlendFactor;attachment.dstAlphaBlendFactor=attachment.dstColorBlendFactor;
+    }
+    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};blend.attachmentCount=1;blend.pAttachments=&attachment;
+    const VkDynamicState dynamicValues[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dynamic.dynamicStateCount=2;dynamic.pDynamicStates=dynamicValues;
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=2;info.pStages=shaders;info.pVertexInputState=&input;
+    info.pInputAssemblyState=&assembly;info.pViewportState=&viewport;info.pRasterizationState=&raster;info.pMultisampleState=&multisample;
+    info.pColorBlendState=&blend;info.pDepthStencilState=&depth;info.pDynamicState=&dynamic;info.layout=s.layout;info.renderPass=pass;
+    const auto createPipeline=[&](VkPipeline& output,const char* name){
+        const auto attempt=CreateAtomicPipeline(info,[&](const VkGraphicsPipelineCreateInfo& request){
+            return s.createPipelines(s.host.device(),VK_NULL_HANDLE,1,&request,nullptr,&output);
+        });
+        if(attempt.result==VK_SUCCESS)return;
+        const auto formats=ActiveAttachmentFormats(s.renderDevice);
+        VkPhysicalDeviceProperties gpu{};
+        vkGetPhysicalDeviceProperties(s.host.physicalDevice(),&gpu);
+        VkFormatProperties vertex{};
+        vkGetPhysicalDeviceFormatProperties(s.host.physicalDevice(),attributes[3].format,&vertex);
+        const char* kind=skin?"skin":s.particleInstances?"particle":s.effect?"effect":s.ui?"ui":"world";
+        const auto message=std::string(name)+": "+std::to_string(attempt.result)
+            +(attempt.retried?" first=-13 retry=no-opt":"")+" kind="+kind
+            +" shadow="+std::to_string(shadowMask)
+            +" offscreen="+std::to_string(SelectedRenderTarget(s.renderDevice)!=nullptr)
+            +" formats="+std::to_string(formats[0])+","+std::to_string(formats[1])
+            +" samples="+std::to_string(samples)+" loc3="+std::to_string(attributes[3].format)
+            +" vertexOK="+std::to_string(bool(vertex.bufferFeatures&VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT))
+            +" blend="+std::to_string(attachment.blendEnable)+","+std::to_string(attachment.srcColorBlendFactor)
+            +","+std::to_string(attachment.dstColorBlendFactor)+" cull="+std::to_string(raster.cullMode)
+            +" depth="+std::to_string(depth.depthTestEnable)+","+std::to_string(depth.depthWriteEnable)
+            +" driver="+std::to_string(gpu.driverVersion)+" frame="+std::to_string(s.renderDevice.info().framesBegun);
+        if(skin && SkinCompilerFailure(attempt.result)){
+            std::fprintf(stderr,"Vulkan: %s; using CPU skinning\n",message.c_str());
+            s.skinUnavailable=true;
+            return;
+        }
+        throw std::runtime_error(message);
+    };
+    if(!skin){
+        createPipeline(p.ordinary.handles[Variants::Index(Variants::blend,0)],"create atomic graphics pipeline");
+        if(s.particleInstances)return;
+        attachment.blendEnable=VK_FALSE;
+        createPipeline(p.ordinary.handles[Variants::Index(Variants::opaque,0)],"create opaque atomic graphics pipeline");
+        if(s.ui || s.effect)return;
+    }
+    raster.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    const auto normalDepthWrite=depth.depthWriteEnable;
+    for(unsigned mode=0;mode<3;++mode){
+        raster.cullMode=mode==0?VK_CULL_MODE_NONE:mode==1?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_FRONT_BIT;
+        for(auto type:{Variants::blend,Variants::opaque,Variants::environment,Variants::readOnlyOpaque,Variants::fringe}){
+            const auto index=Variants::Index(type,mode);
+            const auto bit=1u<<index;
+            if(skin && !(skinMask&bit))continue;
+            auto& pipeline=(skin?p.skin:p.ordinary).handles[index];
+            if(pipeline)continue;
+            const bool environment=type==Variants::environment;
+            const bool readOnly=type==Variants::readOnlyOpaque || type==Variants::fringe;
+            depth.depthWriteEnable=readOnly?VK_FALSE:normalDepthWrite;
+            attachment.blendEnable=type!=Variants::opaque && type!=Variants::readOnlyOpaque;
+            attachment.srcColorBlendFactor=environment?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_SRC_ALPHA;
+            createPipeline(pipeline,skin?"create skin graphics pipeline":environment?"create environment atomic graphics pipeline":
+                readOnly?"create read-only depth atomic graphics pipeline":"create culled atomic graphics pipeline");
+            if(s.skinUnavailable && skin)return;
+            if(skin)p.readySkinMask|=bit;
+        }
+    }
 }
 void AtomicRaster::Draw(const AtomicMesh& mesh,const std::array<float,16>& matrix,const VkRect2D* requestedScissor) {
     Record(mesh,matrix,requestedScissor,VK_NULL_HANDLE);
@@ -969,7 +1054,7 @@ void AtomicRaster::DrawStatic(const AtomicMesh& mesh,const std::array<float,16>&
     Record(mesh,matrix,nullptr,VK_NULL_HANDLE,key,std::move(lease));
 }
 void AtomicRaster::DrawWithRenderTexture(const AtomicMesh& mesh,const std::array<float,16>& matrix,const VulkanRenderTexture& texture) {
-    if(!impl_->activeSet || !impl_->activeSet->pipeline || !IsFrameActive(impl_->renderDevice))throw std::logic_error("sampled render texture requires an active atomic raster");
+    if(!impl_->activeSet || !IsFrameActive(impl_->renderDevice))throw std::logic_error("sampled render texture requires an active atomic raster");
     Record(mesh,matrix,nullptr,impl_->BindRenderTexture(texture));
 }
 void AtomicRaster::DrawSkinRanges(const AtomicMesh& mesh,std::span<const SkinTransform> transforms,std::span<const std::array<float,4>> rows){
@@ -979,18 +1064,26 @@ void AtomicRaster::DrawSkinRanges(const AtomicMesh& mesh,std::span<const SkinTra
         if(transforms[i].firstBatch<=transforms[i-1].firstBatch || transforms[i].firstBatch>=mesh.batches.size())
             throw std::invalid_argument("invalid skin transform boundary");
     Record(mesh,transforms.front().mvp,nullptr,VK_NULL_HANDLE,nullptr,{},{},transforms,rows);
-    if(impl_->profiling && !rows.empty())impl_->metrics.gpuSkinVertices+=mesh.vertices.size();
 }
 void AtomicRaster::Record(const AtomicMesh& mesh,const std::array<float,16>& initialMatrix,const VkRect2D* requestedScissor,VkDescriptorSet imageSet,const void* staticKey,std::weak_ptr<void> lease,std::span<const portable::ParticleInstance> particles,std::span<const SkinTransform> transforms,std::span<const std::array<float,4>> rows) {
     const bool skinRanges=!transforms.empty();
-    auto& s=*impl_;if(!s.activeSet || !s.activeSet->pipeline || !s.host.commandBuffer())throw std::logic_error("atomic raster requires an active frame");
+    auto& s=*impl_;if(!s.activeSet || !s.host.commandBuffer())throw std::logic_error("atomic raster requires an active frame");
     ProfileScope timer(s.profiling?&s.metrics.recordMs:nullptr);if(s.profiling)++s.metrics.drawCalls;
     if(s.particleInstances != (!particles.empty()))throw std::logic_error("atomic input layout mismatch");
     if(!s.particleInstances && (mesh.vertices.empty() || mesh.indices.empty()))throw std::invalid_argument("atomic raster has no triangles");
     Buffer vertices{},indices{};
-    constexpr auto vertexUsage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    constexpr auto vertexUsage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    // Resolve all variants before recording any part of the run. A failed
+    // second pass must never replay an already submitted first pass.
+    const bool gpuSkin=!rows.empty() && s.PrepareSkin(mesh);
+    const bool cpuSkin=!rows.empty() && !gpuSkin;
+    if(cpuSkin)BuildCpuSkinVertices(mesh.vertices,rows,s.cpuSkin);
+    if(s.profiling && !rows.empty())
+        (gpuSkin?s.metrics.gpuSkinVertices:s.metrics.cpuSkinVertices)+=mesh.vertices.size();
     const auto transient=[&]{
-        vertices=s.Upload(mesh.vertices.data(),mesh.vertices.size()*sizeof(AtomicVertex),vertexUsage);
+        const auto tail=gpuSkin?SkinVertexTailBytes(mesh.vertices.size()):0;
+        const auto& data=cpuSkin?s.cpuSkin:mesh.vertices;
+        vertices=s.Upload(data.data(),data.size()*sizeof(AtomicVertex),vertexUsage,tail);
         indices=s.Upload(mesh.indices.data(),mesh.indices.size()*sizeof(std::uint32_t),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     };
     if(s.particleInstances){
@@ -1049,13 +1142,12 @@ void AtomicRaster::Record(const AtomicMesh& mesh,const std::array<float,16>& ini
     if(caching && (s.state.scope!=activeBspScope || s.state.command!=command)){s.state={};s.state.scope=activeBspScope;s.state.command=command;}
     const auto sameRect=[](const VkRect2D& a,const VkRect2D& b){return a.offset.x==b.offset.x && a.offset.y==b.offset.y && a.extent.width==b.extent.width && a.extent.height==b.extent.height;};
     const auto countState=[&](bool skipped){if(s.profiling){if(skipped)++s.metrics.stateBindingsAvoided;else ++s.metrics.stateBindings;}};
-    const auto palette=s.Palette(rows,vertices.buffer);
-    if(!caching || s.state.palette!=palette){
+    if(gpuSkin){
+        const auto palette=s.Palette(rows);
         if(stream){stream->Current().changes|=SceneCommand::skin;stream->Current().palette=palette;}
         else vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_GRAPHICS,s.layout,3,1,&palette,0,nullptr);
-        if(caching)s.state.palette=palette;
         countState(false);
-    }else countState(true);
+    }
     if(!caching || !s.state.viewportSet || !sameRect(s.state.viewport,area)){
         if(stream){stream->Current().changes|=SceneCommand::view;stream->Current().viewport=viewport;}
         else vkCmdSetViewport(command,0,1,&viewport);
@@ -1110,8 +1202,7 @@ void AtomicRaster::Record(const AtomicMesh& mesh,const std::array<float,16>& ini
 #endif
         // Low coverage contributes colour, but must not occlude later foliage
         // or additive particles. Keep the two alpha intervals disjoint.
-        const bool split=hasCutout && batch.blend!=0 && batch.alphaCutoff==0.f &&
-            batch.color[3]>=1.f && !batch.sky && !batch.environment && !IsShadowMaskPass(s.renderDevice);
+        const bool split=hasCutout && Variants::MaySplit(batch,p.shadow);
         const SkinOpaqueTiles* opaque=nullptr;
         if(split && skinRanges && cached && !batch.lightTexture && ActiveSampleCount(s.renderDevice)==VK_SAMPLE_COUNT_1_BIT &&
            baseTexture->getAddressU()==rw::Texture::WRAP && baseTexture->getAddressV()==rw::Texture::WRAP){
@@ -1142,8 +1233,7 @@ void AtomicRaster::Record(const AtomicMesh& mesh,const std::array<float,16>& ini
             }
         }
         const auto draw=[&](float cutoff,bool fringe){
-            const auto selected=batch.environment?p.environmentPipelines[batch.culling]:(batch.sky || fringe)?p.readOnlyDepthPipelines[batch.blend==0?0:1][batch.culling]:
-                batch.culling?p.culledPipelines[batch.blend==0?0:1][batch.culling-1]:(batch.blend==0?p.opaquePipeline:p.pipeline);
+            const auto selected=(gpuSkin?p.skin:p.ordinary).handles[Variants::Index(batch,fringe)];
             if(!selected)throw std::logic_error("culling is unavailable for this atomic renderer");
             if(!caching || s.state.pipeline!=selected){
                 if(stream){stream->Current().changes|=SceneCommand::shader;stream->Current().pipeline=selected;}
@@ -1172,8 +1262,8 @@ void AtomicRaster::Record(const AtomicMesh& mesh,const std::array<float,16>& ini
             }else countState(true);
             if(s.particleInstances)vkCmdDraw(command,4,static_cast<std::uint32_t>(particles.size()),0,0);
             else{
-                if(stream)stream->Commit(s.layout,indexCount,batch.firstIndex,rows.empty()?0u:1u);
-                else vkCmdDrawIndexed(command,indexCount,1,batch.firstIndex,0,rows.empty()?0u:1u);
+                if(stream)stream->Commit(s.layout,indexCount,batch.firstIndex);
+                else vkCmdDrawIndexed(command,indexCount,1,batch.firstIndex,0,0);
                 if(s.profiling)++s.metrics.indexedDraws;
             }
 

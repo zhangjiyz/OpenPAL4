@@ -2,6 +2,7 @@
 #include "ui/rmlui/equipment_level.h"
 #include "render/vulkan/atomic_ambient.h"
 #include "render/vulkan/item_preview_pose.h"
+#include "render/vulkan/system_background_camera.h"
 #include "core/characters/original_player_data.h"
 #include "core/characters/player_equipment.h"
 #include "core/inventory/equipment_inventory.h"
@@ -9,6 +10,7 @@
 #include "core/resources/original_database.h"
 #include "core/session/game_session.h"
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -165,6 +167,23 @@ void PreviewLight() {
     Check(mesh.vertices[0].color[0] == .5f, "do not light environment batches twice");
 }
 
+void PreviewFraming() {
+    const pal4::vulkan::SystemBackgroundCamera camera(Scene{});
+    const auto authored = camera.RenderPose(800, 600);
+    Check(authored.viewWindow == std::array{.5f, .375f}, "original BJ framing");
+    // Pixels per unit at a fixed camera depth must be isotropic. Also keep
+    // the authored vertical coverage, not just the correct aspect ratio.
+    for (const auto [width, height] : {std::array{1920, 1080}, std::array{2400, 1080},
+                                      std::array{2340, 1080}, std::array{2560, 1080}}) {
+        auto pose = camera.RenderPose(width, height);
+        Check(std::abs(width / pose.viewWindow[0] - height / pose.viewWindow[1]) < .001f,
+              "preview and lotus stretched horizontally");
+        pose.viewWindow[0] = authored.viewWindow[0];
+        Check(pose == authored, "BJ camera changed beyond horizontal coverage");
+    }
+    Check(camera.RenderPose(1440, 1080) == authored, "4:3 viewport after resize");
+}
+
 void PreviewPose() {
     using pal4::vulkan::ItemPreviewPose;
     for (const auto scale : {Point3{1,1,1}, Point3{2,3,4}}) {
@@ -229,6 +248,7 @@ int main(int argc, char **argv) try {
     Fixture();
     ObjectLight();
     PreviewLight();
+    PreviewFraming();
     PreviewPose();
     if (argc == 2)
         Original(argv[1]);

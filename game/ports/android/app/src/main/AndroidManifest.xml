@@ -15,6 +15,7 @@
         </receiver>
         <activity android:name=".AndroidLauncherActivity" android:exported="true"
                   android:launchMode="singleTop"
+                  android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
                   android:screenOrientation="sensorLandscape"
                   android:theme="@style/Pal4LauncherTheme">
             <intent-filter>
@@ -24,12 +25,14 @@
         </activity>
         <activity android:name=".OfflineInstallActivity" android:exported="false"
                   android:screenOrientation="sensorLandscape"
-                  android:configChanges="orientation|screenSize|keyboardHidden" />
+                  android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation" />
         <!-- SDL has one native window per process. A repeated launch must
-             resume the existing session, not start a second SDL_main. -->
+             resume the existing session, not start a second SDL_main.
+             Bluetooth media controls and gamepads can change navigation
+             together with keyboardHidden. Recreation sends SDL_QUIT. -->
         <activity android:name=".VulkanActivity" android:exported="true"
                   android:launchMode="singleTask"
                   android:screenOrientation="sensorLandscape"
-                  android:configChanges="orientation|screenSize|keyboardHidden" />
+                  android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation" />
     </application>
 </manifest>

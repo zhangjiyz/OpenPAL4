@@ -110,7 +110,7 @@ struct Equipment final : IPlayerCacheActivation {
     explicit Equipment(ICombatPlayerHandModels& value) : hands(value) {}
     void RefreshEquipment(CombatPlayerModel& player,
                           ICombatSceneModel& model) override {
-        CombatPlayerEquipment refresh(hands, 120300);
+        CombatPlayerEquipment refresh(hands, []{return 120300;});
         refresh.RefreshEquipment(player, model);
     }
 };

@@ -1,9 +1,9 @@
 # PAL4 跨平台移植
 
-Windows、Switch、Android 和桌面 Linux 使用共享 SDL 游戏循环、RmlUI 页面和
+Windows、Switch、Android、桌面 Linux、iOS 和 macOS 使用共享 SDL 游戏循环、RmlUI 页面和
 `ChapterHost`，平台分别提供窗口、音视频、路径及设备生命周期。构建入口见
 [Windows VK](windows_vulkan/README.md)、[Switch VK](switch/README.md)、
-[Android VK](android/README.md) 和[桌面 Linux VK](linux/README.md)。[R36S（ArkOS）](../../docs/history/linux/README_中文.md)的 Vulkan 入口仍待实现。路线职责与依赖见[项目架构](../../docs/ARCHITECTURE.md)及[构建说明](../../docs/BUILDING.md)。
+[Android VK](android/README.md)、[桌面 Linux VK](linux/README.md)、[iOS](ios/README.md) 和 [macOS](macos/README.md)。[R36S（ArkOS）](../../docs/history/linux/README_中文.md)的 Vulkan 入口仍待实现。路线职责与依赖见[项目架构](../../docs/ARCHITECTURE.md)及[构建说明](../../docs/BUILDING.md)。
 
 ## VK 增强功能：野外遇怪后续播场景音乐
 
@@ -17,6 +17,8 @@ Windows、Android 和 Switch 在游戏主菜单的 **设置 → 游戏** 中开�
 
 | 目录 | 职责 |
 | --- | --- |
+| [launcher](../../launcher/README.md) | 跨平台启动器，包含共享主题、页面定义、导入、更新、崩溃提示与平台适配 |
+| [Apple](apple/) · [iOS](ios/) · [macOS](macos/) | 共享 Apple 启动器、系统适配与分架构打包 |
 | [Windows VK](windows_vulkan/) · [Android](android/) · [Switch](switch/) · [Linux](linux/) | 平台入口、宿主、资源部署与打包 |
 | [Windows RW](windows_rw/renderware/README.md) | Windows x86 对照版宿主、原生 RenderWare SDK 适配与构建 |
 | [tools](../../tools/portable/) | 诊断与回归工具。平台加载和部署脚本由各端入口引用 |

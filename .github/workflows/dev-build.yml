@@ -3,7 +3,7 @@ name: Dev full build
 on:
   push:
     branches: [dev]
-    paths: ['game/**', 'tools/ci/**', 'tools/portable/**', '.github/workflows/**']
+    paths: ['game/**', 'launcher/**', 'tools/ci/**', 'tools/portable/**', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:

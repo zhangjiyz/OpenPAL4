@@ -4,6 +4,9 @@
 
 ## 配置工程
 
+iOS 单独使用 [ios.txt](../../../launcher/versions/ios.txt) 和 [ios-code.txt](../../../launcher/versions/ios-code.txt)，
+分别写入应用的显示版本和构建号。发布新包时递增 iOS 构建号，见 [Apple 版本与更新](../apple/README.md)。
+
 需要完整 Xcode 和 iPhoneOS SDK、CMake 3.28 或更高版本、Python 3 和主机端的 `glslangValidator`。首次配置会下载 SDL2、SDL2_mixer、MoltenVK、OpenAL Soft 和 FreeType。FFmpeg 在后续构建阶段交叉编译，仅开启游戏影片所需的 Bink 解码和音视频转换。
 
 在仓库根目录执行以下命令只生成工程。默认关闭签名，未指定 Apple 账号、开发团队或描述文件。
@@ -26,6 +29,9 @@ cmake -S game/ports/ios -B build/ios-check -G Ninja \
 ```
 
 工程默认使用 `org.openpal4.ios`。将来部署时可用 `-DPAL4_IOS_BUNDLE_ID=...` 设置自己的标识，并单独配置签名。更换标识会改变应用沙盒。
+
+生成真机版 `OpenPAL4.app` 后，运行 `bash game/ports/ios/package.sh build/ios-check output/ios`。
+打包脚本生成未签名 IPA 和 `output/ios/updates/ios.json`，不会自动发布。请先核对 [Apple 更新步骤](../apple/README.md#发布更新)。
 
 ## 资源和操作
 
@@ -52,7 +58,9 @@ cmake -S game/ports/ios -B build/ios-check -G Ninja \
 
 在左半屏空白处按下可唤出浮动摇杆，右半屏滑动可转动视角。左上角的指南针可展开或收起地图，场景技能和标记按钮停靠在小地图右侧，帧率和悬浮箭头会自动避让。战斗中可拨动摇杆或左右倾斜设备切换目标。连接手柄后隐藏虚拟按键，小地图和场景按钮恢复原版布局。详见[启动器设置](../apple/README.md#游戏内)。
 
-轻点圆形箭头展开或收起菜单，也可点面板首行的「收起」。拖动箭头后松手保存位置。箭头移到屏幕另一半时，菜单会换到另一侧展开。剧情中按住右上角「10×」0.8 秒，金色进度环转满后开始快进，松手或滑出按钮即停止。菜单展开时也能按住「10×」。播放影片时，长按「跳过」0.8 秒或双击画面可跳过影片。
+轻点圆形箭头展开或收起菜单，也可点面板首行的「收起」。拖动箭头后松手保存位置。箭头移到屏幕另一半时，菜单会换到另一侧展开。
+
+剧情中右上角「10×」图标缩至原来的一半，首次显示 1 秒后用 0.6 秒淡出。轻点原位置重新显示，或直接按住 0.8 秒，金色进度环转满后开始快进，松手或滑出按钮即停止。原 64pt 触摸区不变。菜单展开时也能按住「10×」。播放影片时，长按「跳过」0.8 秒或双击画面可跳过影片。
 
 已启用 iPhone 的 ProMotion 高帧率支持。SDL 在刷新率超过 60 Hz 的屏幕上请求更高刷新率，游戏保留垂直同步。实际帧率受设备、系统调度和场景负载影响。可在悬浮面板打开「显示帧率」查看。
 

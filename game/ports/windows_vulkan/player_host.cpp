@@ -1,5 +1,6 @@
 #include "player_host.h"
-#include "launcher.h"
+#include "launcher/ports/windows/launcher.h"
+#include "launcher/ports/windows/crash.h"
 
 #include <SDL.h>
 #include <exception>
@@ -76,7 +77,12 @@ int RunPlayerHost(int argc, char** argv, RunPlayer run) {
             host.openSettings=selected->settings;
             host.selectedData=std::move(selected->data);
         }
-        return run(argc, argv, host);
+        // Only interactive sessions feed the launcher's pending-report queue.
+        windows::CrashCapture capture(host.selectedData.has_value(), PAL4_LAUNCHER_VERSION);
+        const int result = run(argc, argv, host);
+        if (result == 4) // SDL Run caught a fatal runtime exception.
+            capture.RuntimeFailure();
+        return result;
     } catch (const std::exception& error) {
         std::cerr << "PAL4: " << error.what() << '\n';
         return 1;

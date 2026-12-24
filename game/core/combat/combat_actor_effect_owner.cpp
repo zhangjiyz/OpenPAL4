@@ -36,6 +36,15 @@ struct CombatActorEffectOwner::Impl {
         struct Hook {EffectPlayback::Handle handle;std::uint32_t frame;const Actor* model;ActorPlayback* playback;};
         std::vector<Hook> hooks;EffectPlayback::Handle frame_handle{},creating_handle{};
         Entry(Impl& p,std::uint32_t id,std::uint32_t address):owner(p),actor(id),image(address),head(p.memory.Allocate(12)){
+            // Motion images are synthetic, not allocations in ObjectMemory.
+            // ReadWord/WriteWord dispatch both the actor fields and the three
+            // tree header words by address. Never let an empty tree's first
+            // link alias the child, tree pointer or size during retirement.
+            // ObjectMemory advances monotonically, even after Free.
+            while(head<=image+848u && head+8u>=image+808u){
+                (void)p.memory.Free(head);
+                head=p.memory.Allocate(12);
+            }
             for(auto& handle:handles)pal4::EffectHandle::Reset(handle);
         }
         ~Entry(){for(const auto& [key,node]:dynamic){(void)key;(void)owner.memory.Free(node);}(void)owner.memory.Free(head);}

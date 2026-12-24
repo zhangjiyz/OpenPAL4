@@ -32,7 +32,9 @@
 namespace pal4::rmlui {
 namespace {
 void UpgradeViewport(Rml::ElementDocument& document,bool smith){
-    const char* marker=smith?"smith-viewport":"trade-viewport";
+    // Older converted packages already have trade-viewport but anchor the
+    // description to the stretched 3D view. Upgrade those sheets as well.
+    const char* marker=smith?"smith-viewport":"trade-viewport-centered";
     auto* canvas=document.GetElementById("canvas");
     if(!canvas || canvas->IsClassSet(marker))return;
     const char* rules=smith?

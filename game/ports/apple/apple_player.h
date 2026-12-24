@@ -1,6 +1,6 @@
 #pragma once
 #include "player_host.h"
-#include "core/launcher/data_import.h"
+#include "launcher/ports/apple/apple_launcher.h"
 #include <SDL.h>
 #include <memory>
 
@@ -22,15 +22,8 @@ public:
 void PrepareAppleReports(const std::filesystem::path& root);
 bool ShowAppleLauncher(const launcher::DataLocations&, void* scene = nullptr);
 int RunAppleGame(int argc, char** argv, PlayerHost& host, RunPlayer run);
-struct AppleGameSettings {
-    bool active{}, fps{}, graph{}, debug{}, advance{}, speed{};
-    bool mobileUi{}, combatTilt{};
-    float position{}, height = .35f;
-    int samples{};
-    std::string version;
-};
-extern AppleGameSettings appleSettings;
-void SavePanelSettings();
+using apple::appleSettings;
+using apple::SavePanelSettings;
 bool TakeAppleFeedbackRequest();
 class ApplePanel {
 public:

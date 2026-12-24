@@ -9,29 +9,18 @@ import subprocess
 import sys
 import tempfile
 
+from promote_update import HOSTS, bridge, newest, port_version, promote, read_channel
 from release_assets import api, publish, verify_public
 from release_git import GITEE, GITHUB, REPO, git, ref_sha
 
 ROOT = Path(__file__).resolve().parents[2]
 SWITCH = ROOT / "game/ports/switch"
 sys.path.insert(0, str(SWITCH))
-from package_launcher import package
-
-CHANNEL = "refs/heads/switch-update"
-HOSTS = (GITHUB, GITEE)
-
-
-def version(text):
-    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", text):
-        raise ValueError("Invalid launcher version")
-    return tuple(map(int, text.split(".")))
+from package_launcher import package, source_versions, version
 
 
 def source_version():
-    cmake = (SWITCH / "vulkan_build.cmake").read_text(encoding="utf8")
-    value, = re.findall(r'set\(switch_game_version "([0-9.]+)"\)', cmake)
-    version(value)
-    return value
+    return source_versions()[1]
 
 
 def build_sha(run):
@@ -73,55 +62,17 @@ def validate(directory, expected, notes):
     return json.loads(index.read_bytes()), assets
 
 
-def read_channel(remote):
-    if ref_sha(remote, CHANNEL) is None:
-        return None, None
-    git("fetch", "--no-tags", remote, CHANNEL, remote=remote)
-    parent = git("rev-parse", "FETCH_HEAD")
-    if git("ls-tree", "--name-only", parent) != "latest.json":
-        raise ValueError("Unexpected files in switch-update")
-    return parent, json.loads(git("show", parent + ":latest.json"))
-
-
 def current_parent(channels, expected):
     """Allow only first release, fast forward, or repair after one push succeeded."""
-    heads = {sha for sha, _ in channels if sha}
-    if len(heads) > 1:
-        a, b = heads
-        newest = git("merge-base", a, b)
-        if newest not in heads:
-            raise ValueError("Divergent update branches")
-        heads.remove(newest)
-    parent = next(iter(heads), None)
-    current = next(info for sha, info in channels if sha == parent)
-    if current:
-        if version(current["versionName"]) > version(expected):
+    parent = newest(channels)
+    for sha, info in channels:
+        if info and version(port_version(info)) > version(expected):
             raise ValueError("Refusing a channel downgrade")
-        if current["versionName"] == expected and all(sha == parent for sha, _ in channels):
-            print("Already released; bump switch_game_version for another release.")
-            return parent, True
+    current = next(info for sha, info in channels if sha == parent)
+    if current and port_version(current) == expected and all(sha == parent for sha, _ in channels):
+        print("Switch port already released; bump launcher/versions/switch.txt for another release.")
+        return parent, True
     return parent, False
-
-
-def promote(channels, parent, manifest, index):
-    for _, info in channels:
-        if info and info["versionName"] == manifest["versionName"] and info != manifest:
-            raise ValueError("Cannot replace a published version")
-    commit = parent
-    if not any(info == manifest for _, info in channels):
-        blob = git("hash-object", "-w", "--stdin", data=index.read_bytes())
-        tree = git("mktree", data=f"100644 blob {blob}\tlatest.json\n".encode())
-        parents = ["-p", parent] if parent else []
-        commit = git("-c", "user.name=github-actions[bot]", "-c",
-                     "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                     "commit-tree", tree, *parents, "-m", manifest["tag"])
-    # Gitee is the live channel. Do not change it if GitHub did not promote.
-    for remote, (old, _) in zip(HOSTS, channels):
-        if old != commit:
-            git("push", "--no-follow-tags", remote, f"{commit}:{CHANNEL}", remote=remote)
-        if ref_sha(remote, CHANNEL) != commit:
-            raise RuntimeError("Channel push not visible on " + remote)
-        verify_public(remote, manifest, index, index=True)
 
 
 def release(run_id, directory):
@@ -129,17 +80,37 @@ def release(run_id, directory):
         raise ValueError("Invalid run ID")
     sha = build_sha(api(GITHUB, "actions/runs/" + run_id))
     git("merge-base", "--is-ancestor", sha, "origin/main")
-    git("diff", "--quiet", sha, "HEAD", "--", "game", "tools/ci/switch.sh",
-        "tools/portable/switch_capture*", ".github/workflows/vk-build.yml", ".github/workflows/vk-switch.yml")
+    # A port-only push while the NRO is compiling does not start another Switch
+    # build. It must not invalidate this one either. Keep all shared inputs.
+    other_ports = ("android", "linux", "windows_vulkan", "windows_rw", "ios", "macos", "apple")
+    git("diff", "--quiet", sha, "HEAD", "--", "game", "launcher", "tools/ci/switch.sh",
+        "tools/portable/switch_capture*", ".github/workflows/vk-build.yml", ".github/workflows/vk-switch.yml",
+        *(":(exclude)game/ports/" + port for port in other_ports),
+        *(":(exclude)launcher/ports/" + port for port in ("android", "linux", "windows", "apple", "ios", "macos")),
+        *(":(exclude)launcher/versions/" + port + ".txt" for port in
+          ("android", "android-code", "linux", "windows", "ios", "ios-code", "macos", "macos-code")))
     expected = source_version()
-    channels = [read_channel(remote) for remote in HOSTS]
+    channels = [read_channel(remote, "switch") for remote in HOSTS]
     parent, done = current_parent(channels, expected)
-    if done:
-        # A retry after the last push may still need to prove public visibility.
-        for remote, (_, info) in zip(HOSTS, channels):
-            index = directory / "latest.json"
-            index.write_bytes(git("show", parent + ":latest.json").encode())
-            verify_public(remote, info, index, index=True)
+    published = next(info for head, info in channels if head == parent)
+    if published and port_version(published) == expected:
+        # Both releases were verified before either update ref was promoted.
+        # Retry visibility or repair a partial promotion using the original
+        # manifest verbatim, including a pre-split package of this port.
+        index = directory / "latest.json"
+        index.write_bytes(git("show", parent + ":switch.json").encode())
+        if done:
+            for remote in HOSTS:
+                verify_public(remote, published, index, raw_path="updates/switch.json")
+            bridge("switch", published, index)
+        else:
+            # Before forwarding the existing update ref, re-check each
+            # release's own latest.json without modifying either release.
+            if published.get("tag") != "switch-v" + expected:
+                raise ValueError("Unexpected Switch release tag")
+            for remote in HOSTS:
+                verify_public(remote, published, index)
+            promote("switch", channels, published, index)
         return
     # A mirror failure must never create a tag not present on Gitee main.
     git("fetch", "--no-tags", GITEE, "refs/heads/main", remote=GITEE)
@@ -159,7 +130,7 @@ def release(run_id, directory):
         publish(remote, sha, manifest, assets)
         for file in assets:
             verify_public(remote, manifest, file)
-    promote(channels, parent, manifest, directory / "latest.json")
+    promote("switch", channels, manifest, directory / "latest.json")
     print("Both channels verified:", manifest["tag"], sha)
 
 

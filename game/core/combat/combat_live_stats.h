@@ -47,9 +47,11 @@ public:
         properties_.words[13u+index]=bits;
     }
     // Relative to the Actor +340 property prefix: attributes +376,
-    // six attack reactions +416, and six damage extractions +440.
+    // six attack reactions +416, six damage extractions +440, and
+    // elemental/status immunities +484/+508 (including each NONE slot).
     static constexpr bool IsAttributeFloatWord(std::uint32_t word) noexcept {
-        return (word>=9u && word<=12u) || (word>=19u && word<=30u);
+        return (word>=9u && word<=12u) || (word>=19u && word<=30u) ||
+               (word>=36u && word<=48u);
     }
     void SetAttributeFloatRaw(std::uint32_t word,std::uint32_t bits) {
         if(!IsAttributeFloatWord(word))

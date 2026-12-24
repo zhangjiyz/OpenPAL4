@@ -17,10 +17,21 @@ add_executable(pal4-windows-vulkan EXCLUDE_FROM_ALL)
 pal4_add_sdl_vulkan_player(pal4-windows-vulkan)
 target_sources(pal4-windows-vulkan PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../app/sdl/landscape_review.cpp")
 target_sources(pal4-windows-vulkan PRIVATE "${CMAKE_CURRENT_LIST_DIR}/player_host.cpp" "${CMAKE_CURRENT_LIST_DIR}/feedback_upload.cpp")
-target_sources(pal4-windows-vulkan PRIVATE "${CMAKE_CURRENT_LIST_DIR}/launcher.cpp" "${CMAKE_CURRENT_LIST_DIR}/../../core/launcher/update_manifest.cpp")
-target_sources(pal4-windows-vulkan PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../core/launcher/data_import.cpp")
+set(_repo "${CMAKE_CURRENT_LIST_DIR}/../../..")
+set(_launcher "${_repo}/launcher")
+include("${_launcher}/build_info.cmake")
+pal4_launcher_build_info(pal4-windows-vulkan)
+target_sources(pal4-windows-vulkan PRIVATE
+    "${_launcher}/ports/windows/launcher.cpp" "${_launcher}/ports/windows/jobs.cpp"
+    "${_launcher}/ports/windows/crash.cpp" "${_launcher}/ports/windows/paint.cpp"
+    "${_launcher}/core/update/update_manifest.cpp" "${_launcher}/core/import/data_import.cpp")
+target_include_directories(pal4-windows-vulkan PRIVATE "${_repo}" "${_repo}/game")
+target_link_libraries(pal4-windows-vulkan PRIVATE gdiplus comctl32 uuid)
 set(PAL4_WINDOWS_UPDATE_REPOSITORY "betesla/OpenPAL4" CACHE STRING "Gitee owner/repository for Windows updates")
-set(PAL4_LAUNCHER_VERSION "0.1.0" CACHE STRING "Windows release version, e.g. 1.2.3")
+# Keep explicit -D overrides, but don't pin a file-derived version in CMakeCache.
+if(NOT DEFINED PAL4_LAUNCHER_VERSION)
+    pal4_read_port_version(windows PAL4_LAUNCHER_VERSION)
+endif()
 target_compile_definitions(pal4-windows-vulkan PRIVATE PAL4_WINDOWS_UPDATE_REPOSITORY="${PAL4_WINDOWS_UPDATE_REPOSITORY}" PAL4_LAUNCHER_VERSION="${PAL4_LAUNCHER_VERSION}")
 target_compile_definitions(pal4-windows-vulkan PRIVATE PAL4_TEST_VERSION="windows-vulkan-experimental")
 target_include_directories(pal4-windows-vulkan PRIVATE
@@ -64,7 +75,11 @@ if(MSVC)
     target_compile_options(pal4-windows-vulkan PRIVATE /utf-8)
 endif()
 if(BUILD_TESTING)
-    add_executable(pal4_windows_launcher_contract EXCLUDE_FROM_ALL ../../tests/vulkan/windows_launcher_tests.cpp)
+    add_executable(pal4_windows_launcher_contract EXCLUDE_FROM_ALL
+        "${_launcher}/ports/windows/tests/windows_launcher_tests.cpp" "${_launcher}/ports/windows/crash.cpp")
+    target_include_directories(pal4_windows_launcher_contract PRIVATE "${_repo}" "${_repo}/game")
+    target_link_libraries(pal4_windows_launcher_contract PRIVATE winhttp bcrypt shell32 advapi32)
+    target_compile_options(pal4_windows_launcher_contract PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     target_compile_features(pal4_windows_launcher_contract PRIVATE cxx_std_20)
     add_test(NAME pal4_windows_launcher_contract COMMAND pal4_windows_launcher_contract)
     add_executable(pal4_vk_player_options_tests EXCLUDE_FROM_ALL

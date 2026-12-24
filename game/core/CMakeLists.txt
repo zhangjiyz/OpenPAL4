@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(pal4_portable LANGUAGES CXX)
 include(cmake/SaveArchive.cmake)
-include(cmake/Launcher.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/../../launcher/contracts.cmake")
 include(cmake/IntroductionPage.cmake)
 include(cmake/QuantitySpinner.cmake)
 option(PAL4_MODERN_GAMEPAD "Camera-relative analog controls; OFF preserves original input dispatch" OFF)

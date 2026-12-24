@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PREFIXES = ('game/core/', 'game/tests/', 'game/media/', 'game/diagnostics/',
+PREFIXES = ('launcher/', 'game/core/', 'game/tests/', 'game/media/', 'game/diagnostics/',
             'game/ui/game/', 'game/ui/session/', 'game/render/librw/',
             'docs/runtime/', 'tools/portable/free_movement_probe/',
             'game/third_party/')

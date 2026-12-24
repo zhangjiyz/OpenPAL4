@@ -5,7 +5,6 @@
 #include <stdexcept>
 
 namespace pal4::sdl_game {
-bool PrepareMacResources(const std::filesystem::path& root);
 
 namespace {
 namespace fs = std::filesystem;
@@ -42,7 +41,7 @@ int RunPlayerHost(int argc, char** argv, RunPlayer run) {
         for (;;) {
             MacPlayerHost host;
             if (!interactive) return run(argc, argv, host);
-            if (!PrepareMacResources(host.Defaults().saves)) return 0;
+            if (!ShowAppleLauncher(apple::ResourceLocations(host.Defaults().saves))) return 0;
             const int result = RunAppleGame(argc, argv, host, run);
             if (result || !host.returnToLauncher) return result;
         }

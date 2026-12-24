@@ -1,11 +1,11 @@
 <rml>
   <head>
     <style>
-      /* Keep the original 600dp vertical fit and native-sized controls.
-         The preview lotus sits at 181.5 / 800 of the scene width. */
-      #canvas.trade-viewport { left:0; margin-left:0; width:100%; }
+      /* The preview is 181.5dp into the centered 800dp design area.
+         Anchor the 321dp description panels to it, not the full screen. */
+      #canvas.trade-viewport-centered { left:0; margin-left:0; width:100%; }
       #canvas [data-name="Root"], #canvas [data-name="ditu5"], #canvas [data-name="di"] { width:100%; }
-      #canvas [data-name="ditu"], #canvas [data-name="dt2"] { left:22.6875%; margin-left:-160.5dp; }
+      #canvas [data-name="ditu"], #canvas [data-name="dt2"] { left:50%; margin-left:-379dp; }
       #canvas [data-name="daoju"], #canvas [data-name="WindowRoleState"],
       #canvas [data-name="youyuan"] { left:auto; right:0; }
       #canvas [data-name="BtnHelp"] { left:auto; right:8dp; }
@@ -26,7 +26,7 @@
   </head>
   <body>
     <div id="viewport">
-      <div id="canvas" class="trade-viewport">
+      <div id="canvas" class="trade-viewport-centered">
         <div data-source-control="Root">
           <div data-source-control="daoju" />
           <div data-source-control="ditu" />

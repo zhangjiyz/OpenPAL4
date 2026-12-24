@@ -20,7 +20,7 @@ final class PlatformDisplay {
     }
 
     static Runnable addSettings(LinearLayout content) {
-        SharedPreferences prefs = AndroidLauncherActivity.displaySettings(content.getContext());
+        SharedPreferences prefs = AndroidGameSettings.displaySettings(content.getContext());
         CheckBox option = new CheckBox(content.getContext());
         option.setText("双屏模式（副屏显示地图和队伍）");
         option.setChecked(prefs.getBoolean(ENABLED, false));
@@ -30,7 +30,7 @@ final class PlatformDisplay {
     }
 
     void resume(VulkanActivity game) {
-        if (!AndroidLauncherActivity.displaySettings(game).getBoolean(ENABLED, false)) {
+        if (!AndroidGameSettings.displaySettings(game).getBoolean(ENABLED, false)) {
             pause();
             return;
         }

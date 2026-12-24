@@ -28,8 +28,8 @@ def check(path, dual, ci, aapt):
         dex = b"".join(apk.read(n) for n in apk.namelist() if n.endswith(".dex"))
         require(dex, "Lorg/pal4/port/VulkanActivity;", True, path)
         require(dex, "secondary_screen", dual, path)
-        require(dex, "android-ds-update", dual, path)
-        require(dex, "android-update", not dual, path)
+        require(dex, "/raw/android-ds-update/latest.json", dual, path)
+        require(dex, "/raw/updates/android.json", not dual, path)
         for name in CLASSES:
             require(dex, f"Lorg/pal4/port/{name};", dual, path)
         libraries = [n for n in apk.namelist() if n.endswith("/libpal4_android.so")]

@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - name: Check release contracts
         run: python3 -B -m unittest discover -s tools/ci -p 'test_*.py'
-      - name: Verify main artifact, publish both releases, then promote switch-update
+      - name: Verify main artifact, publish both releases, then promote updates/switch.json
         env:
           GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}

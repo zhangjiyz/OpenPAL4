@@ -36,7 +36,7 @@ ChapterCombatFactoryCore::ChapterCombatFactoryCore(portable::ChapterHost& h,port
      camera(Camera(h)),scheduling(system,skills,[&h]{
          if(!h.global_game || !h.global_settings || !h.global_snapshot)
              throw std::logic_error("Combat global state is not bound");
-     }),hands(b),activation(hands,120300),callback_slot(system,w,widescreen),
+     }),hands(b),activation(hands,[&h]{return h.game_globals[0];}),callback_slot(system,w,widescreen),
      effect_stream(portable::ResolveOriginalPath(std::filesystem::path(h.game_data)/"effect.cpk"),std::ios::binary),
      effect_package(effect_stream),
      documents([this](auto name)->std::optional<std::vector<std::uint8_t>>{if(!effect_package.Find(name))return {};return effect_package.Read(name);}),
