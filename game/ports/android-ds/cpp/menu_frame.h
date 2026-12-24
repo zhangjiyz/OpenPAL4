@@ -18,15 +18,18 @@ public:
         : host_(host), device_(device), frames_(frames) {}
 
     bool Begin(RmlVulkanHost& ui, std::shared_ptr<PendingFrameCapture> scene,
-               unsigned units, Deliver deliver, bool& routed) {
+               VkExtent2D size, const std::function<void()>& prepare,
+               Deliver deliver, bool& routed) {
         routed = false;
         if (!scene || !scene->CanRestore() || IsFrameActive(device_)) return false;
         // Use the physical menu size for both glyph rasterization and Vulkan.
         // Query the actual viewport after acquisition in case the surface resized.
-        SetMenuViewport(device_,units);
+        SetMenuViewport(device_,size);
+        // Background and equipment cameras read ProjectionViewport before BeginFrame.
+        if (prepare) prepare();
         frames_.BeginFrame();
         if (!IsFrameActive(device_)) {
-            SetMenuViewport(device_,0);
+            SetMenuViewport(device_,{});
             return true;
         }
         const auto area = ActiveViewport(device_);
@@ -50,7 +53,7 @@ public:
             if (capture) capture->Record();
             if (scene) scene->Restore();
         }, [this,&ui,capture,width,height,deliver=std::move(deliver)] {
-            SetMenuViewport(device_,0);
+            SetMenuViewport(device_,{});
             ui.SetLogicalSize(0,0);
             if (capture) deliver(capture->ReadViewport(),width,height);
         });

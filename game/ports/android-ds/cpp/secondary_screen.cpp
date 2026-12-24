@@ -1,5 +1,6 @@
 // Access game objects only on the SDL thread. Android receives immutable snapshots.
 #include "secondary_screen.h"
+#include "../../android/android_surface_size.h"
 #include "secondary_combat.h"
 #include "render/vulkan/rmlui_combat_factory.h"
 #include "render/vulkan/sdl_player_platform.h"
@@ -125,7 +126,7 @@ std::atomic<int> action{0};
 // The stick temporarily changes the actor's mode when walking or turning.
 // Keep the selected maximum separate so the next tap advances the right mode.
 std::atomic<int> movementMode{2};
-std::atomic<int> menuUnits{0};
+pal4::android::SurfaceSize panelSize;
 // Only the SDL thread reads and writes this frame state.
 bool routed = false;
 bool fieldHudHidden = false;
@@ -236,19 +237,29 @@ void LimitSecondaryMovement(portable::ModernGamepadPlan& plan) noexcept {
 
 bool SecondaryMenuVisible() noexcept { return SecondaryActive() && bool(latestUi); }
 
-bool BeginSecondaryMenu(vulkan::SdlPlayerPlatform& platform) {
-    const int units = menuUnits.load();
-    if (!SecondaryActive() || units<=0) return false;
+bool SecondaryMenuSize(int& width, int& height) noexcept {
+    if (!SecondaryMenuVisible()) return false;
+    width = latestUi->width;
+    height = latestUi->height;
+    return true;
+}
+
+bool BeginSecondaryMenu(vulkan::SdlPlayerPlatform& platform, const std::function<void()>& prepare) {
+    int w{}, h{};
+    if (!SecondaryActive() || !panelSize.Read(w,h)) return false;
+    const VkExtent2D size{unsigned(w),unsigned(h)};
+    static VkExtent2D previous{};
     static Clock::time_point next;
     const auto now = Clock::now();
     std::function<void(std::vector<std::uint8_t>,int,int)> deliver;
-    if (!latestUi || latestUi->width != units*4 || now >= next) {
+    if (!latestUi || previous.width != size.width || previous.height != size.height || now >= next) {
+        previous = size;
         deliver = [](auto data, int width, int height) {
             latestUi = std::make_shared<UiFrame>(UiFrame{std::move(data),width,height});
         };
         next = now + std::chrono::milliseconds(60);
     }
-    return platform.BeginSecondaryMenu(units,std::move(deliver),routed);
+    return platform.BeginSecondaryMenu(size,prepare,std::move(deliver),routed);
 }
 
 bool SecondaryCombatVisible() noexcept { return SecondaryActive() && battleVisible; }
@@ -311,7 +322,11 @@ void PublishSecondaryScreen(const portable::ChapterHost* host, unsigned actions,
         if(!latestUi && state==3 && factory){
             auto& hud=frame->battle.emplace();
             if(!factory->ReadBattleHud(hud))frame->battle.reset();
-            else factory->CaptureBattleWindow(hud,4*menuUnits.load());
+            else {
+                int w{}, h{};
+                panelSize.Read(w,h);
+                factory->CaptureBattleWindow(hud,4*std::min(w/4,h/3));
+            }
         }
         battleVisible=frame->battle.has_value();
         if (latestUi || battleVisible) {
@@ -379,7 +394,7 @@ extern "C" JNIEXPORT jint JNICALL Java_org_pal4_port_SecondaryScreen_nativeEnabl
     battleTap={};
     action.store(0);
     if (active) movementMode.store(selectedMode);
-    menuUnits.store(0);
+    panelSize.Set(0,0);
     enabled.store(active == JNI_TRUE);
     ++displayGeneration;
     return movementMode.load();
@@ -437,8 +452,7 @@ void DeliverBattle(JNIEnv* env,jobject receiver,jclass type,const BattleHud& b,i
 }
 
 static void DeliverPendingFrame(
-    JNIEnv* env, jobject receiver, jint previous, jint units) {
-    if (units > 0) menuUnits.store(units);
+    JNIEnv* env, jobject receiver, jint previous) {
     std::shared_ptr<const Snapshot> frame;
     {
         std::lock_guard lock(guard);
@@ -478,10 +492,11 @@ static void DeliverPendingFrame(
 
 // A skipped frame is normal. Only a stopped producer should close the Presentation.
 extern "C" JNIEXPORT jboolean JNICALL Java_org_pal4_port_SecondaryScreen_nativePoll(
-    JNIEnv* env, jobject receiver, jint previous, jint units) {
+    JNIEnv* env, jobject receiver, jint previous, jint width, jint height) {
     if (!enabled.load()) return JNI_FALSE;
     try {
-        DeliverPendingFrame(env, receiver, previous, units);
+        panelSize.Set(width,height);
+        DeliverPendingFrame(env, receiver, previous);
         return enabled.load() ? JNI_TRUE : JNI_FALSE;
     } catch (const std::exception& e) {
         __android_log_print(ANDROID_LOG_WARN, "PAL4", "Secondary delivery failed: %s", e.what());

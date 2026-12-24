@@ -17,7 +17,7 @@ import java.io.File;
 final class SecondaryScreen implements DisplayManager.DisplayListener {
     private static native int nativeEnable(boolean enabled, int movementMode);
     static native void nativeAction(int action);
-    private native boolean nativePoll(int previousMap, int menuUnits);
+    private native boolean nativePoll(int previousMap, int width, int height);
 
     private final VulkanActivity game;
     private final PlatformDisplay display;
@@ -32,9 +32,8 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (panel == null) return;
-            // Largest integer 4:3 canvas inside the actual Presentation, in pixels.
             try {
-                if (nativePoll(panel.mapVersion, Math.min(panel.getWidth()/4, panel.getHeight()/3))) {
+                if (nativePoll(panel.mapVersion, panel.getWidth(), panel.getHeight())) {
                     ui.postDelayed(this, 32);
                     return;
                 }

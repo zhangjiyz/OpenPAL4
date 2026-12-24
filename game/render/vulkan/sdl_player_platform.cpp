@@ -80,8 +80,9 @@ public:
     }
 #ifdef PAL4_ANDROID_DUAL_SCREEN
     MenuFrame menu_{host_,device_,*this};
-    bool BeginSecondaryMenu(RmlVulkanHost& ui, unsigned units, MenuFrame::Deliver deliver, bool& routed) {
-        return menu_.Begin(ui,pendingCapture_ ? nullptr : latestScene_,units,std::move(deliver),routed);
+    bool BeginSecondaryMenu(RmlVulkanHost& ui, VkExtent2D size, const std::function<void()>& prepare,
+                            MenuFrame::Deliver deliver, bool& routed) {
+        return menu_.Begin(ui,pendingCapture_ ? nullptr : latestScene_,size,prepare,std::move(deliver),routed);
     }
 #endif
     void HandleEvent(const SDL_Event& event)override{HandleSdlWindowEvent(host_,window_,event);}
@@ -113,8 +114,9 @@ void SdlPlayerPlatform::DrawSceneBackground(std::span<const std::uint8_t> pixels
     impl_->ui.DrawVideoFrame(pixels,impl_->frames.RenderWidth(),impl_->frames.RenderHeight(),false);
 }
 #ifdef PAL4_ANDROID_DUAL_SCREEN
-bool SdlPlayerPlatform::BeginSecondaryMenu(unsigned units, std::function<void(std::vector<std::uint8_t>,int,int)> deliver, bool& routed) {
-    return impl_->frames.BeginSecondaryMenu(impl_->ui,units,std::move(deliver),routed);
+bool SdlPlayerPlatform::BeginSecondaryMenu(VkExtent2D size, const std::function<void()>& prepare,
+                            std::function<void(std::vector<std::uint8_t>,int,int)> deliver, bool& routed) {
+    return impl_->frames.BeginSecondaryMenu(impl_->ui,size,prepare,std::move(deliver),routed);
 }
 #endif
 void SdlPlayerPlatform::DrawScreenFade(const portable::ScreenFadeState& fade){

@@ -43,24 +43,13 @@ void RouteSecondaryFieldHud(Rml::Context& context) {
     }
 }
 
-bool RouteSecondaryTouch(SDL_Event& event, SDL_Window* window) {
+bool RouteSecondaryTouch(const SDL_Event& event) {
     if (event.type != SDL_FINGERDOWN && event.type != SDL_FINGERMOTION && event.type != SDL_FINGERUP)
         return true;
     const bool lower = event.tfinger.touchId == kSecondaryTouchDevice;
     if (event.type == SDL_FINGERDOWN && lower != SecondaryMenuVisible()) return false;
-    if (!lower) return true;
     // Keep the final release for a drag that began on this screen.
-    if (event.type == SDL_FINGERMOTION && !SecondaryMenuVisible()) return false;
-
-    // The shared pointer dispatcher expects the original 800x600 canvas
-    // centered in the primary window.
-    int width{}, height{};
-    SDL_GetWindowSize(window, &width, &height);
-    if (width <= 0 || height <= 0) return false;
-    const float scale = std::min(width / 800.f, height / 600.f);
-    event.tfinger.x = .5f + (event.tfinger.x - .5f) * 800.f * scale / width;
-    event.tfinger.y = .5f + (event.tfinger.y - .5f) * 600.f * scale / height;
-    return true;
+    return !lower || event.type != SDL_FINGERMOTION || SecondaryMenuVisible();
 }
 
 unsigned DispatchFieldAction(portable::ChapterHost& h, RmlChapterUi& ui,

@@ -2,6 +2,7 @@ package org.pal4.port;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Path;
@@ -44,7 +45,10 @@ final class MapPanel extends View {
     private int x = -1, y = -1, leader = -1, actions, pressed = -1;
     private float rotation, zoom = 1, panX, panY, startX, startY, lastX, lastY;
     private boolean follow = true, world, menu, dragging;
-    private float unit, dx, dy;
+    // 1280 x 960 is the minimum canvas. Keep one scale for sprites, gestures and hit tests.
+    private float scale, extraX, extraY;
+    private final RectF menuBounds = new RectF();
+    private BitmapShader landscape;
     private int finger = -1;
     private float touchX, touchY;
 
@@ -56,7 +60,7 @@ final class MapPanel extends View {
         pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector d) {
                 if (map == null || world || menu) return false;
-                float px = (d.getFocusX() - dx) / unit, py = (d.getFocusY() - dy) / unit;
+                float px = d.getFocusX() / scale, py = d.getFocusY() / scale;
                 float u = (px - panX) / zoom, v = (py - panY) / zoom;
                 zoom = Math.max(fit(), Math.min(Math.max(8, cover()), zoom * d.getScaleFactor()));
                 panX = px - u * zoom;
@@ -142,7 +146,9 @@ final class MapPanel extends View {
         world = false;
         pressed = -1;
         if (ui == null || ui.getWidth()!=width || ui.getHeight()!=height) {
+            endTouch();
             ui = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+            layoutMenu();
             ui.setHasAlpha(false);
             ui.setDensity(Bitmap.DENSITY_NONE);
         }
@@ -185,46 +191,65 @@ final class MapPanel extends View {
         return map != null && x >= 0 && y >= 0 && x < map.getWidth() && y < map.getHeight();
     }
 
-    private float fit() { return Math.min((available(SPEED) ? 1080f : 1250f)/map.getWidth(), 665f/map.getHeight()); }
+    private float fit() {
+        return Math.min(((available(SPEED) ? 1080 : 1250)+extraX)/map.getWidth(), (665+extraY)/map.getHeight());
+    }
+    // Keep the original tracking zoom so a larger viewport reveals more of the map.
     private float cover() { return Math.max(1280f/map.getWidth(), 846f/map.getHeight()); }
     private static float clamp(float pos, float min, float max) {
         return Math.max(min, Math.min(pos, max));
     }
 
+    // Continue the painted edges beyond the original artwork. The world landmarks
+    // and their labels stay registered to the central 800 x 600 source layer.
+    private void backdrop(Canvas c) {
+        Bitmap b = art.images.get("8000/map");
+        if (b == null) return;
+        if (landscape == null) landscape = new BitmapShader(b, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);
+        c.save();
+        c.translate(extraX/2, extraY/2);
+        c.scale(1280f/b.getWidth(), 960f/b.getHeight());
+        wash.setShader(landscape);
+        c.drawPaint(wash);
+        wash.setShader(null);
+        c.restore();
+    }
+
     private void terrain(Canvas c) {
         if (map == null) {
-            sprite(c, "8000/map", 0, 0, 1280, 960);
+            backdrop(c);
             c.drawColor(0x70264051);
-            caption(c, title, 640, 421, 76);
+            caption(c, title, 640+extraX/2, 421+extraY/2, 76);
             return;
         }
         if (follow) {
             zoom = hasPlayer() ? cover() : fit();
-            panX = 640 - (hasPlayer() ? x : map.getWidth()*.5f) * zoom;
-            panY = 436 - (hasPlayer() ? y : map.getHeight()*.5f) * zoom;
+            panX = 640+extraX/2 - (hasPlayer() ? x : map.getWidth()*.5f) * zoom;
+            panY = 436+extraY/2 - (hasPlayer() ? y : map.getHeight()*.5f) * zoom;
         }
         float w = map.getWidth()*zoom, h = map.getHeight()*zoom;
-        if (!follow && available(SPEED) && w <= 1081) panX = (1120-w)/2;
-        else panX = w <= 1280 ? (1280-w)/2 : clamp(panX, 1280-w, 0);
-        panY = h < 846 ? 455-h/2 : clamp(panY, 846-h, 0);
+        if (!follow && available(SPEED) && w <= 1081+extraX) panX = (1120+extraX-w)/2;
+        else panX = w <= 1280+extraX ? (1280+extraX-w)/2 : clamp(panX, 1280+extraX-w, 0);
+        panY = h < 846+extraY ? 455+(extraY-h)/2 : clamp(panY, 846+extraY-h, 0);
         // Keep the player clear of the header and side buttons at the map boundary.
         if (follow && hasPlayer()) {
-            panX = clamp(panX, 74-x*zoom, 1060-x*zoom);
-            panY = clamp(panY, 170-y*zoom, 768-y*zoom);
+            panX = clamp(panX, 74-x*zoom, 1060+extraX-x*zoom);
+            panY = clamp(panY, 170-y*zoom, 768+extraY-y*zoom);
         }
         // Let the ink landscape show through empty space on irregular maps.
-        sprite(c, "8000/map", -80, -150, 1440, 1130);
+        float fill = Math.max(1+extraX/1280, 1+extraY/960);
+        sprite(c, "8000/map", 640+extraX/2-720*fill, 480+extraY/2-630*fill, 1440*fill, 1130*fill);
         c.drawColor(0xc0e0f3f5);
         rect.set(panX,panY,panX+w,panY+h);
         wash.setColorFilter(ink);
         c.drawBitmap(map,null,rect,wash);
         wash.setColorFilter(null);
         wash.setShader(sky);
-        c.drawRect(0,0,1280,232,wash);
+        c.drawRect(0,0,1280+extraX,232,wash);
         wash.setShader(null);
         for (Symbol mark : symbols) {
             float u = panX + mark.x * zoom, v = panY + mark.y * zoom;
-            if (u >= 0 && u <= 1280 && v >= 0 && v < 842) draw(c, mark.icon, u-21, v-21, 42, 42);
+            if (u >= 0 && u <= 1280+extraX && v >= 0 && v < 842+extraY) draw(c, mark.icon, u-21, v-21, 42, 42);
         }
         if (!hasPlayer()) return;
         c.save();
@@ -278,14 +303,15 @@ final class MapPanel extends View {
         if (map != null) {
             float size = Math.min(68, 420f / Math.max(1, title.length()));
             float extent = Math.min(220, title.length()*size*.52f)+24;
-            sprite(c,"biaoti0/1shangzhong", 0,0,1280,9);
+            sprite(c,"biaoti0/1shangzhong", 0,0,1280+extraX,9);
             c.save();
             c.scale(-1,1);
             sprite(c,"biaoti0/1youshang",-155,-3,156,167);
             c.restore();
-            sprite(c,"biaoti0/1youshang",1084,0,196,186);
+            sprite(c,"biaoti0/1youshang",1084+extraX,0,196,186);
             medallion(c,77,78,56,pressed==COMPASS);
             sprite(c,"zhujiemian0/dituanniu1",38,29,78,90);
+            c.save(); c.translate(extraX/2,0);
             sprite(c,"biaoti0/2shang",470-extent,73,170,7);
             sprite(c,"biaoti0/2shang",640+extent,73,170,7);
             for (int sign = -1; sign <= 1; sign += 2) {
@@ -296,7 +322,9 @@ final class MapPanel extends View {
                 c.restore();
             }
             text(c,title,640,74,size,0xff153e50,0xfff0fbf4);
+            c.restore();
         }
+        c.save(); c.translate(extraX,0);
         if (actions != 0 && leader >= 0) {
             sprite(c,"zhujiemian0/youshangkuang",1127,0,154,202);
             if (leader != 0 || !sprite(c,"zhujiemian0/touxianganniu1",1138,40,109,109))
@@ -305,6 +333,7 @@ final class MapPanel extends View {
         }
         if (available(8) && !sprite(c,"zhujiemian0/bangzhuanniu1",1214,6,61,58))
             caption(c,"帮助",1230,38,31);
+        c.restore();
     }
 
     private void shortcut(Canvas c, int action, int x, int y) {
@@ -330,6 +359,7 @@ final class MapPanel extends View {
     }
 
     private void shortcuts(Canvas c) {
+        c.save(); c.translate(extraX,extraY/2);
         int y = SHORTCUT_Y;
         for (int action : SHORTCUTS) {
             if (!available(action)) continue;
@@ -342,15 +372,19 @@ final class MapPanel extends View {
             shortcut(c,action,SHORTCUT_X,y);
             y += SHORTCUT_STEP;
         }
+        c.restore();
     }
 
+    private float tabLeft(int i) { return TAB_LEFT[i]*1.6f + extraX*i/TABS.length; }
+
     private void toolbar(Canvas c) {
+        c.save(); c.translate(0,extraY);
         p.setColor(0xffffffff);
         p.setShader(mist);
-        c.drawRect(0, 723, 1280, 960, p);
+        c.drawRect(0, 723, 1280+extraX, 960, p);
         p.setShader(null);
         sprite(c, "gy0/diyuan2", 0, 875, 51, 84);
-        sprite(c, "gy0/ditiao", 0, 931, 1172, 29);
+        sprite(c, "gy0/ditiao", 0, 931, 1172+extraX, 29);
         // Match sysToolBar.rml's 97 x 76 slots and transparent 16px sprite padding.
         for (int i = 0; i < TABS.length; i++) {
             boolean active = available(i+1);
@@ -358,19 +392,22 @@ final class MapPanel extends View {
             float padX = 16f * 97 / (i == 0 ? 99 : i == 4 ? 106 : 97);
             float padY = 16f * 76 / (i == 3 || i == 6 ? 71 : 76);
             if (icon != null)
-                draw(c, icon, (TAB_LEFT[i]-padX)*1.6f, (524-padY)*1.6f, (97+2*padX)*1.6f, (76+2*padY)*1.6f);
-            else text(c, TABS[i], (TAB_LEFT[i]+48)*1.6f, 900, 42,
+                draw(c, icon, tabLeft(i)-padX*1.6f, (524-padY)*1.6f, (97+2*padX)*1.6f, (76+2*padY)*1.6f);
+            else text(c, TABS[i], tabLeft(i)+48*1.6f, 900, 42,
                 active ? 0xff19365b : 0xff8a9199, 0xffe6f4ff);
         }
+        c.translate(extraX,0);
         sprite(c, "biaoti0/1youxia", 1140, 787, 145, 176);
         if (!sprite(c, "8000/zuoshangfly1", 1173, pressed == FLY ? 851 : 843, 106, 106))
             caption(c, "御剑", 1220, 898, 36);
+        c.restore();
     }
 
     private void worldMap(Canvas c) {
-        sprite(c, "8000/map", 0, 0, 1280, 960);
-        caption(c, "天下舆图", 640, 50, 56);
+        backdrop(c);
+        caption(c, "天下舆图", 640+extraX/2, 50, 56);
         c.save();
+        c.translate(extraX/2,extraY/2);
         c.scale(1.6f, 1.6f);
         MapArtwork.Place current = null;
         for (MapArtwork.Place loc : MapArtwork.PLACES) {
@@ -390,39 +427,49 @@ final class MapPanel extends View {
             sprite(c, "8000/zuoshangfly1", left, Math.max(59, current.y-56), 66, 66);
         }
         c.restore();
-        if (!sprite(c, "zhujiemian0/dituanniu1", 1179, 848, 88, 101))
-            caption(c, "返回", 1212, 897, 40);
+        if (!sprite(c, "zhujiemian0/dituanniu1", 1179+extraX, 848+extraY, 88, 101))
+            caption(c, "返回", 1212+extraX, 897+extraY, 40);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        endTouch();
+        pressed = -1;
+        scale = Math.min(w/1280f, h/960f);
+        if (scale <= 0) return;
+        float dx = Math.max(0, w/scale - 1280), dy = Math.max(0, h/scale - 960);
+        panX += (dx-extraX)/2;
+        panY += (dy-extraY)/2;
+        extraX = dx;
+        extraY = dy;
+        if (menu) layoutMenu();
+    }
+
+    private void layoutMenu() {
+        float w = getWidth(), h = getHeight();
+        float sx = w/ui.getWidth(), sy = h/ui.getHeight();
+        // Cover subpixel gaps from rounding the Vulkan viewport. Fit an old
+        // frame during resize until the matching layout arrives.
+        float ratio = Math.max(sx,sy);
+        if (ui.getWidth()-w/ratio > .5f || ui.getHeight()-h/ratio > .5f)
+            ratio = Math.min(sx,sy);
+        float dx = (w-ui.getWidth()*ratio)/2, dy = (h-ui.getHeight()*ratio)/2;
+        menuBounds.set(dx,dy,w-dx,h-dy);
     }
 
     @Override protected void onDraw(Canvas c) {
-        unit=Math.min(getWidth()/1280f,getHeight()/960f);
-        if (unit<=0) return;
-        dx=(getWidth()-1280*unit)/2;
-        dy=(getHeight()-960*unit)/2;
+        if (scale <= 0) return;
         c.drawColor(0xff162a3d);
         if (menu) {
-            // Bypass the dashboard transform and bitmap filtering at native size.
-            int width=ui.getWidth(),height=ui.getHeight();
-            if (Math.min(getWidth()/4,getHeight()/3)==width/4) {
-                dx=(getWidth()-width)/2;
-                dy=(getHeight()-height)/2;
-                unit=width/1280f;
-                c.drawBitmap(ui,dx,dy,null);
-            } else {
-                // Smaller primary surface or a frame in flight during a resize.
-                rect.set(dx,dy,dx+1280*unit,dy+960*unit);
-                p.setColor(0xffffffff);
-                c.drawBitmap(ui,null,rect,p);
-            }
+            c.drawBitmap(ui, null, menuBounds, wash);
             return;
         }
         c.save();
-        c.translate(dx,dy);
-        c.scale(unit,unit);
+        c.scale(scale, scale);
         if (idle()) {
-            sprite(c, "8000/map", 0, 0, 1280, 960);
+            backdrop(c);
             c.drawColor(0x950b2335);
-            caption(c, title.isEmpty() ? "仙剑奇侠传四" : title, 640, 480, 99);
+            caption(c, title.isEmpty() ? "仙剑奇侠传四" : title, 640+extraX/2, 480+extraY/2, 99);
         } else if (world) {
             worldMap(c);
         } else {
@@ -447,11 +494,12 @@ final class MapPanel extends View {
         super.onDetachedFromWindow();
     }
 
-    // SDL expects fractions of the original game view, within the 4:3 canvas.
-    private void forward(MotionEvent e,float px,float py) {
+    // SDL receives fractions of the same viewport that RmlUi rendered.
+    private void forward(MotionEvent e) {
+        float px = e.getX(), py = e.getY();
         int action=e.getActionMasked();
         if (action==MotionEvent.ACTION_DOWN) {
-            if (px<0 || px>=1280 || py<0 || py>=960) return;
+            if (!menuBounds.contains(px,py)) return;
             finger=e.getPointerId(0);
         }
         if (finger<0) return;
@@ -459,24 +507,26 @@ final class MapPanel extends View {
             (action==MotionEvent.ACTION_POINTER_UP && e.getPointerId(e.getActionIndex())==finger)) {
             endTouch();
         } else if (action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_MOVE) {
-            touchX=Math.max(0,Math.min(1,px/1280f));
-            touchY=Math.max(0,Math.min(1,py/960f));
+            touchX=Math.max(0,Math.min(1,(px-menuBounds.left)/menuBounds.width()));
+            touchY=Math.max(0,Math.min(1,(py-menuBounds.top)/menuBounds.height()));
             SDLActivity.onNativeTouch(MENU_DEVICE,finger,action,touchX,touchY,1);
         }
     }
 
     private int hit(float px, float py) {
-        if (px < 0 || px >= 1280 || py < 0 || py >= 960 || idle()) return -1;
-        if (px >= 1160 && py >= 825) return FLY;
+        if (px < 0 || px >= 1280+extraX || py < 0 || py >= 960+extraY || idle()) return -1;
+        if (px >= 1160+extraX && py >= 825+extraY) return FLY;
         if (world) return -1;
-        if (py >= 825) {
+        if (py >= 825+extraY) {
             for (int i = 0; i < TABS.length; i++)
-                if (px < (TAB_LEFT[i]+99)*1.6f) return i+1;
+                if (px < tabLeft(i)+99*1.6f+extraX/(2*TABS.length)) return i+1;
             return 7;
         }
-        if (map != null && ((py < 150 && px < 150) || (py < 122 && Math.abs(px-640) < 225))) return COMPASS;
+        if (map != null && ((py < 150 && px < 150) || (py < 122 && Math.abs(px-640-extraX/2) < 225))) return COMPASS;
+        px -= extraX;
         if (px > 1200 && py < 72) return 8;
         if (actions != 0 && leader >= 0 && px > 1127 && py < 170) return 1;
+        py -= extraY/2;
         int y = SHORTCUT_Y;
         for (int action : SHORTCUTS) {
             if (!available(action)) continue;
@@ -487,12 +537,12 @@ final class MapPanel extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (unit <= 0) return false;
-        float px = (e.getX()-dx)/unit, py = (e.getY()-dy)/unit;
+        if (scale <= 0) return false;
         if (menu) {
-            forward(e, px, py);
+            forward(e);
             return true;
         }
+        float px = e.getX() / scale, py = e.getY() / scale;
         if (!world && map != null) pinch.onTouchEvent(e);
         switch (e.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:

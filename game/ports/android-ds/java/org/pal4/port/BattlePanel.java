@@ -11,7 +11,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-// 1200 x 900 design coordinates shared by drawing and touch. Only local browsing
+// Drawing and touch share a minimum 1200 x 900 canvas. Only local browsing
 // lives here. The SDL thread owns availability, selection, costs and execution.
 final class BattlePanel extends View {
     private static final int WAIT=0, COMMAND=1, MAGIC=2, STUNT=3, ITEM=4, TARGET=5;
@@ -92,7 +92,7 @@ final class BattlePanel extends View {
     private final RectF modal=new RectF(), commands=new RectF();
     private boolean pressing;
     private int foe,first;
-    private float scale=1,dx,dy,xDown,yDown;
+    private float scale,extraX,extraY,xDown,yDown;
     private int touchTicket,touchTab;
     private final ArrayList<Hit> hits=new ArrayList<>();
     private static final class Hit {
@@ -167,9 +167,23 @@ final class BattlePanel extends View {
         send(kind,(int)((x-commands.left)*10000/commands.width()),
             (int)((y-commands.top)*10000/commands.height()));
     }
+    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+        super.onSizeChanged(w,h,oldW,oldH);
+        if(pressing && f!=null)send(CANCEL,0,0);
+        pressing=false;
+        touchTicket=-1;
+        hits.clear();
+        modal.setEmpty();
+        commands.setEmpty();
+        scale=Math.min(w/1200f,h/900f);
+        if(scale<=0)return;
+        extraX=Math.max(0,w/scale-1200);
+        extraY=Math.max(0,h/scale-900);
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e){
-        if(f==null)return false;
-        float x=(e.getX()-dx)/scale,y=(e.getY()-dy)/scale;
+        if(f==null || scale<=0)return false;
+        float x=e.getX()/scale,y=e.getY()/scale;
         switch(e.getActionMasked()){
         case MotionEvent.ACTION_DOWN:
             xDown=x; yDown=y; touchTicket=f.ticket; touchTab=f.tab;
@@ -188,7 +202,7 @@ final class BattlePanel extends View {
                 else send(CANCEL,0,0);
                 break;
             }
-            if(Math.abs(y-yDown)>65 && xDown>450 && f.mode>=MAGIC){
+            if(Math.abs(y-yDown)>65 && xDown>450+extraX/2 && f.mode>=MAGIC){
                 int pos=Math.max(0,f.focus()+(y<yDown?3:-3));
                 if(f.mode==TARGET){
                     // Move the highlight without confirming an action.
@@ -211,7 +225,7 @@ final class BattlePanel extends View {
         return true;
     }
 
-    private void gradient(Canvas c,Shader shader,int x,int y,int r,int b){
+    private void gradient(Canvas c,Shader shader,float x,float y,float r,float b){
         p.setShader(shader); c.drawRect(x,y,r,b,p); p.setShader(null);
     }
     private void image(Canvas c,Bitmap b,float x,float y,float w,float h){
@@ -245,7 +259,8 @@ final class BattlePanel extends View {
     private void card(Canvas c,Actor a,int slot) {
         boolean four=f.party.size()>3;
         float s=four?1.24f:1.68f;
-        float x=four?92:56, y=(four?114:99)+slot*(four?164:218);
+        float x=(four?92:56)+extraX/4;
+        float y=(four?114:99)+slot*(four?164:218)+(slot+.5f)*extraY/(four?4:3);
         boolean swap=f.mode==COMMAND && a.canSwap && f.reserve!=null;
         if(f.mode==TARGET && a.eligible) {
             hit(x-14,y+12,222*s,124*s,()->send(SELECT,0,a.token));
@@ -286,7 +301,7 @@ final class BattlePanel extends View {
 
     private void line(Canvas c,Actor a,int index) {
         if(a.dead)return;
-        float left=173+885*a.progress/6400f;
+        float left=173+(885+extraX)*a.progress/6400f;
         Bitmap img=art.get("head/"+a.icon);
         if(img!=null)image(c,img,left,10,128,128);
         else text(c,a.name.substring(0,1),left+64,a.role<0?104:30,38,GOLD,58,INK);
@@ -301,6 +316,7 @@ final class BattlePanel extends View {
         // The game renders all six faces, rims, labels and input states together.
         float w=622*COMMAND_SCALE,h=w*window.getHeight()/window.getWidth();
         commands.set(827-w/2,476-h/2,827+w/2,476+h/2);
+        commands.offset(extraX/2,extraY/2);
         c.drawBitmap(window,null,commands,p);
     }
 
@@ -315,8 +331,9 @@ final class BattlePanel extends View {
     }
 
     private void footer(Canvas c) {
-        gradient(c,footer,0,773,1200,900);
-        p.setColor(0xc9a7eced);c.drawRect(5,799,1195,801,p);p.setColor(Color.WHITE);
+        c.save(); c.translate(0,extraY);
+        gradient(c,footer,0,773,1200+extraX,900);
+        p.setColor(0xc9a7eced);c.drawRect(5,799,1195+extraX,801,p);p.setColor(Color.WHITE);
         boolean main=f.mode<=COMMAND;
         int which=f.mode>=MAGIC && f.mode<=ITEM?f.mode-1:f.selected;
         String label=f.mode==WAIT?"待机":which>=0&&which<7?LABELS[which]:"选定";
@@ -326,24 +343,25 @@ final class BattlePanel extends View {
             Actor enemy=f.foes.get(foe);
             if(f.foes.size()>1){
                 art(c,"gy0/sanjiao",246,819,51,59);
-                art(c,"gy0/sanjiaob",1108,819,51,59);
-                hit(222,799,100,101,()->foe=(foe+f.foes.size()-1)%f.foes.size());
-                hit(1082,799,118,101,()->foe=(foe+1)%f.foes.size());
+                art(c,"gy0/sanjiaob",1108+extraX,819,51,59);
+                hit(222,799+extraY,100,101,()->foe=(foe+f.foes.size()-1)%f.foes.size());
+                hit(1082+extraX,799+extraY,118,101,()->foe=(foe+1)%f.foes.size());
             }
             art(c,"head/"+enemy.icon,299,755,119,119);
             text(c,enemy.name,482,850,49,GOLD,179,INK);
-            text(c,enemy.detail,830,850,40,WHITE,500,INK);
+            text(c,enemy.detail,830+extraX/2,850,40,WHITE,500+extraX,INK);
         }else if(!main){
             String hint=f.current==null?"":f.current.name+"　";
             if(f.mode==MAGIC && f.current!=null)hint+="神 "+f.current.mp+" / "+f.current.maxMp;
             if(f.mode==STUNT && f.current!=null)hint+="气 "+f.current.rage+" / 100";
             if(f.mode==ITEM)hint+="选择物品";
             if(f.mode==TARGET)hint+="选择目标";
-            text(c,hint,580,850,43,WHITE,636,INK);
-            art(c,"duihuakuang0/bottonskill",946,811,222,79);
-            text(c,"返回",1057,850,44,INK,200,0);
-            hit(920,799,280,101,()->send(BACK,0,0));
+            text(c,hint,580+extraX/2,850,43,WHITE,636+extraX,INK);
+            art(c,"duihuakuang0/bottonskill",946+extraX,811,222,79);
+            text(c,"返回",1057+extraX,850,44,INK,200,0);
+            hit(920+extraX,799+extraY,280,101,()->send(BACK,0,0));
         }
+        c.restore();
     }
 
     private void detail(Canvas c,String desc) {
@@ -371,6 +389,7 @@ final class BattlePanel extends View {
         float ratio=Math.min(676f/window.getWidth(),600f/window.getHeight());
         float w=window.getWidth()*ratio,h=window.getHeight()*ratio;
         modal.set(827-w/2,466-h/2,827+w/2,466+h/2);
+        modal.offset(extraX/2,extraY/2);
         c.drawBitmap(window,null,modal,p);
     }
 
@@ -389,7 +408,7 @@ final class BattlePanel extends View {
             p.setColor(0x70276390);c.drawRect(555,y+height-2,1121,y+height,p);p.setColor(Color.WHITE);
             Actor a=f.targets.get(i);
             art(c,"head/"+a.icon,540,y+height/2f-(a.role<0?84:22),111,111);
-            hit(827+(555-827)*COMMAND_SCALE,466+(y-466)*COMMAND_SCALE,
+            hit(extraX/2+827+(555-827)*COMMAND_SCALE,extraY/2+466+(y-466)*COMMAND_SCALE,
                 566*COMMAND_SCALE,height*COMMAND_SCALE,()->send(SELECT,0,a.token));
             int color=selected?0xff542b0f:INK;
             text(c,a.name,739,y+height/2f,41,color,189,0);
@@ -405,26 +424,25 @@ final class BattlePanel extends View {
         hits.clear();
         if(f==null)return;
         c.drawColor(0xff183853);
-        if(art==null)return;
-        scale=Math.min(getWidth()/1200f,getHeight()/900f);
-        dx=(getWidth()-scale*1200)*.5f;dy=(getHeight()-scale*900)*.5f;
-        c.save();c.translate(dx,dy);c.scale(scale,scale);
+        if(art==null || scale<=0)return;
+        c.save();c.scale(scale,scale);
         p.setTypeface(art.face);
         p.setColor(Color.WHITE);
-        image(c,bg,0,0,1200,900);
+        float fill=Math.max(1+extraX/1200,1+extraY/900);
+        image(c,bg,600+extraX/2-600*fill,450+extraY/2-450*fill,1200*fill,900*fill);
         c.drawColor(0x52061831);
-        gradient(c,edge,0,0,500,900);
-        gradient(c,top,0,0,1200,154);
+        gradient(c,edge,0,0,500,900+extraY);
+        gradient(c,top,0,0,1200+extraX,154);
         art(c,"duihuakuang0/guai",19,34,61,70);
         art(c,"duihuakuang0/x",84,67,31,29);
         text(c,Integer.toString(f.foes.size()),143,69,60,0xffffeee0,57,0xff773332);
-        art(c,"duihuakuang0/jingdutiao",193,40,975,40);
+        art(c,"duihuakuang0/jingdutiao",193,40,975+extraX,40);
         for(Actor a:f.party)line(c,a,-1);
         for(int i=0;i<f.foes.size();i++)line(c,f.foes.get(i),i);
         for(int i=0;i<f.party.size();i++)card(c,f.party.get(i),i);
         if(f.mode<=COMMAND)wheel(c);
         else if(f.mode==TARGET){
-            c.save();c.scale(COMMAND_SCALE,COMMAND_SCALE,827,466);
+            c.save();c.translate(extraX/2,extraY/2);c.scale(COMMAND_SCALE,COMMAND_SCALE,827,466);
             c.save();c.clipRect(446,141,1154,782);
             art(c,"duihuakuang0/zhangdoukuan",446,141,792,641);c.restore();
             targetBadge(c);

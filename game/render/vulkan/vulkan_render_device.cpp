@@ -291,14 +291,20 @@ public:
     }
     VkExtent2D Extent() const {if(!active_)throw std::logic_error("no active Vulkan frame");return frameExtent_;}
 #ifdef PAL4_ANDROID_DUAL_SCREEN
-    unsigned menuUnits{};
+    VkExtent2D menuSize{};
 #endif
     VkRect2D ViewportForExtent(VkExtent2D e) const {
+#ifdef PAL4_ANDROID_DUAL_SCREEN
+        if(!selectedTarget_ && menuSize.width && menuSize.height){
+            // Fit the lower display inside the swapchain before RmlUi lays out the page.
+            const double scale=std::min({1.,double(e.width)/menuSize.width,double(e.height)/menuSize.height});
+            const auto w=std::max(1u,unsigned(menuSize.width*scale+.5));
+            const auto h=std::max(1u,unsigned(menuSize.height*scale+.5));
+            return {{int((e.width-w)/2),int((e.height-h)/2)},{w,h}};
+        }
+#endif
         if(!aspect4x3_||selectedTarget_)return {{0,0},e};
         auto unit=std::min(e.width/4,e.height/3);if(!unit)throw std::logic_error("Vulkan viewport too small");
-#ifdef PAL4_ANDROID_DUAL_SCREEN
-        if(menuUnits)unit=std::min(unit,menuUnits);
-#endif
         const auto width=unit*4,height=unit*3;return {{static_cast<std::int32_t>((e.width-width)/2),static_cast<std::int32_t>((e.height-height)/2)},{width,height}};
     }
     VkRect2D Viewport() const {return ViewportForExtent(Extent());}
@@ -566,9 +572,10 @@ void SetMainAspect4x3(portable::RenderDevice& device,bool enabled) {
     auto* native=dynamic_cast<Device*>(&device);if(!native)throw std::invalid_argument("render device is not a Vulkan device");native->MainAspect4x3(enabled);
 }
 #ifdef PAL4_ANDROID_DUAL_SCREEN
-void SetMenuViewport(portable::RenderDevice& device,unsigned units){
-    SetMainAspect4x3(device,units!=0);
-    static_cast<Device&>(device).menuUnits=units;
+void SetMenuViewport(portable::RenderDevice& device,VkExtent2D size){
+    auto& native=dynamic_cast<Device&>(device);
+    if(!native.resourceChangesAllowed())throw std::logic_error("menu viewport requires an idle frame");
+    native.menuSize=size;
 }
 #endif
 portable::RenderTexture* SelectedRenderTarget(portable::RenderDevice& device) {

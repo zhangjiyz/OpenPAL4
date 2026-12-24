@@ -2288,7 +2288,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         touchControls.Cancel();
                     }
 #ifdef PAL4_ANDROID_DUAL_SCREEN
-                    if(!RouteSecondaryTouch(event,window)) continue;
+                    if(!RouteSecondaryTouch(event)) continue;
 #endif
 #ifdef PAL4_IOS
                     if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERFOREGROUND){
@@ -4162,10 +4162,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(systemBackground && (!rmlSystem || !rmlSystem->Active()) &&
                        (rmlStore.Page()!=StorePage::trade || (shopFoundry && shopFoundry->Active())))
                         systemBackground->CloseEquipmentPreview();
-                    const auto beginMenu = [&] {
+                    const auto beginMenu = [&](const std::function<void()>& prepare = {}) {
 #ifdef PAL4_ANDROID_DUAL_SCREEN
-                        if(BeginSecondaryMenu(*vulkanPlatform)) return;
+                        if(BeginSecondaryMenu(*vulkanPlatform,prepare)) return;
 #endif
+                        if(prepare) prepare();
                         presenter.BeginFrame();
                     };
                     if(started && jigsawModal.Visible()){
@@ -4198,17 +4199,18 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     } else if(rmlStore.Page()==StorePage::trade || (shopFoundry && shopFoundry->Active())){
                         if(!systemBackground)
                             systemBackground=std::make_unique<pal4::vulkan::VulkanSystemBackground>(h,*backend);
-                        systemBackground->PrepareFrame();
-                        if(!(shopFoundry && shopFoundry->Active())){
-                            const auto& item=rmlStore.PreviewState();
-                            RmlEquipmentPreviewState preview;
-                            if(item){
-                                preview.visible=true;
-                                preview.item=EquipmentPreviewSelection{0u,item->type,item->model,item->texture,!item->equipment};
+                        beginMenu([&]{
+                            systemBackground->PrepareFrame();
+                            if(!(shopFoundry && shopFoundry->Active())){
+                                const auto& item=rmlStore.PreviewState();
+                                RmlEquipmentPreviewState preview;
+                                if(item){
+                                    preview.visible=true;
+                                    preview.item=EquipmentPreviewSelection{0u,item->type,item->model,item->texture,!item->equipment};
+                                }
+                                systemBackground->PrepareEquipmentPreview(preview,gameElapsed);
                             }
-                            systemBackground->PrepareEquipmentPreview(preview,gameElapsed);
-                        }
-                        beginMenu();
+                        });
                         uiFrames.Draw([&]{
                             systemBackground->Draw(gameElapsed);
                             if(shopFoundry && shopFoundry->Active())h.application_states->CombatComposition().States().Render(1u);
@@ -4218,9 +4220,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     } else if(rmlSystem && rmlSystem->Active()){
                         ui.SyncSceneHud();
                         if(!systemBackground)systemBackground=std::make_unique<pal4::vulkan::VulkanSystemBackground>(h,*backend);
-                        systemBackground->PrepareFrame();
-                        systemBackground->PrepareEquipmentPreview(rmlSystemViews->EquipmentPreview(),gameElapsed);
-                        beginMenu();
+                        beginMenu([&]{
+                            systemBackground->PrepareFrame();
+                            systemBackground->PrepareEquipmentPreview(rmlSystemViews->EquipmentPreview(),gameElapsed);
+                        });
                         uiFrames.Draw([&]{h.application_states->CombatComposition().States().Render(1u);});
                         if(capture || test_capture || captureOnTimeout)presenter.RequestCapture();
                         presenter.Present();

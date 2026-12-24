@@ -117,7 +117,10 @@ void Run(Rml::Context& context,const Fixture& fixture){
 
     unsigned activations{};
     view->BindInput([&](const auto& event){if(event.kind==pal4::portable::ControlPointerEvent::Kind::activate){Check(event.control=="Child","responsive input selected wrong control");++activations;}});
-    const std::array sizes{std::array{800,600},std::array{1280,800},std::array{1920,1080},std::array{2560,1080},std::array{800,600}};
+    // Exercise a top anchor above the centered source canvas, both at native
+    // resolution and fitted into a 720p render surface.
+    const std::array sizes{std::array{800,600},std::array{1240,1080},std::array{827,720},
+                           std::array{1280,800},std::array{1920,1080},std::array{2560,1080},std::array{800,600}};
     for(const auto& size:sizes){
         context.SetDimensions({size[0],size[1]});view->Update(0);
         view->SetPosition("Root",{99,88});view->SetSize("Root",{10,10});
