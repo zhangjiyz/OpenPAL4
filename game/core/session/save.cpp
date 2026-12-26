@@ -1,7 +1,9 @@
 #include "core/resources/game_path.h"
-#include "core/resources/gameplay_database.h"
+#include "core/saves/slot_publication.h"
 #include "ui/game/minimap.h"
+#include "ui/game/dialog.h"
 #include "core/session/save.h"
+#include "core/session/save_load.h"
 
 #include "core/effects/dialog_manager_lifecycle.h"
 #include "core/saves/game_save_thumbnail.h"
@@ -12,7 +14,6 @@
 #include "core/saves/game_save_snapshot.h"
 #include "core/base/gbk.h"
 #include "core/inventory/inventory_save.h"
-#include "core/characters/original_player_data.h"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -205,68 +206,8 @@ void WriteFile(const std::filesystem::path& path,std::span<const std::byte> byte
     std::ofstream out(path,std::ios::binary|std::ios::trunc);
     out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
     out.close();
-    if(!out)throw std::runtime_error("could not stage Chapter save file: "+path.string());
+    if(!out)throw std::runtime_error("could not stage Chapter save file");
 }
-
-// Both staged outputs are validated before either target is moved. Any
-// failed publication restores the original pair from the same filesystem.
-class SaveFiles final {
-    std::filesystem::path directory_,temporary_,local_;
-    std::int32_t slot_;
-    bool preserve_backups_{};
-public:
-    SaveFiles(const std::filesystem::path& root,std::int32_t slot)
-        :directory_(AbsoluteGamePath(root)/"save"),slot_(slot) {
-        std::filesystem::create_directories(directory_);
-        const auto seed=std::chrono::steady_clock::now().time_since_epoch().count();
-        for(unsigned i=0;i<64;++i) {
-            temporary_=directory_/(".pal4-stage-"+std::to_string(seed)+"-"+std::to_string(i));
-            if(std::filesystem::create_directory(temporary_))break;
-            if(i==63)throw std::runtime_error("could not create a unique Chapter save stage");
-        }
-        local_=temporary_/"save";
-        try {std::filesystem::create_directory(local_);}
-        catch (...) {std::error_code error;std::filesystem::remove(temporary_,error);throw;}
-    }
-    ~SaveFiles() {
-        if(!preserve_backups_){
-            std::error_code error;
-            std::filesystem::remove(File(slot_,".dat"),error);
-            std::filesystem::remove(File(slot_,".png"),error);
-            std::filesystem::remove(local_,error);
-            std::filesystem::remove(temporary_/"old.dat",error);
-            std::filesystem::remove(temporary_/"old.png",error);
-            std::filesystem::remove(temporary_,error);
-        }
-    }
-    const std::filesystem::path& Root() const {return temporary_;}
-    std::filesystem::path File(std::int32_t slot,const char* extension) const {return local_/(std::to_string(slot)+extension);}
-    void Commit(std::int32_t slot) {
-        const std::array staged{File(slot,".dat"),File(slot,".png")};
-        const std::array final{directory_/staged[0].filename(),directory_/staged[1].filename()};
-        const std::array backup{temporary_/"old.dat",temporary_/"old.png"};
-        std::array<bool,2> moved{},installed{};
-        for(const auto& path:final)if(std::filesystem::exists(std::filesystem::symlink_status(path)) &&
-            !std::filesystem::is_regular_file(std::filesystem::symlink_status(path)))
-            throw std::runtime_error("refusing to replace a non-file save target");
-        try {
-            for(unsigned i=0;i<final.size();++i)if(std::filesystem::exists(final[i])){
-                std::filesystem::rename(final[i],backup[i]);moved[i]=true;
-            }
-            for(unsigned i=0;i<final.size();++i){std::filesystem::rename(staged[i],final[i]);installed[i]=true;}
-        } catch (...) {
-            for(unsigned i=0;i<final.size();++i) {
-                std::error_code error;
-                if(installed[i])std::filesystem::remove(final[i],error);
-                if(error){preserve_backups_=true;continue;}
-                if(moved[i])std::filesystem::rename(backup[i],final[i],error);
-                if(error)preserve_backups_=true;
-            }
-            if(preserve_backups_)throw std::runtime_error("Chapter save rollback requires backups at "+temporary_.string());
-            throw;
-        }
-    }
-};
 }
 
 void CaptureChapterArenaCache(ChapterHost& host) {
@@ -309,6 +250,88 @@ bool CanSaveChapter(const ChapterHost& host) noexcept {
         (host.save_point_active && host.scene_ui.game_state==9u));
 }
 
+namespace {
+bool RecoveryReady(ChapterHost& host) {
+    // The original archive contains neither the VM stack nor a combat state.
+    // A finished base context (or an empty stack after load) is resumable.
+    if(!host.application_states || host.application_states->CurrentStateId()!=1u ||
+       !ChapterWorldReady(host) || !CanSaveChapterWithItem(host) ||
+       !host.controller.State().enabled || host.script_logo_context ||
+       (host.chapter_jump && host.chapter_jump->InFlight()) ||
+       (host.dialog && host.dialog->Visible()) || host.story_choice.View().visible ||
+       host.world_map.View().visible || host.quest_dialog.Visible() ||
+       host.sliding_puzzle.visible() || host.jigsaw_puzzle.visible())return false;
+    const auto depth=host.game->Depth();
+    return depth==0 || (depth==1 && host.game->State()==ScriptState::finished);
+}
+}
+ChapterRecovery::CheckpointData ChapterRecovery::Capture(ChapterHost& host) {
+    SaveRuntime runtime(host,0);
+    Require(GameSaveWriter::SaveSlot(0,runtime)!=0,"recovery serialization failed");
+    return {runtime.Bytes(),{host.game_random.Capture(),host.crt_random.Snapshot().state,
+        host.game_camera->Pose().requested_distance}};
+}
+
+void ChapterRecovery::Observe(ChapterHost& host) noexcept {
+    if(std::chrono::steady_clock::now()<next_ && generation_==host.scene_load_generation)return;
+    Checkpoint(host);
+}
+
+void ChapterRecovery::Checkpoint(ChapterHost& host) noexcept {
+    try {
+        if(!RecoveryReady(host))return;
+        generation_=host.scene_load_generation;
+        next_=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+        fallback_=Capture(host);
+    } catch(const std::exception& error) {
+        host.trace<<"recovery checkpoint skipped: "<<error.what()<<std::endl;
+    }
+}
+
+bool ChapterRecovery::Save(ChapterHost& host,const std::filesystem::path& root) noexcept {
+    const auto publish=[&](const CheckpointData& point) {
+        if(!PublishRecoveryArchive(root,point.archive,host.property_catalog,host.equipment_catalog,point.runtime))
+            host.trace<<"recovery saved without runtime overlay"<<std::endl;
+    };
+    try {
+        if(RecoveryReady(host)) {
+            auto live=Capture(host);
+            publish(live);
+            fallback_=std::move(live);
+            host.trace<<"recovery saved current scene"<<std::endl;
+            return true;
+        }
+    } catch(const std::exception& error) {
+        host.trace<<"recovery live capture failed: "<<error.what()<<std::endl;
+    }
+    if(fallback_.archive.empty())return false;
+    try {
+        publish(fallback_);
+        host.trace<<"recovery saved last safe scene"<<std::endl;
+        return true;
+    } catch(const std::exception& error) {
+        host.trace<<"recovery fallback failed: "<<error.what()<<std::endl;
+        return false;
+    }
+}
+
+void ChapterRecovery::Load(ChapterHost& host,const std::filesystem::path& root) {
+    Require(!root.empty(),"invalid recovery root");
+    Reset();
+    LoadChapterSave(host,root/".resume",0);
+    // Ordinary load consumes random numbers and selects the default distance
+    // for the saved camera mode. Restore only after that work is complete.
+    if(const auto runtime=ReadRecoveryRuntime(root)) {
+        if(host.game_random.Restore(runtime->mt))
+            host.crt_random.Seed(runtime->crt,CrtRandomSite::game);
+        if(host.game_camera && runtime->distance>0.f) {
+            const auto pose=host.game_camera->Pose();
+            host.game_camera->SetParameters(0,pose.target,pose.angles,runtime->distance);
+        }
+        host.trace<<"recovery runtime restored"<<std::endl;
+    } else host.trace<<"recovery using base archive only"<<std::endl;
+}
+
 void SaveChapter(ChapterHost& host,const std::filesystem::path& root,std::int32_t slot,
                  std::span<const std::uint8_t> thumbnail, ChapterSaveOrigin origin) {
     Require(slot>=0 && slot<100 && !root.empty(),"invalid Chapter save slot or root");
@@ -329,12 +352,10 @@ void SaveChapter(ChapterHost& host,const std::filesystem::path& root,std::int32_
         "Chapter save thumbnail must be 98x75");
     SaveRuntime runtime(host,slot);
     Require(GameSaveWriter::SaveSlot(slot,runtime)!=0,"Chapter save archive serialization failed");
-    SaveFiles files(root,slot);
-    WriteFile(files.File(slot,".dat"),runtime.Bytes());
-    WriteFile(files.File(slot,".png"),std::as_bytes(thumbnail));
-    const auto database=ReadGameplayDatabasePackage(host.game_data);
-    const auto catalog=ReadOriginalPlayerData(database);
-    const auto saved=ReadGameSaveSnapshot(files.Root(),slot,database.properties,catalog.equipment);
+    SlotPublication files(AbsoluteGamePath(root)/"save",slot);
+    WriteFile(files.Archive(),runtime.Bytes());
+    WriteFile(files.Preview(),std::as_bytes(thumbnail));
+    const auto saved=ReadGameSaveSnapshotFile(files.Archive(),host.property_catalog,host.equipment_catalog);
     Require(saved.header.game_key==saved.game_data.elapsed_time &&
         saved.header.game_key==host.game_clock.Offset()+host.game_clock.Elapsed(),
         "staged Chapter save did not round-trip the live game clock");
@@ -346,7 +367,7 @@ void SaveChapter(ChapterHost& host,const std::filesystem::path& root,std::int32_
         NativeArenaCacheSaveSection(decoded_cache).Serialize(saved.after_inventory.arena_cache) &&
         expected_cache.Bytes()==decoded_cache.Bytes(),
         "staged Chapter save did not round-trip GOB, monster and minimap cache state");
-    files.Commit(slot);
+    files.Commit();
     host.game_entries=runtime.Entries();
     if(host.global_settings)host.global_settings->SetWord(44u,static_cast<std::uint32_t>(slot));
     try {if(host.save_global_settings)host.save_global_settings();}

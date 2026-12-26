@@ -6,6 +6,7 @@
 #include "rmlui_forge.h"
 #include "rmlui_magic_page.h"
 #include "rmlui_property_browser.h"
+#include "rmlui_property_targets.h"
 #include "rmlui_save_point.h"
 #include "rmlui_scene_help.h"
 #include "../../app/sdl/role_ui.h"
@@ -37,7 +38,7 @@
 namespace pal4::sdl_game {
 namespace {
 using namespace portable;
-enum class PointerTarget { none, toolbar, frame, info, help, role, mission, property, equipment, magic, forge, settings, warning, tutorial, item_save };
+enum class PointerTarget { none, toolbar, frame, info, help, role, mission, property, equipment, magic, magic_target, forge, settings, warning, tutorial, item_save };
 
 struct Tab { const char* control; unsigned permission; };
 constexpr std::array<Tab,7> tabs{{
@@ -81,6 +82,10 @@ public:
     std::optional<std::int32_t> TakeLoadRequest() override {return std::exchange(load_request_,{});}
     void ShowLoadFailure() override {
         ShowWarning("无法读取该存档，请选择其他存档或返回游戏。");
+    }
+    void ShowSaveWarning(std::string_view text) override {
+        if(ItemSaveActive())item_save_->ShowSaveWarning(text);
+        else ShowWarning(text);
     }
     void EnableStorageSave() override {storage_save_available_=true;if(settings_)settings_->SetEnabled(0,true);}
     std::optional<std::int32_t> TakeSaveRequest() override {return std::exchange(save_request_,{});}
@@ -221,8 +226,12 @@ public:
         } else if(selector==equipment_selector) {
             if(!equipment_) {
                 equipment_=std::make_unique<RmlEquipmentPage>(host_,
-                    rmlui::CreateEquipmentView(context_,root_,reader_),
-                    rmlui::CreatePopupMenuView(context_,root_,reader_,[]{}),
+                    rmlui::CreateEquipmentView(context_,root_,reader_,[]{},[this](SoundEvent event){
+                        if(host_.sound_services)try{(void)host_.sound_services->PlayNamedSound(DefaultUiSoundFile(event),1);}catch(const OriginalSoundNotFound&){}
+                    }),
+                    rmlui::CreatePopupMenuView(context_,root_,reader_,[]{},[this](SoundEvent event){
+                        if(host_.sound_services)try{(void)host_.sound_services->PlayNamedSound(DefaultUiSoundFile(event),1);}catch(const OriginalSoundNotFound&){}
+                    }),
                     [this](std::string_view text){ShowWarning(text);},
                     [this](std::string_view text,std::function<void(bool)> reply){ConfirmDiscard(text,std::move(reply));});
                 equipment_->BindPreview([this](std::optional<EquipmentPreviewSelection> item){
@@ -236,7 +245,10 @@ public:
         } else if(selector==magic_selector) {
             if(!magic_) {
                 magic_view_=NewPage("magicWindow");
-                magic_=std::make_unique<RmlMagicPage>(host_,magic_view_,reader_);
+                magic_targets_=std::make_unique<RmlPropertyTargets>(host_,
+                    rmlui::CreateRoleSelectorView(context_,root_,reader_,[]{}));
+                magic_=std::make_unique<RmlMagicPage>(host_,magic_view_,reader_,recovery_,*magic_targets_,
+                    [this](std::string_view text){ShowWarning(text);});
             }
             magic_->Open();
             frame_->SetPresented(true);
@@ -299,7 +311,7 @@ public:
             }
             property_->Update(elapsed);
         }
-        if(selected_==magic_selector)magic_view_->Update(elapsed);
+        if(selected_==magic_selector){magic_view_->Update(elapsed);magic_targets_->Update(elapsed);}
         if(selected_==equipment_selector)equipment_->Update(elapsed);
         if(selected_==forge_selector)forge_->Update(elapsed);
         dialogue_.PrepareDialogue();
@@ -343,6 +355,7 @@ public:
         property_view_.reset();
         equipment_.reset();
         magic_.reset();
+        magic_targets_.reset();
         forge_.reset();
         magic_view_.reset();
         mission_.reset();
@@ -369,6 +382,7 @@ public:
             return true;
         }
         if(warning_ && warning_->Presented()){warning_->Key(key);return true;}
+        if(magic_targets_ && magic_targets_->Presented()){magic_targets_->Key(key);return true;}
         if(gamepad_dispatch_ && selected_==0 && (key==203 || key==205 || key==28)) {
             if(key==28) {if(ToolbarButtonEnabled(pad_tab_)){pending_selection_=pad_tab_;pending_gamepad_=true;}}
             else {
@@ -411,6 +425,8 @@ public:
             return action==SystemGamepadAction::key ? Key(code) : true;
         if((help_ && help_->Visible()) || dialogue_.TutorialVisible() || (warning_ && warning_->Presented()))
             return action==SystemGamepadAction::key ? Key(code) : true;
+        if(magic_targets_ && magic_targets_->Presented())
+            return action==SystemGamepadAction::key ? Key(code) : true;
         if(selected_==forge_selector && forge_->ModalActive())
             return action==SystemGamepadAction::key ? Key(code) : true;
         if(selected_==equipment_selector && equipment_->PopupVisible())
@@ -451,6 +467,7 @@ public:
         else if(target==PointerTarget::tutorial)dialogue_.DialoguePointerMove(x,y);
         else if(target==PointerTarget::warning)warning_->PointerMove(x,y);
         else if(target==PointerTarget::property)property_->PointerMove(x,y);
+        else if(target==PointerTarget::magic_target)magic_targets_->PointerMove(x,y);
         else if(target==PointerTarget::equipment)equipment_->PointerMove(x,y);
         else if(target==PointerTarget::forge)forge_->PointerMove(x,y);
         else if(target==PointerTarget::settings)settings_->PointerMove(x,y);
@@ -464,6 +481,7 @@ public:
         else if(capture_==PointerTarget::tutorial)dialogue_.DialoguePointerDown();
         else if(capture_==PointerTarget::warning)warning_->PointerDown();
         else if(capture_==PointerTarget::property)property_->PointerDown();
+        else if(capture_==PointerTarget::magic_target)magic_targets_->PointerDown();
         else if(capture_==PointerTarget::equipment)equipment_->PointerDown();
         else if(capture_==PointerTarget::forge)forge_->PointerDown();
         else if(capture_==PointerTarget::settings)settings_->PointerDown();
@@ -476,6 +494,7 @@ public:
         else if(target==PointerTarget::tutorial)dialogue_.DialoguePointerUp();
         else if(target==PointerTarget::warning)warning_->PointerUp();
         else if(target==PointerTarget::property)property_->PointerUp();
+        else if(target==PointerTarget::magic_target)magic_targets_->PointerUp();
         else if(target==PointerTarget::equipment)equipment_->PointerUp();
         else if(target==PointerTarget::forge)forge_->PointerUp();
         else if(target==PointerTarget::settings)settings_->PointerUp();
@@ -490,6 +509,7 @@ public:
         else if(target==PointerTarget::warning)warning_->PointerCancel();
         else if(target==PointerTarget::role && role_)role_->PointerCancel();
         else if(target==PointerTarget::property && property_)property_->PointerCancel();
+        else if(target==PointerTarget::magic_target && magic_targets_)magic_targets_->PointerCancel();
         else if(target==PointerTarget::equipment && equipment_)equipment_->PointerCancel();
         else if(target==PointerTarget::forge && forge_)forge_->PointerCancel();
         else if(target==PointerTarget::settings && settings_)settings_->PointerCancel();
@@ -792,6 +812,7 @@ private:
         SetChromeHitFront(chrome_front);
         if(dialogue_.TutorialVisible())return PointerTarget::tutorial;
         if(warning_ && warning_->Presented())return PointerTarget::warning;
+        if(magic_targets_ && magic_targets_->Presented())return PointerTarget::magic_target;
         if(selected_==forge_selector && forge_->ModalActive())return PointerTarget::forge;
         if(selected_==equipment_selector && equipment_->PopupVisible())return PointerTarget::equipment;
         if(frame_->Presented() && frame_->HitControl(x,y)=="btnClose")return PointerTarget::frame;
@@ -840,6 +861,7 @@ private:
     std::optional<EquipmentPreviewSelection> equipment_preview_item_;
     std::unique_ptr<RmlEquipmentPage> equipment_;
     std::shared_ptr<ControlPageView> magic_view_;
+    std::unique_ptr<RmlPropertyTargets> magic_targets_;
     std::unique_ptr<RmlMagicPage> magic_;
     std::unique_ptr<RmlForgePresentation> forge_;
     std::shared_ptr<SystemMenuView> settings_;

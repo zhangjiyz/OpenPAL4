@@ -1,6 +1,7 @@
 #pragma once
 #include "ui/game/dialog_assets.h"
 #include "core/resources/original_database.h"
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -15,6 +16,7 @@ public:
  bool AwaitingPlayback()const noexcept;
  void ResumeAfterPlayback();
  bool SlotEnabled(unsigned index)const;
+ std::array<float,2> SlotCenter(unsigned index)const;
  void Draw(float);bool Key(std::uint32_t);void PointerMove(float,float);void PointerDown();void PointerUp();void PointerCancel();
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };

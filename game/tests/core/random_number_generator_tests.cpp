@@ -37,6 +37,16 @@ int main() {
     for (const auto value : expected) {
         Check(generator.Next() == value, "first twist and temper outputs");
     }
+    {
+        auto snapshot=generator.Capture();
+        auto reference=generator;
+        pal4::RandomNumberGenerator restored;
+        Check(restored.Restore(snapshot),"restore generator");
+        for(unsigned i=0;i<700;++i)Check(restored.Next()==reference.Next(),"resume across twist");
+        snapshot.index=626u;
+        const auto before=restored.Capture();
+        Check(!restored.Restore(snapshot) && before==restored.Capture(),"reject invalid generator index");
+    }
     std::mt19937 host(0x1105u);
     Check(host() != expected[0],
           "host std::mt19937 uses a different seed recurrence");

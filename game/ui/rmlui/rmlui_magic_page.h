@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include "ui/game/dialog_assets.h"
@@ -8,6 +9,8 @@
 namespace pal4::portable { struct ChapterHost; class ControlPageView; }
 
 namespace pal4::sdl_game {
+struct SceneRecoveryActions;
+class RmlPropertyTargets;
 
 struct RmlMagicObservation {
     bool visible{}, waterSelected{}, firstRowVisible{};
@@ -17,7 +20,8 @@ struct RmlMagicObservation {
 
 class RmlMagicPage final {
 public:
-    RmlMagicPage(portable::ChapterHost&, std::shared_ptr<portable::ControlPageView>, portable::UiReader);
+    RmlMagicPage(portable::ChapterHost&, std::shared_ptr<portable::ControlPageView>, portable::UiReader,
+                 const SceneRecoveryActions&,RmlPropertyTargets&,std::function<void(std::string_view)>);
     ~RmlMagicPage();
     void Open();
     void Close();

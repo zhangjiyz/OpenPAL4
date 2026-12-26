@@ -96,6 +96,7 @@
 #include "core/session/system_ui.h"
 #include "core/resources/text_catalog.h"
 #include "core/session/game_clock.h"
+#include "core/session/save.h"
 #include "core/characters/player_action.h"
 #include "core/characters/player_turn.h"
 #include "core/characters/player_walk.h"
@@ -213,6 +214,9 @@ public:
     unsigned effect_preview_triangles{};
     std::unique_ptr<GameCameraSystem> game_camera;
     std::unique_ptr<CameraFollow> camera_follow;
+    // A display preference, retained when loading a save recreates the scene.
+    unsigned render_distance_multiplier{1};
+    void SetRenderDistanceMultiplier(unsigned multiplier);
     std::unique_ptr<DistanceOptimization> distance;
     std::unique_ptr<EnvironmentDistanceState> environment_distance;
     std::array<std::unique_ptr<AtomicDistanceInstance>,4> player_distance;
@@ -274,6 +278,7 @@ public:
     NativeArenaCacheSection saved_arena_cache;
     GameDataEntries game_entries;
     GameClock game_clock;
+    std::unique_ptr<ChapterRecovery> recovery;
     std::unique_ptr<ChapterUiCountdown> ui_countdown;
     std::optional<std::pair<std::string,std::string>> ui_countdown_expiry; // source world, entry
     std::unique_ptr<SystemUiPermissions> system_ui_permissions;

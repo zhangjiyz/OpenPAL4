@@ -5,6 +5,21 @@ This inventory does not replace the upstream license
 texts. Project-owned code uses GPL-3.0-or-later; see `LICENSING.md`. Third-party code
 retains its existing copyright notices and license terms.
 
+## Android Steam import
+
+The Android Gradle build resolves these libraries at build time; see
+[`app/build.gradle`](../game/ports/android/app/build.gradle) for pinned dependencies.
+Keep upstream copyright and license notices with distributed binaries.
+
+| Component | Upstream license |
+| --- | --- |
+| [JavaSteam](https://github.com/Longi94/JavaSteam) | MIT |
+| Kotlin, kotlinx.coroutines, Ktor, OkHttp, Okio, ZXing Core | Apache-2.0 |
+| Protocol Buffers Java | BSD-3-Clause |
+| Bouncy Castle Java | [Bouncy Castle licence](https://www.bouncycastle.org/licence.html) |
+| XZ for Java | 0BSD |
+| zstd-jni / Zstandard | BSD-2-Clause / BSD-3-Clause |
+
 ## Vendored portable-runtime components
 
 | Component | Evidence in tree | License / remaining check |

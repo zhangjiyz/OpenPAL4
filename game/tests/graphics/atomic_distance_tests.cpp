@@ -109,6 +109,30 @@ int main(int argc,char** argv) {
         engine.SetScaleOption(0);Check(engine.Threshold()==1800,"original long distance option");
         frames[0][12]=1500;Check(instance.Evaluate(frames,identity,{0,0,0})[0].visible,"long distance rendered");
         engine.SetScaleOption(1);Check(!instance.Evaluate(frames,identity,{0,0,0})[0].visible,"short distance culled");
+        engine.SetRenderMultiplier(2);
+        Check(engine.Threshold()==2400 && instance.Evaluate(frames,identity,{0,0,0})[0].visible &&
+              !instance.CollisionAllowed(0),"2x must extend drawing, not interaction");
+        frames[0][12]=1175;
+        Check(instance.Evaluate(frames,identity,{0,0,0})[0].color[3]==1 && !instance.CollisionAllowed(0),
+              "old fade band should render opaque without becoming interactive");
+        frames[0][12]=2375;
+        result=instance.Evaluate(frames,identity,{0,0,0});
+        Check(result[0].visible && result[0].color[3]>.48f && result[0].color[3]<.52f,"2x fade band");
+        frames[0][12]=2400;
+        Check(!instance.Evaluate(frames,identity,{0,0,0})[0].visible,"2x cutoff");
+        engine.SetScaleOption(0);
+        Check(engine.Threshold()==3600 && instance.Evaluate(frames,identity,{0,0,0})[0].visible,
+              "changing base distance lost multiplier");
+        engine.SetRenderMultiplier(8);
+        frames[0][12]=14000;
+        Check(engine.Threshold()==14400 && instance.Evaluate(frames,identity,{0,0,0})[0].visible,"8x long distance");
+        frames[0][12]=14500;
+        Check(!instance.Evaluate(frames,identity,{0,0,0})[0].visible,"8x long cutoff");
+        engine.SetEnabled(false);engine.SetRenderMultiplier(1);
+        Check(!engine.Enabled() && engine.Threshold()==1800,"settings overwrote script toggle or compounded distance");
+        engine.SetEnabled(true);engine.SetScaleOption(1);
+        frames[0][12]=1000;
+        Check(instance.Evaluate(frames,identity,{0,0,0})[0].visible && instance.CollisionAllowed(0),"restore 1x gameplay");
         auto shared=Fixture(true);AtomicDistanceInstance shared_instance(shared,engine);
         frames[0][12]=1175;frames[1][12]=0;result=shared_instance.Evaluate(frames,identity,{0,0,0});
         Check(result[0].visible && result[1].visible && result[0].color==result[1].color && result[1].color[3]<1,"shared geometry retains actual material writes");

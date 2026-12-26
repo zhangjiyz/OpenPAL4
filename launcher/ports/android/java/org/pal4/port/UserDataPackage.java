@@ -15,7 +15,10 @@ import java.util.Locale;
 final class UserDataPackage {
     static { System.loadLibrary("pal4_launcher"); }
 
-    interface Progress { void update(long done, long total); }
+    interface Progress {
+        void update(long done, long total);
+        default void publishing(int done, int total) {}
+    }
 
     static final class Result {
         int savedSlots, skippedSlots;
@@ -25,7 +28,7 @@ final class UserDataPackage {
 
     private static native byte[] nativeReadinessError(byte[] root) throws IOException;
     private static native int[] nativeInstall(byte[] root, InputStream stream, boolean savesOnly,
-                                              boolean importOrOverwrite, Progress progress) throws IOException;
+                                              boolean importOrOverwrite, Progress progress, byte[] treeStage) throws IOException;
 
     // JNI takes the PAL4 root for both checks and imports, never its gamedata child.
     static String readinessError(Path root) throws IOException {
@@ -50,20 +53,25 @@ final class UserDataPackage {
 
     static Result installSaves(Path root, InputStream stream, boolean overwrite,
                                Progress progress) throws IOException {
-        return installStream(root, stream, true, overwrite, progress);
+        return installStream(root, stream, true, overwrite, progress, null);
     }
 
     static Result install(Path root, InputStream stream, boolean wantSaves,
                           Progress progress) throws IOException {
-        return installStream(root, stream, false, wantSaves, progress);
+        return installStream(root, stream, false, wantSaves, progress, null);
+    }
+
+    static Result installSteam(Path root, InputStream stream, Progress progress, Path treeStage) throws IOException {
+        return installStream(root, stream, false, false, progress, treeStage);
     }
 
     private static synchronized Result installStream(Path root, InputStream stream, boolean savesOnly,
-                                                     boolean importOrOverwrite, Progress progress)
+                                                     boolean importOrOverwrite, Progress progress, Path treeStage)
             throws IOException {
         try (InputStream input = stream) {
             if (Files.isSymbolicLink(root)) throw new IOException("资源位置不是普通目录");
-            int[] counts = nativeInstall(utf8(root), input, savesOnly, importOrOverwrite, progress);
+            int[] counts = nativeInstall(utf8(root), input, savesOnly, importOrOverwrite, progress,
+                treeStage == null ? null : utf8(treeStage));
             Result result = new Result();
             result.savedSlots = counts[0];
             result.skippedSlots = counts[1];

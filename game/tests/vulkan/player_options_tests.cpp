@@ -17,25 +17,52 @@ PlayerSettingOption& Row(std::vector<PlayerSettingOption>& rows,const char* id){
     const auto it=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return row.id==id;});
     if(it==rows.end())throw std::runtime_error("missing settings row");return *it;
 }
+void CheckVirtualPad(){
+    ChapterHost host;
+    VulkanPlayerOptions options(host);
+    const auto desktop=options.Read();
+    Check(std::none_of(desktop.begin(),desktop.end(),[](const auto& row){return row.id=="ForceVirtualPad";}),
+          "touch-only option on desktop");
+    int writes{};
+    options.ConfigureVirtualPad(false,[&](bool enabled){Check(enabled,"wrong force value");++writes;});
+    auto rows=options.Read();
+    auto& pad=Row(rows,"ForceVirtualPad");
+    Check(pad.section=="Controller" && pad.enabled && pad.value==0,"virtual pad row");
+    pad.value=1;options.Apply(rows);options.Apply(rows);
+    Check(writes==1 && options.ForceVirtualPad(),"virtual pad was not persisted exactly once");
+    options.ConfigureVirtualPad(true,[](bool){throw std::runtime_error("read only");});
+    pad.value=0;
+    bool rejected=false;
+    try {options.Apply(rows);}catch(const std::runtime_error&){rejected=true;}
+    Check(rejected && options.ForceVirtualPad(),"failed setting write changed active layout");
+}
 void CheckRendering(){
     ChapterHost host;
+    host.distance=std::make_unique<DistanceOptimization>();
+    const float baseThreshold=host.distance->Threshold();
     VulkanPlayerOptions options(host);
     const auto original=options.Read();
     Check(std::none_of(original.begin(),original.end(),[](const auto& row){
-        return row.id=="FrameRateLimit" || row.id=="Anisotropy";
+        return row.id=="FrameRateLimit" || row.id=="Anisotropy" || row.id=="RenderDistance";
     }),"render settings require platform persistence");
     int saves=0;
     vulkan::RenderPreferences saved;
     const auto save=[&](vulkan::RenderPreferences prefs){++saves;saved=prefs;};
-    options.ConfigureRendering({45,3},save);
+    options.ConfigureRendering({45,3,9},save);
     auto defaults=options.Read();
-    Check(Row(defaults,"FrameRateLimit").value==0 && Row(defaults,"Anisotropy").value==0,
+    Check(Row(defaults,"FrameRateLimit").value==0 && Row(defaults,"Anisotropy").value==0 &&
+        Row(defaults,"RenderDistance").value==0 && host.render_distance_multiplier==1,
         "invalid platform preferences were not normalized");
-    options.ConfigureRendering({60,8},save);
+    options.ConfigureRendering({60,8,3},save);
+    Check(host.render_distance_multiplier==3 && host.distance->Threshold()==baseThreshold*3,
+        "loaded distance was not applied to the active scene");
     auto rows=options.Read();
     auto& fps=Row(rows,"FrameRateLimit");
     auto& af=Row(rows,"Anisotropy");
-    Check(rows.size()==original.size()+2 && fps.section=="Display" && af.section=="Display" &&
+    auto& distance=Row(rows,"RenderDistance");
+    Check(rows.size()==original.size()+3 && fps.section=="Display" && af.section=="Display" &&
+        distance.section=="Display" && &distance==&af+1 && distance.enabled && distance.value==2 &&
+        distance.choices==std::vector<std::string>{"1×","2×","3×","4×","5×","6×","7×","8×"} &&
         fps.enabled && af.enabled && fps.value==2 && af.value==3 &&
         fps.choices==std::vector<std::string>{"不限制","30 FPS","60 FPS","90 FPS","120 FPS"} &&
         af.choices==std::vector<std::string>{"关闭","2×","4×","8×","16×"},"render choices and selection");
@@ -46,25 +73,37 @@ void CheckRendering(){
     try{options.Apply(rows);}catch(const std::invalid_argument&){rejected=true;}
     Check(rejected && !saves,"invalid filtering partially saved frame rate");
     af.value=4;
+    distance.value=8;rejected=false;
+    try{options.Apply(rows);}catch(const std::invalid_argument&){rejected=true;}
+    Check(rejected && !saves && host.render_distance_multiplier==3,"invalid distance partially applied render preferences");
+    distance.value=7;
     std::reverse(rows.begin(),rows.end());
     options.Apply(rows);
     auto current=options.Read();
-    Check(saves==1 && saved==vulkan::RenderPreferences{90,16} &&
+    Check(saves==1 && saved==vulkan::RenderPreferences{90,16,8} && Row(current,"RenderDistance").value==7 &&
         Row(current,"FrameRateLimit").value==3 && Row(current,"Anisotropy").value==4,"combined render save");
     Row(current,"FrameRateLimit").value=0;
     options.Apply(current);
-    Check(saves==2 && saved==vulkan::RenderPreferences{0,16},"frame limit reset changed filtering");
+    Check(saves==2 && saved==vulkan::RenderPreferences{0,16,8},"frame limit reset affected other render preferences");
+    Row(current,"RenderDistance").value=4;
+    options.Apply(current);
+    Check(saves==3 && saved==vulkan::RenderPreferences{0,16,5} && host.render_distance_multiplier==5 &&
+        host.distance->Threshold()==baseThreshold*5,"distance-only edit did not apply independently");
     options.ConfigureRendering(saved,[](auto){throw std::runtime_error("save failed");});
     Row(current,"Anisotropy").value=0;
+    Row(current,"RenderDistance").value=0;
     bool failed=false;
     try{options.Apply(current);}catch(const std::runtime_error&){failed=true;}
     auto retained=options.Read();
-    Check(failed && Row(retained,"Anisotropy").value==4,"failed save changed displayed preferences");
+    Check(failed && Row(retained,"Anisotropy").value==4 && Row(retained,"RenderDistance").value==4 &&
+        host.render_distance_multiplier==5 && host.distance->Threshold()==baseThreshold*5,
+        "failed save changed displayed or active preferences");
     options.ConfigureRendering({},{});
     Check(options.Read().size()==original.size(),"removing save callback retained render rows");
 }
 }
 int main(){
+    CheckVirtualPad();
     CheckRendering();
     const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path=std::filesystem::temp_directory_path()/("pal4-vulkan-options-"+std::to_string(stamp)+".set");
@@ -74,6 +113,15 @@ int main(){
         const vulkan::RenderPreferences requested{rate,level};
         vulkan::SaveRenderPreferences(root,requested);
         Check(vulkan::LoadRenderPreferences(root)==requested,"render settings round trip");
+    }
+    for(auto distance:vulkan::RenderDistanceLevels){
+        const vulkan::RenderPreferences requested{90,4,distance};
+        vulkan::SaveRenderPreferences(root,requested);
+        Check(vulkan::LoadRenderPreferences(root)==requested,"distance round trip");
+    }
+    for(const auto* suffix:{""," 0"," 9"," -1"," 2.5"," invalid"}){
+        std::ofstream(root/"pal4-render.cfg")<<"PAL4Render1 60 8"<<suffix;
+        Check(vulkan::LoadRenderPreferences(root)==vulkan::RenderPreferences{60,8,1},"legacy or invalid distance fallback");
     }
     std::ofstream(root/"pal4-render.cfg")<<"PAL4Render1 60 23";
     Check(vulkan::LoadRenderPreferences(root)==vulkan::RenderPreferences{60,1},"invalid filter fallback");

@@ -35,6 +35,13 @@ class IOSPlayerHost final : public pal4::sdl_game::ApplePlayerHost {
 public:
     ~IOSPlayerHost() override { StopMotion(); }
 
+    bool ForceVirtualPad() const override {
+        return [NSUserDefaults.standardUserDefaults boolForKey:@"ForceVirtualPad"];
+    }
+    void SaveForceVirtualPad(bool enabled) override {
+        [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"ForceVirtualPad"];
+    }
+
     int PollCombatTilt(bool active) override {
         if (!active || !pal4::sdl_game::appleSettings.combatTilt ||
             gameScene.activationState != UISceneActivationStateForegroundActive) {

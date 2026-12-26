@@ -28,9 +28,14 @@ int main(int argc,char** argv)try{
     refresh(0,source,progress,slots,inventory.Instances());
     Check(!skills.IsConstructed() && random.Index()==empty_index,"empty refresh initialized the SkillSystem");
     source.AdoptPermanent({7029,actor,0});const auto before=source.State();
+    auto copied=source;auto projected=progress;
+    MakeScenePlayerEquipmentRefresh(skills,true)(0,copied,projected,slots,inventory.Instances());
+    Check(!skills.IsConstructed() && random.Index()==empty_index && source.State().current==before.current,
+          "equipment preview consumed the shared random stream or changed live state");
     refresh(0,source,progress,slots,inventory.Instances());
     Check(skills.IsConstructed(),"permanent skill refresh did not initialize the shared SkillSystem");
     const auto first=source.State();
+    Check(copied.State().current==first.current,"equipment preview differs from committed passive attributes");
     Check(first.permanent==before.permanent && first.timed==before.timed,"original Scene skill contexts changed");
     const auto base_fend=std::bit_cast<float>(first.base[10]);
     const auto item_fend=inventory.Instances().front().snapshot.stats.rates[1];

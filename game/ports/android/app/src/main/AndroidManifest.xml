@@ -3,6 +3,7 @@
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000"
                   android:required="true" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:label="${pal4AppLabel}" android:allowBackup="false"
@@ -23,6 +24,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".SteamImportActivity" android:exported="false"
+                  android:process=":steam" android:screenOrientation="sensorLandscape"
+                  android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode"
+                  android:windowSoftInputMode="adjustResize"
+                  android:theme="@style/Pal4LauncherTheme" />
         <activity android:name=".OfflineInstallActivity" android:exported="false"
                   android:screenOrientation="sensorLandscape"
                   android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation" />

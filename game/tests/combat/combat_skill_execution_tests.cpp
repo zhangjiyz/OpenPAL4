@@ -1,4 +1,6 @@
 #include "core/combat/combat_skill_execution.h"
+#include "core/combat/combat_stage_entry.h"
+#include <tinyxml.h>
 #include "core/combat/combat_property_chain.h"
 #include "core/combat/combat_actor_effect_owner.h"
 #include "core/effects/effect_playback.h"
@@ -104,6 +106,11 @@ int main(int argc,char** argv) {
         extended.fields["SKILL_PARAM_3"]=0.0f;
         extended.fields["SKILL_PARAM_4"]=0.0f;
         combat.skills.emplace(18000,std::move(extended));
+        // Isolate the original 天心葵 rule from its independent 17064 particle effect.
+        auto wake=combat.skills.at(7254);
+        wake.fields["ID"]=18006u;
+        wake.fields["ATTACHED_SKILL"]=0u;
+        Check(combat.skills.emplace(18006,std::move(wake)).second,"7254 fixture ID collision");
         auto recovery_outcome = combat.skills.at(17001);
         recovery_outcome.fields["ID"] = 18004u;
         recovery_outcome.fields["ATTACHED_SKILL"] = 0u;
@@ -140,12 +147,6 @@ int main(int argc,char** argv) {
         const auto event_field=std::find_if(basic_schema.begin(),basic_schema.end(),
             [](const auto& field){return field.name=="EAST_B";});
         Check(event_field!=basic_schema.end(),"original event 40 BASIC field is absent");
-        const auto monster_state=monster.ActorState();
-        const auto event_word=monster_state.current[(event_field->slot_offset-0x658u)/4u];
-        const auto event_value=event_field->type==2u?std::bit_cast<float>(event_word):
-            static_cast<float>(std::bit_cast<std::int32_t>(event_word));
-        const auto expected_event=static_cast<std::int32_t>(TruncateSkillFloat(event_value));
-        combat.skills.at(18000).fields["SKILL_PARAM_3"]=static_cast<float>(expected_event);
 
         ArenaSource arena(game_data);
         PlayerRoster players;
@@ -162,6 +163,10 @@ int main(int argc,char** argv) {
             [](const auto& field){return field.name=="EASA_WATER_IMMUNITY";});
         Check(water_field!=basic_schema.end(),"original event 58 BASIC field is absent");
         const auto player_before=combat_player.ActorState();
+        const auto event_word=player_before.current[(event_field->slot_offset-0x658u)/4u];
+        const auto event_value=event_field->type==2u?std::bit_cast<float>(event_word):
+            static_cast<float>(std::bit_cast<std::int32_t>(event_word));
+        combat.skills.at(18000).fields["SKILL_PARAM_3"]=static_cast<float>(TruncateSkillFloat(event_value));
         const auto water_word=player_before.current[(water_field->slot_offset-0x658u)/4u];
         const auto water_value=water_field->type==2u?std::bit_cast<float>(water_word):
             static_cast<float>(std::bit_cast<std::int32_t>(water_word));
@@ -177,6 +182,45 @@ int main(int argc,char** argv) {
         CombatSkillSystemOwner skill_system(combat,random,output.Path(),[]{return 0x13572468u;});
         (void)skill_system.Construct();
         NativeScriptEventRouter router;
+        for(int count : {1,2,3}) {
+            // AI 24's assigned 5842 and ordinary 5840 have different roster gates.
+            ChapterCombatRuntime* runtime{};
+            ChapterCombatRuntime host([]{return std::optional<std::int32_t>{1};},
+                [](std::string_view text){return std::string(text);},[](std::uint32_t){},
+                [&](std::uint32_t,std::uint32_t request){runtime->AssignRequest(request);});
+            runtime=&host;
+            TiXmlElement root("CombatParam");
+            for(int i=0;i<count;++i){
+                auto* child=new TiXmlElement("CbMonster");
+                child->SetAttribute("MonsterId",2701);child->SetAttribute("CombatPosition",i);
+                root.LinkEndChild(child);
+            }
+            host.DispatchCombat(3,root);
+            ChapterCombatRequestConfig config(host);
+            StatEvents stats;
+            CombatActorRegistry actors;
+            CombatRoster roster(combat,actors);
+            roster.CreateMonsters(config,host.AssignedRequest(),count);
+            for(const auto& frog:roster.Monsters())(void)frog->BindStats(stats);
+            CombatStageEntry stage(roster,router);
+            CombatSkillExecution execution(skill_system,actors,router,random);
+            execution.BindOutcomeTargets(stage);
+            const auto frog=roster.MonsterActor(0);
+            std::vector<std::uint32_t> summoned;
+            const auto observer=router.Subscribe(router.Key("summon"),2u,[&](std::uint32_t token){
+                const auto words=execution.ReadEventPayload(token);
+                Check(words.size()==2 && words[1]<=1u,"unexpected frog summon payload");
+                if(words[1])summoned.push_back(words[0]);
+            });
+            for(int stunt : {5842,5840}) {
+                const auto skill=std::get<std::uint32_t>(*combat.stunt.at(stunt).Find("ATTACHED_SKILL"));
+                execution.TriggerSkillForTarget(frog,skill,frog);
+            }
+            Check(router.Unsubscribe(observer),"frog summon observer retirement");
+            execution.UnbindOutcomeTargets(stage);
+            Check(summoned==(count<=2?std::vector<std::uint32_t>{2709,2701}:std::vector<std::uint32_t>{2701}),
+                  "5842/5840 roster gates or summoned monster IDs");
+        }
         {
             struct NoParticles final : ParticleRandom {
                 unsigned Time() override {return 1;}
@@ -210,6 +254,34 @@ int main(int argc,char** argv) {
                 actors.Unregister(actor);
             }
             const auto saved=random;
+            for (const int status : {7315,7313}) {
+                StatEvents events;
+                CombatPlayerModel target(player,{},player.role.Text("RA_MODEL"),events);
+                CombatActorRegistry actors;
+                const auto source=actors.Register(monster);
+                const auto recipient=actors.Register(target);
+                {
+                    ObjectMemory memory;
+                    CombatActorEffectOwner effects(actors,playback,router,memory);
+                    (void)effects.Setup(recipient,memory.Allocate(4096));
+                    CombatSkillExecution execution(skill_system,actors,router,random);
+                    execution.BindActorEffects(effects);
+                    target.Skills().Adopt({status,source,false,0u});
+                    execution.ProcessSkill(status,source,source,recipient);
+                    const bool asleep=status==7315;
+                    Check(execution.Property(recipient).Query244()==(asleep?4u:2u),"9001 target status fixture");
+                    execution.ProcessSkill(18006,source,source,recipient);
+                    Check(execution.Property(recipient).Query244()==(asleep?0u:2u) &&
+                          HasSkill(target.Skills(),status,source)!=asleep &&
+                          !HasSkill(target.Skills(),7344,source) && !HasSkill(monster.Skills(),7344,recipient),
+                          "7254 must wake only a sleeping recipient without adopting the cleanup skill");
+                    execution.CleanupActorSkills(recipient);
+                    execution.UnbindActorEffects(effects);
+                }
+                actors.Unregister(recipient);
+                actors.Unregister(source);
+            }
+            random=saved;
             for (const int poison : {17006,17007,17008,17009,17010,0}) {
                 StatEvents events;
                 CombatPlayerModel target(player,{},player.role.Text("RA_MODEL"),events);
@@ -416,10 +488,25 @@ int main(int argc,char** argv) {
                 try{dynamic.ProcessSkill(17057,first,first,second);}catch(const std::out_of_range&){rejected=true;}
                 Check(rejected && random.Index()==index_before,"unregistered Skill actor executed or consumed RNG");
                 dynamic.RegisterActor(first);dynamic.RegisterActor(second);
+                const auto saved_random=random;
+                const auto player_stat=dynamic_player.CurrentStat(3u);
+                const auto monster_stat=dynamic_monster.CurrentStat(3u);
+                dynamic.ProcessSkill(17103,first,first,second);
+                Check(dynamic_player.CurrentStat(3u)==player_stat+1 && dynamic_monster.CurrentStat(3u)==monster_stat,
+                    "9110 must increment only the recipient's current slot 3");
+                dynamic.ProcessSkill(7692,first,first,second);
+                Check(dynamic_player.CurrentStat(3u)==player_stat+4 && HasSkill(dynamic_player.Skills(),7693,first),
+                    "7692 copied 9110 evaluation must not double its live +3 delta");
+                dynamic.CleanupActorSkills(second);
+                (void)dynamic_player.SetCurrentStat(3u,player_stat);
+                dynamic.ProcessSkill(17103,second,second,first);
+                Check(dynamic_monster.CurrentStat(3u)==monster_stat+1 && dynamic_player.CurrentStat(3u)==player_stat,
+                    "9110 must support monster recipients");
+                (void)dynamic_monster.SetCurrentStat(3u,monster_stat);
+                random=saved_random;
                 const auto* first_property=&dynamic.Property(first);
                 rejected=false;try{dynamic.RegisterActor(first);}catch(const std::logic_error&){rejected=true;}
                 Check(rejected && &dynamic.Property(first)==first_property,"dynamic Skill actor duplicated or replaced property");
-                const auto saved_random=random;
                 // Original 7409 (烟雨夺魂): slot 380 belongs to the caster, and
                 // the monster implementation is a no-op after the same random gate.
                 std::vector<std::uint32_t> escaping;

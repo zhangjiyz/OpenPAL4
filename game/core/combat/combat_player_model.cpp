@@ -213,11 +213,11 @@ void CombatPlayerModel::SetDebugHealthFloor(std::int32_t value) {
     impl_->stats.SetDebugHealthFloor(value);
 }
 std::int32_t CombatPlayerModel::SetCurrentStat(std::uint32_t index,std::int32_t value) {
-    if(index!=4 && index!=5 && index!=7 && index!=8 && index!=9)throw std::out_of_range("unsupported Combat Player current-stat update");
+    if(index!=3 && index!=4 && index!=5 && index!=7 && index!=8 && index!=9)throw std::out_of_range("unsupported Combat Player current-stat update");
     return impl_->stats.SetCurrentStat(index,value);
 }
 std::int32_t CombatPlayerModel::AddCurrentStat(std::uint32_t index,std::int32_t value) {
-    if(index!=4 && index!=5 && index!=7 && index!=8 && index!=9)throw std::out_of_range("unsupported Combat Player current-stat update");
+    if(index!=3 && index!=4 && index!=5 && index!=7 && index!=8 && index!=9)throw std::out_of_range("unsupported Combat Player current-stat update");
     return impl_->stats.AddCurrentStat(index,value);
 }
 std::int32_t CombatPlayerModel::RebuildStats() {

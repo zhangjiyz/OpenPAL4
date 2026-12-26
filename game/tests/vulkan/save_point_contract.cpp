@@ -1,6 +1,7 @@
 #include "../../render/vulkan/sdl_player_platform.h"
 #include "../../app/sdl/graphics_context.h"
 #include "../../ui/rmlui/rmlui_save_point.h"
+#include "../../app/sdl/manual_save_request.h"
 #include "../../ui/rmlui/rmlui_player_views.h"
 #include "core/session/game_session.h"
 #include "core/saves/save_catalog.h"
@@ -27,6 +28,25 @@ int main(int argc,char** argv)try{
  Check(red.size()==800u*600u*4u && greenPixels.size()==red.size(),"save thumbnail capture size");
  unsigned changed=0;for(unsigned y=0;y<600;++y)for(unsigned x=400;x<800;++x){const auto i=(std::size_t(y)*800+x)*4;if(red[i]>red[i+1]+40 && greenPixels[i+1]>greenPixels[i]+40)++changed;}
  Check(changed>100,"right-hand save thumbnail did not render or refresh");
+ using Stage=ManualSaveResult::Stage;
+ int stores=0,refreshes=0;
+ const auto captureFailure=RunManualSave([]()->int{throw std::runtime_error("capture");},
+     [&](int){++stores;},[&]{++refreshes;});
+ Check(captureFailure.stage==Stage::thumbnail && !stores && !refreshes,"capture failure wrote a save");
+ const auto exdev=std::make_error_code(std::errc::cross_device_link);
+ const auto writeFailure=RunManualSave([]{return 1;},
+     [&](int){++stores;throw std::filesystem::filesystem_error("rename","private/from","private/to",exdev);},
+     [&]{++refreshes;});
+ Check(writeFailure.stage==Stage::archive && writeFailure.error==exdev.value() && stores==1 && !refreshes,
+       "failed publish escaped or refreshed storage");
+ page.ShowSaveWarning("Save failed");(void)capture();
+ Check(page.Key(28) && requested==-1 && !page.PromptId() && page.Presented(),"warning confirmed a save");
+ Check(page.Key(28) && page.PromptId()==109u,"cannot retry after warning");page.Key(1);
+ const auto refreshFailure=RunManualSave([]{return 1;},[&](int){++stores;},
+     [&]{++refreshes;throw std::runtime_error("refresh");});
+ Check(refreshFailure.stage==Stage::refresh && stores==2 && refreshes==1,"refresh failure retried a save");
+ page.ShowSaveWarning("Saved, list unavailable");page.Key(1);
+ Check(!closed && page.Presented() && requested==-1,"warning cancel escaped the save page");
  Check(page.Key(28)&&page.PromptId()==109u,"occupied overwrite prompt");page.Key(1);Check(!page.PromptId()&&requested==-1,"overwrite cancellation");
  page.Key(28);page.Key(28);Check(requested==0,"overwrite confirmation callback");page.Close();page.Open(1);page.Key(28);Check(page.PromptId()==231u,"empty save prompt");page.Key(1);Check(requested==0&&!page.PromptId(),"empty cancellation");page.Key(28);page.Key(28);Check(requested==1,"empty confirmation callback");page.Close();page.Open(1);page.Key(1);Check(closed==1,"SaveWindow close input");page.Close();Check(!page.Presented(),"SaveWindow retirement");
  // Main-menu load uses the same actual Rml slot and prompt owners.
@@ -39,6 +59,32 @@ int main(int argc,char** argv)try{
  views.ActivateMenuSelection();Check(views.BackFromLoadMenu() && views.LoadMenuVisible(),"load back closes prompt only");
  views.ActivateMenuSelection();views.MoveLoadPage(1);views.MoveLoadPage(-1);views.ActivateMenuSelection();
  const auto accepted=views.TakeLoadSlot();Check(accepted && *accepted==0,"load yes accepts selected slot");
+ views.DismissMenu();
+ // A readable summary can still fail full archive validation. Reuse the
+ // real summary on a later page without copying or modifying a save file.
+ views.OpenLoadMenu(26,[&](unsigned n){
+     auto entries=catalog.ReadPage(n);
+     if(n==2){entries[6]=catalog.ReadSlot(0);entries[6].slot=26;}
+     return entries;
+ });
+ views.ShowLoadFailure("读档失败，请重试或选择其他存档。");
+ platform.Frames().Bind();platform.Frames().BeginFrame();
+ platform.UiFrames().Draw([&]{views.DrawMenu(0);});platform.Frames().Present();
+ views.MoveLoadPage(1);views.MoveMenuSelection(1);views.ScrollLoadMenu(180);
+ const auto rejected=views.ObserveLoadMenu();
+ Check(rejected.visible && rejected.failure_visible && !rejected.confirmation_visible &&
+       !rejected.pending_slot && rejected.page==2 && rejected.hover==6 && rejected.hovered_slot==26,
+       "title failure lost selection or allowed navigation underneath");
+ views.ActivateMenuSelection();
+ Check(!views.TakeLoadSlot() && !views.ObserveLoadMenu().failure_visible && views.LoadMenuVisible(),
+       "title warning confirmation reloaded the save");
+ views.ActivateMenuSelection();
+ Check(views.ObserveLoadMenu().confirmation_visible && views.ObserveLoadMenu().confirmation_yes,
+       "load retry did not restore the yes/no prompt");
+ views.ActivateMenuSelection();Check(views.TakeLoadSlot()==26,"load retry selected the wrong slot");
+ views.ShowLoadFailure("读档失败");
+ Check(views.BackFromLoadMenu() && views.LoadMenuVisible() && !views.TakeLoadSlot(),
+       "title warning cancellation escaped the slot list");
  Check(views.BackFromLoadMenu() && !views.LoadMenuVisible(),"load back closes page");
  std::cout<<"original Rml SaveWindow occupied/empty cancellation confirmation and reopen passed; no writes performed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

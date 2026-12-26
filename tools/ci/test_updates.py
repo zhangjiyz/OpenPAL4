@@ -93,7 +93,7 @@ class Updates(unittest.TestCase):
         self.publish(switch)
         self.assertEqual(self.states("switch"), [first, first])
 
-    def test_legacy_tag_moves_only_to_bridge(self):
+    def test_legacy_android_skips_removed_releases_and_repairs_missing_alias(self):
         old = manifest("android", "0.1.28", 29)
         self.publish(old)
         head = u.commit_index(None, "latest.json", self.index.read_bytes(), "old")
@@ -101,11 +101,28 @@ class Updates(unittest.TestCase):
             local_git("push", remote, head + ":refs/tags/android-update")
         first = manifest("android", "0.1.29", 30)
         self.publish(first)
-        self.publish(manifest("android", "0.1.30", 31))
+        local_git("push", self.hosts[1], ":refs/tags/android-update")
+        latest = manifest("android", "0.1.32", 34)
+        self.publish(latest)
+        self.publish(latest)
         for remote in self.hosts:
             data = local_git("--git-dir", remote, "show", "refs/tags/android-update:latest.json")
-            self.assertEqual(json.loads(data), first)
+            self.assertEqual(json.loads(data), latest)
             self.assertEqual(local_git("--git-dir", remote, "branch", "--format=%(refname:short)"), "updates")
+        with self.assertRaisesRegex(ValueError, "compatibility"):
+            u.bridge("android", first, self.index)
+
+    def test_switch_alias_stops_at_first_bridge(self):
+        self.publish(manifest("switch", "0.1.4"))
+        head = u.commit_index(None, "latest.json", self.index.read_bytes(), "old")
+        for remote in self.hosts:
+            local_git("push", remote, head + ":refs/tags/switch-update")
+        first = manifest("switch", "0.1.5")
+        self.publish(first)
+        self.publish(manifest("switch", "0.1.6"))
+        for remote in self.hosts:
+            data = local_git("--git-dir", remote, "show", "refs/tags/switch-update:latest.json")
+            self.assertEqual(json.loads(data), first)
 
     def test_reject_other_port_or_redirect(self):
         with self.assertRaises(ValueError):

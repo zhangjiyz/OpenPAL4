@@ -85,12 +85,16 @@ void SyncScenePlayerProgress(const PlayerActorState& state,PlayerProgress& resul
     result.dead=result.hp<=0;
 }
 
-PlayerEquipment::SceneRefresh MakeScenePlayerEquipmentRefresh(CombatSkillSystemOwner& system){
-    return [&system](std::uint32_t index,ScenePlayerCombatSource& source,PlayerProgress& progress,
+PlayerEquipment::SceneRefresh MakeScenePlayerEquipmentRefresh(CombatSkillSystemOwner& system,bool preview){
+    return [&system,preview](std::uint32_t index,ScenePlayerCombatSource& source,PlayerProgress& progress,
         const std::array<std::uint32_t,6>& equipment,std::span<const EquipmentInstance> instances){
         Require(index<4 && source.Ready(),"Scene equipment refresh dependencies are not ready");
         auto state=source.State();const auto saved_random=system.Random();
         const bool was_constructed=system.IsConstructed();
+        const auto rollback=[&]{
+            system.Random()=saved_random;
+            if(!was_constructed && system.IsConstructed())system.Destroy();
+        };
         try{
             const auto actor=ScenePlayerSkillToken(PlayerRoster::ActorIdentityValue(index));
             StagedScenePlayerSkillPropertyHost host(state,actor);
@@ -107,10 +111,10 @@ PlayerEquipment::SceneRefresh MakeScenePlayerEquipmentRefresh(CombatSkillSystemO
             auto result=progress;SyncScenePlayerProgress(state,result);
             source.ApplyCombatState(std::move(state),source.Role(),source.Collections());progress=result;
         }catch(...){
-            system.Random()=saved_random;
-            if(!was_constructed && system.IsConstructed())system.Destroy();
+            rollback();
             throw;
         }
+        if(preview)rollback();
     };
 }
 }

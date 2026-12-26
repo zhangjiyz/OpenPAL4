@@ -49,6 +49,18 @@ class AndroidManifestTest(unittest.TestCase):
             with self.subTest(badging=badging), self.assertRaises(ValueError):
                 self.manifest(badging)
 
+    def test_history_preserves_whole_sections_and_rejects_stale_notes(self):
+        path = self.root / "android-notes.txt"
+        sections = "【0.5.2 · 31】\n启动器更新\n\n【0.5.1 · 29】\n上一版"
+        path.write_text(sections + "\n\n【0.5.0 · 28】\n" + "旧" * 1180, encoding="utf-8")
+        self.assertEqual(json.loads(self.manifest(self.badging))["releaseNotes"], sections)
+        self.assertEqual(json.loads(self.manifest(self.badging, None))["releaseNotes"], sections)
+        with self.assertRaises(ValueError):
+            self.manifest(self.badging, "不一致")
+        path.write_text(sections.replace("· 29", "· 31"), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.manifest(self.badging)
+
     def test_offline_package_and_oversized_notes_rejected(self):
         with self.assertRaises(ValueError):
             self.manifest(self.badging, "🏔" * 601)

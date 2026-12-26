@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-// Observations only.  The caller queues returned SDL key down/up events on
+// Observations only. The caller queues SDL clicks and returned key events on
 // the next frame and must provide a private settings root with MovieFlag=1.
 struct MovieInputObservation {
     bool title_visible{}, gallery_visible{}, slot0_enabled{}, slot1_enabled{};
@@ -18,10 +18,12 @@ class MovieTitleInputDriver final {
     enum class Phase { title, gallery, start, running, return_gallery, return_title, done };
     Phase phase_{Phase::title};
     unsigned moves_{};
+    bool pointer_played_{};
     static void Check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 public:
     bool Complete()const noexcept{return phase_==Phase::done;}
-    std::optional<SDL_Keycode> Step(const MovieInputObservation& live){
+    template<class ClickSlot>
+    std::optional<SDL_Keycode> Step(const MovieInputObservation& live,ClickSlot clickSlot){
         Check(live.movie_flags==1u,"Movie test requires private MovieFlag bit 0 only");
         switch(phase_){
         case Phase::title:
@@ -31,7 +33,9 @@ public:
         case Phase::gallery:
             Check(live.gallery_visible && !live.title_visible,"Movie gallery did not open");
             Check(live.slot0_enabled && !live.slot1_enabled,"Movie gallery ignored original unlock bits");
-            phase_=Phase::start;return SDLK_RETURN;
+            phase_=Phase::start;
+            clickSlot(0u);
+            return {};
         case Phase::start:
             Check(!live.gallery_visible && live.movie_active,"unlocked movie did not start");
             Check(live.movie_member=="Pal4A.bik","Movie preview did not select original PreviewInfo ID 0");
@@ -44,6 +48,10 @@ public:
             if(live.movie_active)return {};
             Check(live.gallery_visible && !live.title_visible,"Movie skip did not restore gallery");
             Check(live.slot0_enabled && !live.slot1_enabled,"Movie gallery unlock state changed after playback");
+            if(!pointer_played_){
+                pointer_played_=true;
+                phase_=Phase::start;return SDLK_RETURN;
+            }
             phase_=Phase::return_title;return SDLK_ESCAPE;
         case Phase::return_title:
             Check(live.title_visible && !live.gallery_visible,"Movie gallery did not return to title");

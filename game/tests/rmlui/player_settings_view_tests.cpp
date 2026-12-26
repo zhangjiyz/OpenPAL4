@@ -94,21 +94,23 @@ void Run(Rml::Context& c,const std::string& assets){
  Check(systemView->TakeClose() && !systemView->Visible(),"controller back did not close system-managed settings");
 
  // Isolated display-group regression: preserve the baseline above while
- // exercising the two restart-only choices on app and system display owners.
+ // exercising the restart-only choices and live distance on both display owners.
  const PlayerSettingOption frame{"FrameRateLimit","Display","帧率上限",{"不限制","30","60","90","120"},0};
  const PlayerSettingOption filter{"Anisotropy","Display","各向异性过滤",{"关闭","2×","4×","8×","16×"},0};
+ const PlayerSettingOption distance{"RenderDistance","Display","渲染距离",{"1×","2×","3×","4×","5×","6×","7×","8×"},0};
  for(const auto dimensions:{Rml::Vector2i{800,600},Rml::Vector2i{640,360}}){
   c.SetDimensions(dimensions);
   for(const auto owner:{pal4::rmlui::DisplaySettingsOwnership::app,pal4::rmlui::DisplaySettingsOwnership::system}){
    auto extra=pal4::rmlui::CreatePlayerSettingsView(c,assets,owner);
-   extra->Configure({}, {quality,frame,filter});extra->Show(current,modes);extra->Draw(0);
-   auto& region=Find(c,"SettingsRows");auto& bottom=Find(c,"NextAnisotropy");
+   extra->Configure({}, {quality,frame,filter,distance});extra->Show(current,modes);extra->Draw(0);
+   auto& region=Find(c,"SettingsRows");auto& bottom=Find(c,"NextRenderDistance");
    const auto top=region.GetAbsoluteOffset(Rml::BoxArea::Content).y;
    const auto y=bottom.GetAbsoluteOffset(Rml::BoxArea::Border).y;
    Check(y>=top && y+bottom.GetBox().GetSize(Rml::BoxArea::Border).y<=top+region.GetClientHeight()+1,
          "new display options do not fit the viewport");
-   Click(c,*extra,"NextFrameRateLimit");Click(c,*extra,"NextAnisotropy");
-   Check(extra->Options()[1].value==1 && extra->Options()[2].value==1,"new display pointer controls failed");
+   Click(c,*extra,"NextFrameRateLimit");Click(c,*extra,"NextAnisotropy");Click(c,*extra,"NextRenderDistance");
+   Check(extra->Options()[1].value==1 && extra->Options()[2].value==1 && extra->Options()[3].value==1,
+         "new display pointer controls failed");
    Click(c,*extra,"ApplySettings");Check(extra->TakeApplyRequest().has_value(),"new display options did not apply");
    extra->SetApplyResult(true,"");extra->Hide();c.Update();
   }

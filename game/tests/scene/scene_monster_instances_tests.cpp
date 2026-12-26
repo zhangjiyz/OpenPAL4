@@ -27,6 +27,28 @@ std::vector<SceneMonster> Records(){
     return {first,second};
 }
 }
+void PursuitPlaybackLoop(){
+    // Direct pursuit need not pass through a patrol that sets the restart flag.
+    const ActorMemberReader read=[](std::string_view)->std::optional<std::vector<std::uint8_t>>{return {};};
+    for(const auto* action:{"Z02","C03"}){
+        SceneMonsterInstances scene(1,Records(),[&](std::string_view){
+            auto actor=Model();actor.clips[0].name=action;return actor;
+        },read);
+        const auto chasing=scene.Handle(0),other=scene.Handle(1);
+        Check(scene.SelectAction(chasing,action) && scene.SelectAction(other,action));
+        scene.Playback(other).SetRestart(false);
+        std::vector<Vertex> pose;
+        for(unsigned step=1;step<=10;++step){
+            scene.AdvanceAnimation(chasing,.5f);
+            scene.AdvanceAnimation(other,.5f);
+            const float time=(step%4)*.5f;
+            Check(scene.AnimationTime(chasing)==time && scene.Playback(chasing).Completed()==(step%4==0));
+            scene.Sample(chasing,pose);
+            Check(std::abs(pose[0].position[0]-(1.f+time))<.0001f);
+        }
+        Check(scene.AnimationTime(other)==2.f && scene.Playback(other).Completed());
+    }
+}
 int main(int argc,char** argv){try{
     if(argc==6 && std::string_view(argv[1])=="stage"){
         auto source=std::make_shared<ArenaSource>(argv[2]);const std::string world(argv[3]),scene(argv[4]);
@@ -93,6 +115,7 @@ int main(int argc,char** argv){try{
         std::ofstream out(argv[6]);instances.WriteReport(out);return 0;
     }
     Reject([&]{MonsterSceneResources invalid(1,{},Records(),{});});
+    PursuitPlaybackLoop();
     auto records=Records();unsigned loads{};
     const auto load=[&](std::string_view id){Check(id=="401");++loads;return Model();};
     const ActorMemberReader read=[](std::string_view)->std::optional<std::vector<std::uint8_t>>{return {};};

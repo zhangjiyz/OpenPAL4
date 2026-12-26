@@ -7,6 +7,29 @@ stats are bound. Destroy
 the adapter before the SkillSystem, models, or `CombatActorRegistry`; it retains
 each registered actor while its property-chain owner is live.
 
+## 连击、解眠与冰蛤召唤
+
+用原版数据运行 `pal4_combat_skill_execution_contract <gamedata>`，覆盖下列三条链路。
+
+- **FUNCTION 9110 / 0x5803B0（5768112）**：原版对第四参数调用 +54h，
+  将首参数截断为整数后加到接收者的当前计数 3；不是基本属性 3，也不是 HP。
+  玩家与怪物均可写入，普通与快速攻击在各自的 transition 中扣除此计数。
+  17103 加 1，7692 → 7693 加 3；复制体试算不得提前修改真人。
+  实机可装备注灵「连击」（配方 8070）的剑反复普攻，命中后按 30% 判定
+  7019 → 17142 → 17103。单凭地图或闪退截图不能确定触发的是哪条链。
+- **FUNCTION 9001 / 0x57FDF0**：读第四参数 +154h 上的事件，匹配后由第三参数
+  调用 +108h（0x5897F0）立即施放子技能。不能复用 9000 的 +10Ch 挂载流程。
+  在战斗中由另一名角色给处于眠（7315）的队友使用天心葵（3052），
+  7254 检查事件 40（EAST_B）等于 4 后执行 7344，清掉对应状态组；
+  同组其他状态（如 7313）不应解除。测试隔离了独立的 17064 特效。
+- **FUNCTION 9115 / 冰蛤（2701）**：AI 24 的指定技能分支（AiProperty 769–772
+  的 APA_SKILL_RATE 为 0.2）可选 5842 → 17022，己方未死亡数量含自身
+  不超过 2 时才发出 1 只蟾王（2709）的召唤请求。普通召唤 5840 → 17021
+  的上限是 7，召出的仍是冰蛤。测试检查 1、2、3 只时的 summon 消息，
+  不替换 AI 掷骰，也不覆盖动作播放和入场。实机在 M09/1 留 1–2 只、
+  让冰蛤行动多轮；可用 PAL4_TRACE_COMBAT_STUNT=1 区分是否选中 5842
+  与是否出现 combat summon monster=2709 staged=1。
+
 ## M01 chain
 
 Original Skill 17006 is permanent (`EXIST_TIME=0xffffffff`, `MUTEX_ID=39`).

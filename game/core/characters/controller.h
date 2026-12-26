@@ -110,6 +110,7 @@ public:
     bool FloorCallbacksRegistered() const noexcept { return bool(floor_callbacks_[0]) && bool(floor_callbacks_[1]); }
     // 返回地面特效类别；并非音频播放。AMF事件与特效提交将在场景层接入。
     unsigned ClassifyFloor(unsigned foot, std::string_view path) const;
+    void DispatchFootEffect(unsigned foot,std::string_view path,pal4::IActorControlFloorSoundRuntime&);
 private:
     friend class ControllerInvincibility;
     friend class ChapterControllerMotion;

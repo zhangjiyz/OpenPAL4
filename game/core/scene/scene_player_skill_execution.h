@@ -12,6 +12,11 @@ struct EquipmentInstance;
 bool CanUseSceneRecovery(CombatSkillSystemOwner&,std::int32_t skill);
 bool ApplySceneRecovery(CombatSkillSystemOwner&,PlayerRoster&,std::int32_t skill,
                         unsigned selected,bool whole_party,std::span<const EquipmentInstance>);
+// Magic rows refer to an attached Skill. The field-use test is Skill.TYPE,
+// not the icon category or Magic.TARGET.
+bool CanUseSceneMagic(CombatSkillSystemOwner&,std::int32_t magic);
+bool ApplySceneMagic(CombatSkillSystemOwner&,PlayerRoster&,std::int32_t magic,
+                     unsigned caster,unsigned selected,std::span<const EquipmentInstance>);
 // Implemented by the live Scene Player owner. The token is its registered
 // script-facet identity and all operations refer to that same live player.
 class IScenePlayerSkillPropertyHost {

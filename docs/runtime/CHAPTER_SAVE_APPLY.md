@@ -21,3 +21,23 @@ not map it to a guessed window timer.
 `GameSaveReader`, preserving each interleaved RNG transition. If an owner
 throws while applying state, retire the cold session before continuing gameplay;
 do not resume the partially restored session.
+
+## VK title load failures (#197)
+
+The title list reads only the marker and header. A readable card is not proof
+that the rest of the archive can be restored. If loading fails, reopen the
+selected slot's page, resume title music and display a single-button warning.
+Accept or Back dismisses the warning, never resubmits the request. A retry
+requires a fresh Yes/No confirmation. If the list itself cannot be reopened,
+the platform message box is the fallback. No save files are changed.
+
+The trace records the slot, exception and stage. For `stage=load`, check
+whether `save preflight passed` occurred for that attempt before diagnosing an
+apply failure. `stage=media` occurs after successful restore. No original #197
+archive is available; this fixes the silent return, not a proven format defect.
+Do not bypass version, section, or resource validation.
+
+Regression: `pal4-vulkan-save-point-contract` exercises page/row retention,
+modal input and retry. For the full title flow, truncate the body of a **copy**
+of a working DAT in a private save root, retaining the marker and header.
+Confirm that failure returns to its page, then load an intact neighboring slot.

@@ -106,7 +106,7 @@ std::int32_t CombatActionEffects::HandlePropertyTypeFour(
 
 std::int32_t CombatActionEffects::HandleStatDeltaThree(
     std::uint32_t action, std::uint32_t target,
-    ICombatActionEffectsRuntime& runtime) {
+    ICombatStatTransferRuntime& runtime) {
     return runtime.AddStat(target, 3u,
                            runtime.FloatToInt(ReadFloat(action + 20u,
                                                         runtime)));

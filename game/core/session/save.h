@@ -1,11 +1,13 @@
 #pragma once
+#include "core/saves/recovery_runtime.h"
 
-
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace pal4::portable {
 struct ChapterHost;
@@ -13,6 +15,25 @@ struct ChapterHost;
 enum class ChapterSaveOrigin { normal, item };
 bool CanSaveChapter(const ChapterHost&) noexcept;
 bool CanSaveChapterWithItem(const ChapterHost&) noexcept;
+// Game thread only. Observe caches a safe fallback in memory; only Save writes
+// a file. Reset at game/session boundaries, not when changing scenes.
+class ChapterRecovery final {
+public:
+    void Observe(ChapterHost&) noexcept;
+    void Checkpoint(ChapterHost&) noexcept;
+    bool Save(ChapterHost&,const std::filesystem::path& root) noexcept;
+    void Load(ChapterHost&,const std::filesystem::path& root);
+    void Reset() noexcept { *this=ChapterRecovery{}; }
+private:
+    std::chrono::steady_clock::time_point next_{};
+    std::uint64_t generation_{};
+    struct CheckpointData {
+        std::vector<std::byte> archive;
+        RecoveryRuntime runtime;
+    };
+    static CheckpointData Capture(ChapterHost&);
+    CheckpointData fallback_;
+};
 struct ChapterSavePointPresentation {
     std::function<void()> open;
     std::function<bool()> visible;

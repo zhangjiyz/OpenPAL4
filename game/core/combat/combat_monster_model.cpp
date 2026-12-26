@@ -146,7 +146,7 @@ std::int32_t CombatMonsterModel::CurrentStat(std::uint32_t index) const {
 }
 std::int32_t CombatMonsterModel::SetCurrentStat(std::uint32_t index,std::int32_t value) {
     if(!impl_->stats)throw std::logic_error("Combat monster stats not bound");
-    if(index!=7u && index!=8u && index!=9u)
+    if(index!=3u && index!=7u && index!=8u && index!=9u)
         throw std::out_of_range("unsupported Combat monster current-stat update");
     return impl_->stats->SetCurrentStat(index,value);
 }

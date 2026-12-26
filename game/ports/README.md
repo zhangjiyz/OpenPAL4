@@ -5,6 +5,17 @@ Windows、Switch、Android、桌面 Linux、iOS 和 macOS 使用共享 SDL 游�
 [Windows VK](windows_vulkan/README.md)、[Switch VK](switch/README.md)、
 [Android VK](android/README.md)、[桌面 Linux VK](linux/README.md)、[iOS](ios/README.md) 和 [macOS](macos/README.md)。[R36S（ArkOS）](../../docs/history/linux/README_中文.md)的 Vulkan 入口仍待实现。路线职责与依赖见[项目架构](../../docs/ARCHITECTURE.md)及[构建说明](../../docs/BUILDING.md)。
 
+## VK 渲染距离
+
+在 **设置 → 显示 → 渲染距离** 选择 1× 到 8× 的整数倍，应用后立即生效。
+默认 1× 保持原版。倍率乘在 **设置 → 游戏 → 场景视距** 的基础值上：
+近为 1200，远为 1800；例如 2× 时，按距离裁剪的树木等物件分别在 2400 和 3600 处消失。
+原有的 50 单位渐隐区随裁剪边界移动。倍率不改变镜头位置、碰撞和交互距离，
+也不强制开启剧情已关闭的距离裁剪。高倍率可能降低帧率。
+
+该选项按设备保存，不写入游戏存档。Android 启动器和游戏共用此设置；
+其他 VK 平台使用 `pal4-render.cfg`，旧配置缺少倍率时按 1× 处理。
+
 ## VK 增强功能：野外遇怪后续播场景音乐
 
 Windows、Android 和 Switch 在游戏主菜单的 **设置 → 游戏** 中开启该项并应用，

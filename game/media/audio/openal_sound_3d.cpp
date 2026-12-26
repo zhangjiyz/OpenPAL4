@@ -73,8 +73,9 @@ OpenAlSound3d::OpenAlSound3d(OpenAlDistanceModel model,Result result,OpenAlLoopb
 }
 void OpenAlSound3d::RenderLoopback(std::int16_t* output,int frames) noexcept{impl_->render_samples(impl_->device,output,frames);}
 OpenAlSound3d::~OpenAlSound3d()=default;
-void OpenAlSound3d::SetListener(const std::array<float,3>& p,const std::array<float,3>& f,const std::array<float,3>& u){
-    Require(Finite(p)&&Finite(f)&&Finite(u),"invalid OpenAL listener");impl_->Current();const ALfloat orientation[]{f[0],f[1],f[2],u[0],u[1],u[2]};alListener3f(AL_POSITION,p[0],p[1],p[2]);alListenerfv(AL_ORIENTATION,orientation);CheckAl();
+void OpenAlSound3d::SetListener(const std::array<float,3>& p,const std::array<float,3>& f,const std::array<float,3>& u,float gain){
+    Require(std::isfinite(gain) && gain>=0.f,"invalid OpenAL listener gain");
+    Require(Finite(p)&&Finite(f)&&Finite(u),"invalid OpenAL listener");impl_->Current();const ALfloat orientation[]{f[0],f[1],f[2],u[0],u[1],u[2]};alListener3f(AL_POSITION,p[0],p[1],p[2]);alListenerfv(AL_ORIENTATION,orientation);alListenerf(AL_GAIN,gain);CheckAl();
 }
 void OpenAlSound3d::SetListenerPosition(const std::array<float,3>& position){
     Require(Finite(position),"invalid OpenAL listener position");impl_->Current();

@@ -2,8 +2,6 @@ package org.pal4.port;
 
 import android.animation.ValueAnimator;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -16,9 +14,7 @@ import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.method.LinkMovementMethod;
 import android.text.style.RelativeSizeSpan;
-import android.text.util.Linkify;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,7 +34,6 @@ import android.widget.Spinner;
 import android.widget.ArrayAdapter;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
@@ -52,15 +47,21 @@ import static org.pal4.port.LauncherUi.*;
 
 /** Android native layout using the shared launcher theme, card order and copy. */
 final class AndroidLauncherView extends LinearLayout {
-    private static final String PORT_VERSION = "Android(" + BuildConfig.VERSION_NAME + ")";
+    private static final String PORT_VERSION = "Android  " + BuildConfig.VERSION_NAME;
 
-    final Button play, importData, importSaves, exit;
-    private final TextView status, operation;
+    final Button resumeGame, play, exit;
+    final LauncherDataButton importData;
+    private final Button storageButton;
+    private String selectedVolume;
+    private long internalBytes, sdBytes;
+    private final TextView operation;
+    private final LinearLayout feedback;
     private final ProgressBar importProgress;
     final View updateIcon;
     private final AndroidThemeButton themeToggle;
     private final Set<AlertDialog> openDialogs = new HashSet<>();
     private Palette colors;
+    Palette palette() { return colors; }
     private boolean light;
     private final LinearLayout crashPanel;
     private final TextView crashStatus;
@@ -71,8 +72,8 @@ final class AndroidLauncherView extends LinearLayout {
     private ValueAnimator crashPulse;
     private boolean crashPending;
 
-    AndroidLauncherView(Context context, int mode, boolean systemLight, Runnable onPlay,
-                        Runnable onSettings, Runnable onImport, Runnable onSaves, Runnable onUpload,
+    AndroidLauncherView(Context context, int mode, boolean systemLight, Runnable onPlay, Runnable onResumeGame,
+                        Runnable onSettings, Runnable onImport, Consumer<String> onStorage, Runnable onUpload,
                         Runnable onUpdateDetails, Runnable onTheme, Runnable onExit) {
         super(context);
         colors = LauncherUi.palette(mode, systemLight);
@@ -103,14 +104,20 @@ final class AndroidLauncherView extends LinearLayout {
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         heading.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        TextView version = label(PORT_VERSION, 14, palette -> palette.MUTED);
-        version.setGravity(Gravity.END);
+        TextView version = label("Core  " + BuildConfig.CORE_VERSION + "\n" + PORT_VERSION,
+            13, palette -> palette.MUTED);
+        version.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        version.setLineSpacing(dp(1), 1);
         heading.addView(version, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        storageButton = storageSelector(onStorage);
+        LinearLayout.LayoutParams storageParams = new LayoutParams(WRAP_CONTENT, dp(48));
+        storageParams.setMarginStart(dp(10));
+        heading.addView(storageButton, storageParams);
         themeToggle = new AndroidThemeButton(context);
-        themeToggle.setMode(mode);
+        themeToggle.setMode(mode, systemLight);
         styleButton(themeToggle, false);
         themeToggle.setOnClickListener(view -> onTheme.run());
-        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(dp(64), dp(48));
+        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(dp(48), dp(48));
         themeParams.setMarginStart(dp(8));
         heading.addView(themeToggle, themeParams);
         ImageButton update = new ImageButton(context);
@@ -139,25 +146,26 @@ final class AndroidLauncherView extends LinearLayout {
         append(content, heading, 0);
         append(content, label(DISCLAIMER, 14, palette -> palette.MUTED), 3);
 
+        resumeGame = button("继续游戏", "恢复最近一次切到后台时保存的进度", true, onResumeGame);
+        resumeGame.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_media_play, 0, 0, 0);
+        resumeGame.setCompoundDrawablePadding(dp(10));
+        resumeGame.setVisibility(GONE);
+        append(content, resumeGame, 14);
         play = card(0, onPlay);
         Button settings = card(1, onSettings);
-        importData = card(2, onImport);
-        importSaves = card(3, onSaves);
+        importData = new LauncherDataButton(this, onImport);
         append(content, row(COLUMN_GAP / 2, play, settings), 14);
-        append(content, row(COLUMN_GAP / 2, importData, importSaves), ROW_GAP / 2);
+        append(content, importData, ROW_GAP / 2);
 
-        LinearLayout feedback = column();
+        feedback = column();
         bindPalette(feedback, () -> feedback.setBackground(panel(colors.PANEL, colors.BORDER, 1)));
         feedback.setPadding(dp(14), dp(8), dp(14), dp(8));
-        status = label("", 14, palette -> palette.TEXT);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         operation = label("", 14, palette -> palette.MUTED);
         operation.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         feedback.addView(operation);
         importProgress = progressBar();
         append(feedback, importProgress, 4);
-        feedback.addView(status);
-        append(content, feedback, 12);
+        append(content, feedback, 10);
 
         // Urgent crash feedback remains visible even when the body must scroll.
         LinearLayout footer = column();
@@ -195,12 +203,34 @@ final class AndroidLauncherView extends LinearLayout {
         append(footer, row(FOOTER_GAP / 2, about, help, exit), 8);
     }
 
-    void renderData(String dataStatus, String message, Integer percent) {
+    private Button storageSelector(Consumer<String> change) {
+        Button button = button("", "", false, () ->
+            new ImportGuide(this, selectedVolume, internalBytes, sdBytes).chooseStorage(change));
+        button.setGravity(Gravity.CENTER);
+        button.setTextSize(14);
+        button.setPadding(dp(10), 0, dp(10), 0);
+        return button;
+    }
+
+    void renderStorage(String selected, long internal, long sd, boolean enabled) {
+        selectedVolume = selected;
+        internalBytes = internal;
+        sdBytes = sd;
+        storageButton.setEnabled(enabled);
+        String text = "存储：" + GameDataDirectory.label(selected) + "  ▾";
+        if (!text.contentEquals(storageButton.getText())) storageButton.setText(text);
+    }
+
+    void showImportOptions(Consumer<ImportGuide.Choice> accept, Consumer<String> export) {
+        new ImportGuide(this, selectedVolume, internalBytes, sdBytes).showImport(accept, export);
+    }
+
+    void renderData(String dataError, String message, Integer percent, String exportStorage) {
         boolean starting = percent != null && importProgress.getVisibility() != VISIBLE;
+        importData.render(exportStorage != null ? exportStorage : selectedVolume, dataError, percent, exportStorage != null);
+        feedback.setVisibility(message.isEmpty() && percent == null ? GONE : VISIBLE);
         operation.setText(message);
         operation.setVisibility(message.isEmpty() ? GONE : VISIBLE);
-        status.setText(dataStatus);
-        status.setVisibility(percent == null ? VISIBLE : GONE);
         importProgress.setVisibility(percent == null ? GONE : VISIBLE);
         if (percent == null) return;
         importProgress.setIndeterminate(percent < 0);
@@ -210,9 +240,9 @@ final class AndroidLauncherView extends LinearLayout {
             new android.graphics.Rect(0, 0, importProgress.getWidth(), importProgress.getHeight())));
     }
 
-    void showImportFailure(String reason) {
+    void showDataFailure(String title, String reason) {
         TextView description = label(reason, 15, palette -> palette.TEXT);
-        showDialog(dialogBuilder("导入未完成").setView(dialogText(description))
+        showDialog(dialogBuilder(title).setView(dialogText(description))
             .setPositiveButton("知道了", null).create(), null);
     }
 
@@ -227,7 +257,7 @@ final class AndroidLauncherView extends LinearLayout {
     }
 
     void setLauncherTheme(int mode, boolean systemLight) {
-        themeToggle.setMode(mode);
+        themeToggle.setMode(mode, systemLight);
         Palette next = LauncherUi.palette(mode, systemLight);
         if (colors == next) return;
         stopPulse();
@@ -238,7 +268,7 @@ final class AndroidLauncherView extends LinearLayout {
         updatePulse();
     }
 
-    private void bindPalette(View view, Runnable tint) {
+    void bindPalette(View view, Runnable tint) {
         view.setTag(R.id.pal4_launcher_palette, tint);
         tint.run();
     }
@@ -350,8 +380,8 @@ final class AndroidLauncherView extends LinearLayout {
     }
 
     interface SaveDisplaySettings {
-        void save(boolean fps, boolean graph, boolean debug, boolean tilt, boolean mobile, int samples,
-                  int fpsLimit, int anisotropy);
+        void save(boolean fps, boolean graph, boolean debug, boolean tilt, boolean mobile, boolean forcePad, int samples,
+                  int fpsLimit, int anisotropy, int renderDistance);
     }
 
     private ProgressBar progressBar() {
@@ -439,7 +469,9 @@ final class AndroidLauncherView extends LinearLayout {
         return new UpdateDialog(dialog, downloadStatus, progress);
     }
 
-    void showDisplaySettings(boolean showFps, boolean showGraph, boolean debugMenu, boolean combatTilt, boolean mobileUi, int samples, int mask, int fpsLimit, int anisotropy, SaveDisplaySettings save) {
+    void showDisplaySettings(boolean showFps, boolean showGraph, boolean debugMenu, boolean combatTilt,
+                             boolean mobileUi, boolean forceVirtualPad, int samples, int mask, int fpsLimit,
+                             int anisotropy, int renderDistance, SaveDisplaySettings save) {
         Context context = getContext();
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column();
@@ -454,6 +486,9 @@ final class AndroidLauncherView extends LinearLayout {
         append(content, mobile, 0);
         append(content, label("加粗游戏文字，扩大按钮和滑条的触摸范围。下次启动游戏时生效。",
             14, palette -> palette.MUTED), 0);
+        CheckBox forcePad = checkBox("强制开启虚拟按键", forceVirtualPad);
+        append(content, forcePad, 0);
+        append(content, label("连接手柄时仍显示虚拟按键，可同时使用触屏和手柄。", 14, palette -> palette.MUTED), 0);
         CheckBox tilt = checkBox("陀螺仪切换战斗目标", combatTilt);
         append(content, tilt, 0);
         append(content, label("选目标时左右倾斜手机，回正后可再次切换。仍需手动确认。",
@@ -483,6 +518,8 @@ final class AndroidLauncherView extends LinearLayout {
             RenderSettings.fpsIndex(fpsLimit));
         Spinner filtering = settingsChoice(content, "各向异性过滤", new String[]{"关闭", "2×", "4×", "8×", "16×"},
             RenderSettings.anisotropyIndex(anisotropy));
+        Spinner distance = settingsChoice(content, "渲染距离", new String[]{"1×", "2×", "3×", "4×", "5×", "6×", "7×", "8×"},
+            RenderSettings.distanceIndex(renderDistance));
         append(content, label("下次启动游戏时生效。实际帧率受屏幕和系统限制，过滤倍数按设备能力调整。",
             14, palette -> palette.MUTED), 2);
         AlertDialog dialog = dialogBuilder(SETTINGS).setView(scroll)
@@ -490,8 +527,10 @@ final class AndroidLauncherView extends LinearLayout {
             .setPositiveButton("确定", (window, which) -> {
                 View selected = choices.findViewById(choices.getCheckedRadioButtonId());
                 savePlatform.run();
-                save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), tilt.isChecked(), mobile.isChecked(), (Integer)selected.getTag(),
-                    RenderSettings.fpsAt(limits.getSelectedItemPosition()), RenderSettings.anisotropyAt(filtering.getSelectedItemPosition()));
+                save.save(fps.isChecked(), graph.isChecked(), debug.isChecked(), tilt.isChecked(), mobile.isChecked(),
+                    forcePad.isChecked(), (Integer)selected.getTag(),
+                    RenderSettings.fpsAt(limits.getSelectedItemPosition()), RenderSettings.anisotropyAt(filtering.getSelectedItemPosition()),
+                    RenderSettings.distanceAt(distance.getSelectedItemPosition()));
             }).create();
         showDialog(dialog, null);
     }
@@ -514,7 +553,7 @@ final class AndroidLauncherView extends LinearLayout {
         return spinner;
     }
 
-    private CheckBox checkBox(String text, boolean checked) {
+    CheckBox checkBox(String text, boolean checked) {
         CheckBox box = new CheckBox(getContext());
         box.setText(text);
         box.setChecked(checked);
@@ -542,7 +581,7 @@ final class AndroidLauncherView extends LinearLayout {
         return layout;
     }
 
-    private TextView label(String text, int size, ToIntFunction<Palette> color) {
+    TextView label(String text, int size, ToIntFunction<Palette> color) {
         TextView view = new TextView(getContext());
         view.setText(text);
         view.setTextSize(size);
@@ -584,7 +623,7 @@ final class AndroidLauncherView extends LinearLayout {
         return button;
     }
 
-    private Button button(String title, String subtitle, boolean primary, Runnable click) {
+    Button button(String title, String subtitle, boolean primary, Runnable click) {
         Button button = new Button(getContext());
         button.setAllCaps(false);
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -609,72 +648,54 @@ final class AndroidLauncherView extends LinearLayout {
                     {android.R.attr.state_focused}, {}},
                 new int[]{colors.MUTED, colors.ON_HOVER, colors.ON_HOVER,
                     primary ? colors.ON_PRIMARY : colors.TEXT}));
+            if (primary) button.setCompoundDrawableTintList(button.getTextColors());
             button.setBackground(buttonBackground(
                 panel(primary ? colors.PRIMARY : colors.PANEL, colors.BORDER, 1),
-                panel(colors.HOVER, colors.ACCENT, 2), colors.ACCENT));
+                panel(colors.HOVER, colors.ACCENT, 2), colors.ACCENT, button instanceof AndroidThemeButton));
         });
     }
 
-    private RippleDrawable buttonBackground(GradientDrawable resting, GradientDrawable focused, int accent) {
+    RippleDrawable buttonBackground(GradientDrawable resting, GradientDrawable focused, int accent) {
+        return buttonBackground(resting, focused, accent, false);
+    }
+
+    private RippleDrawable buttonBackground(GradientDrawable resting, GradientDrawable focused, int accent, boolean round) {
+        GradientDrawable disabled = panel(colors.BACKGROUND, colors.BORDER, 1);
+        GradientDrawable pressed = panel(colors.PRESSED, accent, 1);
+        if (round) {
+            for (GradientDrawable shape : new GradientDrawable[]{disabled, pressed, focused, resting})
+                shape.setShape(GradientDrawable.OVAL);
+        }
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled}, panel(colors.BACKGROUND, colors.BORDER, 1));
-        states.addState(new int[]{android.R.attr.state_pressed}, panel(colors.PRESSED, accent, 1));
+        states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[]{}, resting);
         return new RippleDrawable(ripple(), states, null);
     }
 
+    private static String importHint(String reason) {
+        return reason.startsWith("尚未导入游戏数据") ? "尚未导入游戏数据，请打开「数据与存档」。" : reason;
+    }
+
     void showHelp(String missing, Runnable onImport) {
         boolean needsData = !missing.isEmpty();
-        TextView description = label(needsData ? missing + "\n\n" + HELP : HELP, 15, palette -> palette.TEXT);
+        String direct = (BuildConfig.STEAM_DATA
+            ? "选择「游戏数据 → 从 Steam 下载」，登录拥有本游戏的账号。已安装数据校验通过会跳过下载；首次安装建议预留 7 GB。\n" : "")
+            + "选择「仅存档 → Steam 云存档」可单独下载存档，默认跳过已有槽位。";
+        String help = "打开「数据与存档」，先选存储位置，再选导入内容和方式。首页顶部「存储」可切换位置，不会搬移或删除原有文件。\n\n"
+            + direct + "\n\n本地文件导入\n" + HELP.replace("「导入游戏数据」", "「数据与存档 → 游戏数据 → 本地导入」");
+        TextView description = label(needsData ? importHint(missing) + "\n\n" + help : help, 15, palette -> palette.TEXT);
         AlertDialog dialog = dialogBuilder(needsData ? "需要导入游戏数据" : HELP_LABEL)
             .setView(dialogText(description))
             .setNegativeButton("关闭", null)
-            .setPositiveButton(IMPORT_DATA, (window, which) -> onImport.run())
+            .setPositiveButton(LauncherDataButton.TITLE, (window, which) -> onImport.run())
             .create();
         showDialog(dialog, null);
     }
 
     private void showAbout() {
-        Context context = getContext();
-        String commit = BuildConfig.GIT_COMMIT;
-        String buildInfo = PORT_VERSION + " · 核心版本 " + BuildConfig.CORE_VERSION + "\n"
-            + BuildConfig.BUILD_DATE + " · "
-            + (commit.isEmpty() ? "Git 提交未知" : "Git " + commit);
-        TextView description = label(buildInfo + "\n\n" + ABOUT, 15, palette -> palette.TEXT);
-        Linkify.addLinks(description, Linkify.WEB_URLS);
-        description.setMovementMethod(LinkMovementMethod.getInstance());
-        AlertDialog dialog = dialogBuilder(ABOUT_LABEL)
-            .setView(dialogText(description))
-            .setNegativeButton("关闭", null)
-            .setNeutralButton("复制 QQ 群号", (window, which) -> {
-                ClipboardManager clipboard = context.getSystemService(ClipboardManager.class);
-                if (clipboard == null) return;
-                clipboard.setPrimaryClip(ClipData.newPlainText("OpenPAL4 QQ", QQ));
-                if (Build.VERSION.SDK_INT < 33) {
-                    Toast.makeText(context, "已复制 QQ 群号：" + QQ, Toast.LENGTH_SHORT).show();
-                }
-            }).create();
-        showDialog(dialog, null);
-    }
-
-    void showImportOptions(boolean savesOnly, Consumer<Boolean> onAccept) {
-        LinearLayout content = column();
-        content.setPadding(dp(22), dp(6), dp(22), dp(12));
-        String instructions = savesOnly
-            ? "请选择制作器生成的 .pal4save 存档包。默认跳过已有槽位，不改动游戏资源。"
-            : "请选择自己制作的 .pal4data 文件。若只需要游戏资源，保持下方选项关闭。";
-        append(content, label(instructions, 15, palette -> palette.TEXT), 0);
-        CheckBox option = checkBox(savesOnly ? "覆盖同编号存档（先备份旧档和预览图）"
-            : "同时导入数据包里的游戏存档（不会覆盖现有存档）", false);
-        append(content, option, 6);
-        ScrollView scroll = new ScrollView(getContext());
-        scroll.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        AlertDialog dialog = dialogBuilder(savesOnly ? IMPORT_SAVES : IMPORT_DATA)
-            .setView(scroll).setNegativeButton("取消", null)
-            .setPositiveButton("选择文件", (window, which) -> onAccept.accept(option.isChecked()))
-            .create();
-        showDialog(dialog, null);
+        new LauncherAbout(this).showAbout(PORT_VERSION);
     }
 
     private AlertDialog.Builder dialogBuilder(String title) {
@@ -687,7 +708,7 @@ final class AndroidLauncherView extends LinearLayout {
         return new AlertDialog.Builder(getContext(), theme).setCustomTitle(heading);
     }
 
-    private void showDialog(AlertDialog dialog, Runnable onDismiss) {
+    void showDialog(AlertDialog dialog, Runnable onDismiss) {
         dialog.setOnDismissListener(window -> {
             openDialogs.remove(dialog);
             if (onDismiss != null) onDismiss.run();
@@ -733,7 +754,7 @@ final class AndroidLauncherView extends LinearLayout {
         return ColorStateList.valueOf((colors.ACCENT & 0x00ffffff) | 0x30000000);
     }
 
-    private GradientDrawable panel(int fill, int edge, int stroke) {
+    GradientDrawable panel(int fill, int edge, int stroke) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(fill);
         drawable.setCornerRadius(dp(12));
@@ -741,7 +762,7 @@ final class AndroidLauncherView extends LinearLayout {
         return drawable;
     }
 
-    private int dp(int value) {
+    int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }

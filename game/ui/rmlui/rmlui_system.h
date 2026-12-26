@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace Rml { class Context; }
 namespace pal4::sdl_game {
@@ -62,6 +63,7 @@ public:
     virtual std::optional<std::int32_t> TakeSaveRequest() = 0;
     virtual bool ItemSaveActive() const = 0;
     virtual void RefreshStorage() = 0;
+    virtual void ShowSaveWarning(std::string_view text) = 0;
     virtual bool TakeQuitToTitleRequest() = 0;
     virtual void SetOptionsAudio(std::function<void(float,float)>) = 0;
     virtual std::array<float,2> SettingsButtonCenter(unsigned) = 0;

@@ -23,6 +23,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class AndroidUpdateClient {
     private static final String ORIGIN = "https://gitee.com/";
     private static final String INDEX_PATH = BuildConfig.UPDATE_INDEX_PATH;
+    private static final String HISTORY_PATH = "/raw/main/launcher/versions/android-notes.txt";
     private static final String SEGMENT = "[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}";
     private static final int MAX_INDEX_BYTES = 4096;
     private static final class NativeManifest {
@@ -63,7 +64,12 @@ final class AndroidUpdateClient {
 
     static UpdateInfo check() throws IOException {
         String repo = BuildConfig.GITEE_RELEASE_REPO;
-        return parseIndex(repo, text(openIndex(indexUrl(repo), repo), MAX_INDEX_BYTES));
+        UpdateInfo update = parseIndex(repo, text(openIndex(indexUrl(repo)), MAX_INDEX_BYTES));
+        String notes = AndroidUpdateNotes.forUpgrade(BuildConfig.VERSION_CODE, update.versionCode,
+            update.versionName, update.releaseNotes, () ->
+                text(openIndex(new URL(ORIGIN + repo + HISTORY_PATH)), 512 * 1024));
+        return new UpdateInfo(update.versionCode, update.versionName, update.fileName, update.size,
+            update.sha256, repo, update.downloadUrl, notes, update.coreVersion);
     }
 
     static URL indexUrl(String repo) throws IOException {
@@ -90,10 +96,14 @@ final class AndroidUpdateClient {
         }
     }
 
-    private static HttpsURLConnection openIndex(URL initial, String repo) throws IOException {
+    private static HttpsURLConnection openIndex(URL initial) throws IOException {
         URL url = initial;
         for (int redirects = 0; redirects <= 3; ++redirects) {
             HttpsURLConnection connection = connect(url);
+            if (initial.getPath().endsWith(HISTORY_PATH)) {
+                connection.setConnectTimeout(3000);
+                connection.setReadTimeout(4000);
+            }
             boolean handover = false;
             try {
                 int status = connection.getResponseCode();
@@ -103,7 +113,7 @@ final class AndroidUpdateClient {
                     String location = connection.getHeaderField("Location");
                     if (location == null) throw new IOException("更新清单重定向缺少目标。");
                     URL next = new URL(url, location);
-                    if (!trustedIndexRedirect(next, repo)) {
+                    if (!trustedRawRedirect(next, initial.getPath())) {
                         throw new IOException("更新清单重定向到不受信任的地址。");
                     }
                     url = next;
@@ -118,10 +128,14 @@ final class AndroidUpdateClient {
     }
 
     static boolean trustedIndexRedirect(URL url, String repo) {
+        return trustedRawRedirect(url, "/" + repo + INDEX_PATH);
+    }
+
+    private static boolean trustedRawRedirect(URL url, String expectedPath) {
         return "https".equals(url.getProtocol()) && url.getUserInfo() == null &&
             url.getRef() == null && (url.getPort() == -1 || url.getPort() == 443) &&
             "raw.giteeusercontent.com".equalsIgnoreCase(url.getHost()) &&
-            ("/" + repo + INDEX_PATH).equals(url.getPath());
+            expectedPath.equals(url.getPath());
     }
 
     private static String text(HttpsURLConnection connection, int maxBytes) throws IOException {

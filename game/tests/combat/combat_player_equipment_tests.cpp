@@ -84,9 +84,18 @@ int main(int argc,char** argv){
         Check(equipment.UnequipSlot(0,0) && scene.Slots()[0].equipment[0]==0 &&
               !equipment.IsEquipped(candidate) && equipment.Instances().size()==stock_size,
               "unequip did not preserve stock ownership");
+        const auto before_preview=scene.Slots()[0].combat_source.State().current;
+        const auto preview=equipment.PreviewStats(0,original_weapon);
+        Check(preview && preview->core[3]>before_preview[4] && !scene.Slots()[0].equipment[0] &&
+              scene.Slots()[0].combat_source.State().current==before_preview &&
+              equipment.Instances().size()==stock_size,"weapon preview missing or mutated the player");
         Check(equipment.EquipExisting(0,original_weapon).status==EquipmentSelectionStatus::allowed &&
               scene.Slots()[0].equipment[0]==original_weapon,
               "typed equip failed to restore the original weapon");
+        Check(!equipment.PreviewStats(0,original_weapon) &&
+              preview->core==scene.Slots()[0].progress.effective.core &&
+              preview->elements==scene.Slots()[0].progress.effective.elements,
+              "attribute preview differs from actual equipment refresh");
         Check(equipment.RemoveUnequipped(candidate) && !equipment.RemoveUnequipped(candidate) &&
               equipment.Instances().size()+1==stock_size && equipment.Seen(3501u) &&
               scene.Slots()[0].equipment[0]==original_weapon,

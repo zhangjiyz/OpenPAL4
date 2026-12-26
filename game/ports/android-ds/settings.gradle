@@ -1,6 +1,12 @@
 pluginManagement {
     repositories { google(); mavenCentral(); gradlePluginPortal() }
 }
+// Keep the Gradle 8.9 / AGP 8.7 native toolchain, but use D8 with Kotlin 2.2
+// metadata support for JavaSteam and its Android networking dependencies.
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools:r8:8.13.25' }
+}
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); mavenCentral() }

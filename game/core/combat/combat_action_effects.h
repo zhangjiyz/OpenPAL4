@@ -121,7 +121,7 @@ public:
     // IDA 0x5803b0.
     [[nodiscard]] static std::int32_t HandleStatDeltaThree(
         std::uint32_t action, std::uint32_t target,
-        ICombatActionEffectsRuntime& runtime);
+        ICombatStatTransferRuntime& runtime);
     // IDA 0x580510/0x580530/0x580550.
     [[nodiscard]] static std::int32_t HandlePropertyTypeZero(
         std::uint32_t action, std::uint32_t target,

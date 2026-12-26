@@ -23,6 +23,7 @@ struct PlayerActions::Impl final:pal4::IScriptPlayerActionRuntime,pal4::IScriptA
     std::array<std::optional<SceneObjectGraphicsRuntimeState>,4> resource_states;
     std::weak_ptr<PlayerGraphicsResume::Data> pending_resume;
     std::array<float,4> speeds{1,1,1,1};
+    Footstep footstep;
     std::function<void(std::uint32_t,bool)> equipment_visuals;
     std::unique_ptr<Handler> pending;std::vector<std::unique_ptr<Handler>> handlers;
     std::unique_ptr<EndHandler> pending_end;std::vector<std::unique_ptr<EndHandler>> end_handlers;
@@ -51,6 +52,7 @@ struct PlayerActions::Impl final:pal4::IScriptPlayerActionRuntime,pal4::IScriptA
             const auto& player=players.Slots()[index];
             auto consumer=pose_factory?pose_factory(index,*player.actor):ActorPoseConsumer{};
             playback=std::make_unique<ActorPlayback>(*player.actor,player.role.Text("RA_MODEL"),read,ActorMessageCallback{},false,ActorClipLoader{},std::move(consumer));
+            if(footstep)playback->BindFootsteps([this,index](unsigned foot){footstep(index,foot);});
             if(!player.animation.empty() && !playback->Select(player.animation))throw std::logic_error("current player action is missing from cache");
             playback->SetRestart(true);
         }
@@ -187,7 +189,7 @@ void PlayerGraphicsResume::CommitValidated()noexcept{
     s.pose_factory=std::move(d.future);s.graphics_suspended=false;s.resource_graphics_suspended=false;s.players.graphics_suspended_=false;
     s.pending_resume.reset();s.graphics_transition=false;d.owner=nullptr;d.validated=false;d.committed=true;
 }
-PlayerActions::PlayerActions(PlayerRoster& p,ActorMemberReader r,PlayerPoseConsumerFactory f):impl_(std::make_unique<Impl>(p,std::move(r),std::move(f))){}
+PlayerActions::PlayerActions(PlayerRoster& p,ActorMemberReader r,PlayerPoseConsumerFactory f,Footstep step):impl_(std::make_unique<Impl>(p,std::move(r),std::move(f))){impl_->footstep=std::move(step);}
 void PlayerActions::BindEquipmentVisuals(std::function<void(std::uint32_t,bool)> visuals){impl_->equipment_visuals=std::move(visuals);}
 PlayerActions::~PlayerActions(){if(auto pending=impl_->pending_resume.lock())pending->Abort();}
 bool PlayerActions::CanSuspendGraphics()const noexcept{

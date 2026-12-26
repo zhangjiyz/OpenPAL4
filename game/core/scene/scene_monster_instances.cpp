@@ -108,6 +108,9 @@ SceneMonsterInstances::SceneMonsterInstances(std::uint64_t generation,std::span<
         auto consumer=pose_factory?pose_factory({generation,static_cast<std::uint32_t>(s.instances.size())},model->second.actor):ActorPoseConsumer{};
         Require(!pose_factory||bool(consumer),"monster pose factory returned no consumer");
         instance.playback=std::make_unique<ActorPlayback>(model->second.actor,record.resource,read,ActorMessageCallback{},false,ActorClipLoader{},std::move(consumer));
+        // LoadData (0x669539) sets +0x44 before any behavior runs. Pursuit
+        // keeps the current Z02/C03 rather than reselecting it at clip end.
+        instance.playback->SetRestart(true);
         instance.root_required=bool(root_factory);
         if(root_factory){instance.root=root_factory({generation,static_cast<std::uint32_t>(s.instances.size())},model->second.actor);Require(bool(instance.root),"monster root factory returned no consumer");}
         // 不猜测行为选择的初始动作；尚未选择时沿用ActorPlayback原绑定姿态。

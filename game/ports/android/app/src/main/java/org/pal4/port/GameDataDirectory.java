@@ -8,29 +8,46 @@ import java.io.File;
 final class GameDataDirectory {
     private GameDataDirectory() {}
 
+    static final String INTERNAL = "internal";
+    static final String SD = "sd";
+
+    static String label(String location) {
+        return SD.equals(location) ? "SD 卡" : "内部存储";
+    }
+
     static String selectedLocation(Context context,String requested) {
         return requested==null
-            ?context.getSharedPreferences("game_storage",Context.MODE_PRIVATE).getString("location","internal")
+            ?context.getSharedPreferences("game_storage",Context.MODE_PRIVATE).getString("location",INTERNAL)
             :requested;
     }
 
     // Resolve the PAL4 root without creating any gamedata or changing storage preferences.
     static File root(Context context,String requested) {
         String location=selectedLocation(context,requested);
-        if(!"internal".equals(location) && !"sd".equals(location))
+        if(!INTERNAL.equals(location) && !SD.equals(location))
             throw new IllegalArgumentException("未知游戏资源位置");
         File base=null;
-        if("internal".equals(location))base=context.getExternalFilesDir(null);
+        if(INTERNAL.equals(location))base=context.getExternalFilesDir(null);
         else for(File candidate:context.getExternalFilesDirs(null)) {
             if(candidate!=null && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(candidate))
                 && Environment.isExternalStorageRemovable(candidate)) { base=candidate;break; }
         }
         if(base==null || !Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(base)))
-            throw new IllegalStateException("sd".equals(location)?"SD 卡未插入或不可写，请插入 SD 卡或选择内部存储。":"内部存储不可用。");
+            throw new IllegalStateException(SD.equals(location)?"SD 卡未插入或不可写，请插入 SD 卡或选择内部存储。":"内部存储不可用。");
         return new File(base,"PAL4");
     }
 
-    // Do not switch the next launch to an empty volume on a probe or failed import.
+    // Measure the app's volume, not PAL4 itself: the first import has no PAL4 directory yet.
+    static long availableBytes(Context context, String location) {
+        try {
+            File base = root(context, location).getParentFile();
+            return base != null && base.isDirectory() && base.canWrite() ? base.getUsableSpace() : -1L;
+        } catch (RuntimeException unavailable) {
+            return -1L;
+        }
+    }
+
+    // Only an explicit player choice or a successful import/launch may change the default.
     static void remember(Context context,String location) {
         if(location==null || location.equals(selectedLocation(context,null)))return;
         if(!context.getSharedPreferences("game_storage",Context.MODE_PRIVATE).edit().putString("location",location).commit())

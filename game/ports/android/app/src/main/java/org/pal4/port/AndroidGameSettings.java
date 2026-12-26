@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 final class AndroidGameSettings {
     static final String SHOW_FPS = "show_fps";
     static final String MOBILE_UI = "mobile_ui";
+    static final String FORCE_VIRTUAL_PAD = "force_virtual_pad";
     static final String COMBAT_TILT = "combat_tilt";
     static final String SHOW_FPS_GRAPH = "show_fps_graph";
     static final String DEBUG_MENU = "debug_menu";
@@ -14,6 +15,7 @@ final class AndroidGameSettings {
     static final String SAMPLE_MASK = "scene_sample_mask";
     static final String FPS_LIMIT = "fps_limit";
     static final String ANISOTROPY = "anisotropy";
+    static final String RENDER_DISTANCE = "render_distance";
 
     private AndroidGameSettings() {}
 
@@ -23,6 +25,10 @@ final class AndroidGameSettings {
 
     static boolean showFps(Context context) {
         return displaySettings(context).getBoolean(SHOW_FPS, false);
+    }
+
+    static boolean forceVirtualPad(Context context) {
+        return displaySettings(context).getBoolean(FORCE_VIRTUAL_PAD, false);
     }
 
     static boolean debugMenuEnabled(Context context) {
@@ -41,6 +47,10 @@ final class AndroidGameSettings {
 
     static int anisotropy(Context context) {
         return RenderSettings.anisotropy(displaySettings(context).getInt(ANISOTROPY, 1));
+    }
+
+    static int renderDistance(Context context) {
+        return RenderSettings.renderDistance(displaySettings(context).getInt(RENDER_DISTANCE, 1));
     }
 
     static void reportSceneSampleMask(Context context, int mask) {

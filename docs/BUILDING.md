@@ -71,9 +71,11 @@ has finished. Never replace a published build or force-push the branch.
 
 The lightweight compatibility tags `android-update` and `switch-update` serve
 `latest.json` to pre-migration clients. They start at Android 0.1.28/c29 and
-Switch 0.1.4. The publisher moves each alias once, after both hosts verify the
-first newer release using the new address. Old installations can upgrade via
-that bridge. Keep those packages available. Versioned release tags never move.
+Switch 0.1.4. After both hosts verify each Android release, the publisher also
+updates `android-update/latest.json` to the same APK as `updates/android.json`.
+Check both URLs on both hosts before retiring older APKs: legacy installations
+upgrade directly, without a bridge APK. Switch moves once to its first migration
+release; keep that package available. Versioned release tags never move.
 
 ### Switch releases
 

@@ -101,6 +101,10 @@ unsigned ActorController::ClassifyFloor(unsigned foot,std::string_view path) con
     if(foot>=floor_callbacks_.size() || !floor_callbacks_[foot])throw std::logic_error("controller floor callback is not registered");
     return floor_callbacks_[foot](path);
 }
+void ActorController::DispatchFootEffect(unsigned foot,std::string_view path,pal4::IActorControlFloorSoundRuntime& runtime){
+    const auto mode=ClassifyFloor(foot,path);
+    if(mode)pal4::PalActorControlFootEffect::Spawn(*original_,mode,runtime);
+}
 void ActorController::SetSceneMode(bool enabled){
     if(!Initialized())throw std::logic_error("controller scene mode before initialization");
     state_.input.event_mode=enabled?1u:0u;

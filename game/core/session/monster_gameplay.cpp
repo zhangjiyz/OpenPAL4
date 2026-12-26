@@ -91,7 +91,10 @@ struct ChapterMonsterGameplay::Impl {
                 [&]{host.scene_collision->InterruptEventTraversal();},
                 [&]{request.ClearStateNames();},[&]{return host.arena->description.world;},
                 [&](std::uint32_t manager,float elapsed){gameplay.DispatchCombatPositions(manager,elapsed);},
-                [&](std::uint32_t manager,std::int32_t mode){gameplay.InitializeCombat(manager,mode);},
+                [&](std::uint32_t manager,std::int32_t mode){
+                    if(host.recovery)host.recovery->Checkpoint(host);
+                    gameplay.InitializeCombat(manager,mode);
+                },
                 [&](std::uint32_t callback,bool entering,std::uint32_t previous){
                     if(!host.scene_events)throw std::logic_error("EVF collision fallback is not bound");
                     host.scene_events->OnCollision(callback,entering,previous);

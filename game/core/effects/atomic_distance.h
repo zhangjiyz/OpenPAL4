@@ -16,6 +16,7 @@ public:
     DistanceOptimization& operator=(const DistanceOptimization&)=delete;
     void SetEnabled(bool enabled);
     void SetScaleOption(std::uint32_t option);
+    void SetRenderMultiplier(unsigned multiplier);
     bool Enabled() const;
     float Threshold() const;
     void WriteReport(std::ostream& output) const;

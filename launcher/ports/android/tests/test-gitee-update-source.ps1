@@ -13,7 +13,7 @@ try {
     $client = Join-Path $src 'AndroidUpdateClient.java'
     $restart = Join-Path $src 'AndroidUpdateRestart.java'
     $test = Join-Path $PSScriptRoot 'AndroidUpdateGiteeContract.java'
-    $sources = @($buildConfig, $client, $restart, $test)
+    $sources = @($buildConfig, $client, "$src/AndroidUpdateNotes.java", $restart, $test)
     if ($NativeLibraryDir) {
         $storage = Join-Path $PSScriptRoot '../../../../game/ports/android/app/src/main/java/org/pal4/port/GameDataDirectory.java'
         $sources += @("$src/LauncherFlow.java", $storage, "$src/UserDataPackage.java",

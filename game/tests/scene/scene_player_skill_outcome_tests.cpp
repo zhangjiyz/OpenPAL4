@@ -25,6 +25,11 @@ private:
 };
 
 void VerifyRecoveries(const OriginalDatabaseCatalogs& database,CombatSkillSystemOwner& system) {
+    for(int id=5000;id<5030;++id){
+        const bool field_magic=id==5001 || id==5005 || id==5022 || id==5026;
+        if(CanUseSceneMagic(system,id)!=field_magic)
+            throw std::logic_error("Wrong original field Magic eligibility: "+std::to_string(id));
+    }
     unsigned supported=0;
     for(const auto& [id,item]:database.properties) {
         (void)id;
@@ -77,6 +82,43 @@ void VerifyRecoveries(const OriginalDatabaseCatalogs& database,CombatSkillSystem
            revived.words[145]!=1u || pal4::GameManagerPropertyAccess::Get162(revived)==3u)
             throw std::logic_error("Original revive failed: "+std::to_string(skill));
     }
+}
+
+void VerifyMagic(const OriginalDatabaseCatalogs& database,CombatSkillSystemOwner& system) {
+    const auto data=ReadOriginalPlayerData(database);
+    PlayerRoster roster;
+    roster.Prepare(data.roles,data.upgrades,[](std::string_view){
+        Actor actor;actor.frames.resize(1);actor.mesh.vertices.resize(1);return actor;
+    });
+    PlayerEquipment equipment(roster,data.equipment);
+    if(!equipment.ChangePartyMembership(1,true))throw std::logic_error("Cannot add magic target");
+    const auto& slots=roster.Slots();
+    for(unsigned i=0;i<2;++i){
+        auto progress=slots[i].progress;
+        progress.base.core[0]=progress.effective.core[0]=1000;
+        progress.base.core[2]=progress.effective.core[2]=200;
+        progress.hp=1;progress.mp=125;
+        auto source=slots[i].combat_source;
+        source.UpdateProgress(progress);
+        roster.ApplyCombatResult(i,std::move(source),slots[i].equipment,progress);
+    }
+    const auto inactive=slots[2].combat_source.State().current;
+    if(ApplySceneMagic(system,roster,5002,0,1,{}) || ApplySceneMagic(system,roster,5001,0,2,{}) ||
+       !ApplySceneMagic(system,roster,5001,0,1,{}) ||
+       slots[0].progress.hp!=1 || slots[0].progress.mp!=100 || slots[0].combat_source.State().current[60]!=100 ||
+       slots[1].progress.hp!=501 || slots[1].progress.mp!=125)
+        throw std::logic_error("Single-target Magic did not separate caster and recipient");
+    if(!ApplySceneMagic(system,roster,5005,0,1,{}) || slots[0].progress.hp!=801 ||
+       slots[0].progress.mp!=0 || slots[1].progress.hp!=1000 || slots[1].progress.mp!=125 ||
+       slots[2].combat_source.State().current!=inactive)
+        throw std::logic_error("Party Magic cost, membership or HP cap mismatch");
+    const auto index=system.Random().Index();
+    if(ApplySceneMagic(system,roster,5001,0,0,{}) || system.Random().Index()!=index ||
+       slots[0].progress.hp!=801 || slots[0].progress.mp!=0)
+        throw std::logic_error("Failed Magic cast changed vitals or RNG");
+    if(!ApplySceneMagic(system,roster,5026,1,1,{}) || slots[1].progress.mp!=85 ||
+       slots[1].combat_source.State().current[60]!=85)
+        throw std::logic_error("Self-target Magic did not retain the cost");
 }
 
 void VerifyCleansing(const OriginalDatabaseCatalogs& database,CombatSkillSystemOwner& system) {
@@ -145,6 +187,7 @@ int main(int argc, char** argv) try {
     pal4::RandomNumberGenerator random;
     CombatSkillSystemOwner system(data, random, argv[2], [] { return 123u; });
     VerifyRecoveries(database,system);
+    VerifyMagic(database,system);
     VerifyCleansing(database,system);
     ValueHost host;
     TestOriginalSceneOutcome7029(system, host);

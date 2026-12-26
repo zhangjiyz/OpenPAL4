@@ -96,6 +96,18 @@ struct RmlEquipmentPage::Impl {
         auto details=item?DescribeEquipment(host,item->snapshot):ItemDetails{};
         view->SetText("StaticDescription",details.description);
         view->SetText("StaticProperty",details.properties);
+        const auto projected=item?host.player_equipment->PreviewStats(role,item->sequence):std::nullopt;
+        const auto& current=host.players.Slots().at(role).combat_source.State().current;
+        for(unsigned i=0;i<10;++i){
+            const auto before=std::bit_cast<std::int32_t>(current[i<5?i+4:i+26]);
+            const auto after=projected?std::bit_cast<std::int32_t>(
+                i<5?projected->core[i+3]:projected->elements[i-5]):before;
+            const auto delta=std::int64_t(after)-before;
+            auto text=std::to_string(before);
+            if(delta>0)text+="+";
+            if(delta)text+=std::to_string(delta);
+            view->SetText("StaticAttr"+std::to_string(i+1),text);
+        }
         if(preview){
             if(item)preview(EquipmentPreviewSelection{item->sequence,item->snapshot.type,
                 std::move(details.model),std::move(details.texture)});
@@ -111,8 +123,6 @@ struct RmlEquipmentPage::Impl {
         view->SetVisible("BtnLeftArrow",count>1);view->SetVisible("BtnRightArrow",count>1);
         for(unsigned i=0;i<6;++i){const auto* item=Find(player.equipment[slot_order[i]]);const auto control="ImageRoleEquip"+std::to_string(i+1);
             view->SetText(control,item?EquipmentText(item->snapshot,"EA_NAME"):"");view->SetEnabled(control,item && i!=0);}
-        const auto& words=player.combat_source.State().current;
-        for(unsigned i=0;i<10;++i){const auto index=i<5?i+4:i+26;view->SetText("StaticAttr"+std::to_string(i+1),std::to_string(std::bit_cast<std::int32_t>(words[index])));}
     }
     void Populate(unsigned next){
         if(next>=6)throw std::out_of_range("Equipment category");category=next;

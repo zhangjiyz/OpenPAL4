@@ -70,6 +70,8 @@ public:
     std::uint32_t Acquire(std::uint32_t equipment);
     // UI selection uses an existing stock sequence, never an equipment ID.
     [[nodiscard]] EquipmentSelection EvaluateEquip(std::uint32_t player,std::uint32_t sequence) const;
+    // Recalculate on copies only: selecting a row must not install it or clamp live vitals.
+    [[nodiscard]] std::optional<PlayerStats> PreviewStats(std::uint32_t player,std::uint32_t sequence) const;
     [[nodiscard]] EquipmentSelection EquipExisting(std::uint32_t player,std::uint32_t sequence);
     // Returns false for an invalid player/slot or an empty slot.
     bool UnequipSlot(std::uint32_t player,std::uint32_t slot);
@@ -82,7 +84,7 @@ public:
     bool SetUnequippedStrengthenedStats(std::uint32_t sequence,const PlayerStats&,std::uint32_t potential);
     bool SetUnequippedEnchantment(std::uint32_t sequence,const EquipmentEnchantment&);
     // Borrowed scene services must remain valid until explicitly cleared.
-    void BindSceneRefresh(SceneRefresh refresh);
+    void BindSceneRefresh(SceneRefresh refresh,SceneRefresh preview={});
     bool Seen(std::uint32_t equipment)const;
     std::span<const std::uint32_t> Recent()const;
     void WriteReport(std::ostream& output) const;

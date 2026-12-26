@@ -322,25 +322,25 @@ struct RmlPlayerViews::Impl {
         summaries = std::move(next);
     }
 
+    bool LoadPromptVisible() const { return confirmation && confirmation->Presented(); }
+
     void ResolveConfirmation(bool yes) {
-        if (!pending) return;
+        if (!LoadPromptVisible()) return;
         const auto slot = std::exchange(pending, {});
         confirmation->SetPresented(false);
-        if (yes) accepted = slot;
+        if (yes && slot) accepted = slot;
     }
 
-    void SelectRow(int row) {
-        if (pending || row < 0 || row >= int(summaries.size())) return;
-        const auto& entry = summaries[static_cast<std::size_t>(row)];
-        if (!entry.header || !entry.error.empty()) return;
+    void PresentLoadPrompt(std::optional<std::int32_t> slot,std::string_view text) {
         if (!confirmation) {
             confirmation = rmlui::CreatePromptView(context, assets, reader, PromptKind::common,
                                                     [this] { return ++revision; });
-            confirmation->SetVisible(PromptControl::ok,false);
             confirmation->BindInput([this](bool key, std::uint32_t value) {
                 if (key) {
                     if (value == 28) ResolveConfirmation(confirmationYes);
                     else if (value == 1) ResolveConfirmation(false);
+                } else if (!pending) {
+                    if (value == static_cast<std::uint32_t>(PromptControl::ok)) ResolveConfirmation(false);
                 } else {
                     if (value == static_cast<std::uint32_t>(PromptControl::yes)) ResolveConfirmation(true);
                     else if (value == static_cast<std::uint32_t>(PromptControl::no)) ResolveConfirmation(false);
@@ -348,13 +348,23 @@ struct RmlPlayerViews::Impl {
             });
         }
         slots->PointerCancel();
-        confirmation->SetText(database->game_strings.at(229));
+        confirmation->SetVisible(PromptControl::ok,!slot);
+        confirmation->SetVisible(PromptControl::yes,slot.has_value());
+        confirmation->SetVisible(PromptControl::no,slot.has_value());
+        confirmation->SetText(text);
         portable::LayoutGamePrompt(*confirmation);
-        confirmationYes = true;
+        confirmationYes = slot.has_value();
         confirmation->SetPresented(true);
-        confirmation->SetSelected(PromptControl::yes,true);
+        confirmation->SetSelected(PromptControl::yes,confirmationYes);
         confirmation->SetSelected(PromptControl::no,false);
-        pending = entry.slot;
+        pending = slot;
+    }
+
+    void SelectRow(int row) {
+        if (LoadPromptVisible() || row < 0 || row >= int(summaries.size())) return;
+        const auto& entry = summaries[static_cast<std::size_t>(row)];
+        if (!entry.header || !entry.error.empty()) return;
+        PresentLoadPrompt(entry.slot,database->game_strings.at(229));
     }
 };
 
@@ -408,7 +418,7 @@ std::optional<std::int32_t> RmlSaveRows::Selected(int row) const {
 
 void RmlPlayerViews::DrawMenu(float elapsed) {
     auto& p = *impl_;
-    if (p.pending) p.confirmation->Draw(elapsed);
+    if (p.LoadPromptVisible()) p.confirmation->Draw(elapsed);
     else if (LoadMenuVisible()) p.slots->Draw(elapsed);
     else p.menu->Draw(elapsed);
 }
@@ -427,7 +437,7 @@ void RmlPlayerViews::ResumeMenu() {
 }
 void RmlPlayerViews::DismissMenu() {
     auto& p = *impl_;
-    if (p.pending) p.ResolveConfirmation(false);
+    if (p.LoadPromptVisible()) p.ResolveConfirmation(false);
     if (LoadMenuVisible()) p.slots->SetPresented(false);
     p.pageSource = {};
     SuspendMenu();
@@ -443,7 +453,7 @@ void RmlPlayerViews::OpenLoadMenu(std::int32_t initialSlot, SavePages source) {
         p.cards = std::make_unique<SaveCardData>(*p.database,*p.slots);
         p.slots->BindData(p.cards.get(),[](std::string_view text) { return std::string(text); });
         p.slots->BindInput([this](SlotListEvent event) {
-            if (impl_->pending) return;
+            if (impl_->LoadPromptVisible()) return;
             switch (event.kind) {
             case SlotListEvent::Kind::close: (void)BackFromLoadMenu(); break;
             case SlotListEvent::Kind::page: impl_->Populate(event.index); break;
@@ -466,9 +476,15 @@ void RmlPlayerViews::OpenLoadMenu(std::int32_t initialSlot, SavePages source) {
     }
 }
 
+void RmlPlayerViews::ShowLoadFailure(std::string_view message) {
+    if (!LoadMenuVisible()) throw std::logic_error("title load warning requires a visible list");
+    impl_->accepted.reset();
+    impl_->PresentLoadPrompt(std::nullopt,message);
+}
+
 bool RmlPlayerViews::BackFromLoadMenu() {
     auto& p = *impl_;
-    if (p.pending) { p.ResolveConfirmation(false); return true; }
+    if (p.LoadPromptVisible()) { p.ResolveConfirmation(false); return true; }
     if (!LoadMenuVisible()) return false;
     p.slots->SetPresented(false);
     p.pageSource = {};
@@ -479,7 +495,8 @@ bool RmlPlayerViews::LoadMenuVisible() const { return impl_->slots && impl_->slo
 TitleLoadObservation RmlPlayerViews::ObserveLoadMenu() const {
     TitleLoadObservation result;const auto& p=*impl_;
     result.visible=LoadMenuVisible();result.pending_slot=p.pending;
-    result.confirmation_visible=p.pending.has_value() && p.confirmation && p.confirmation->Presented();
+    result.confirmation_visible=p.pending.has_value() && p.LoadPromptVisible();
+    result.failure_visible=!p.pending && p.LoadPromptVisible();
     result.confirmation_yes=p.confirmationYes;
     if(result.visible){const auto state=p.slots->Snapshot();result.page=state.page;result.hover=state.hover;
         if(state.hover>=0 && state.hover<int(p.summaries.size())){
@@ -490,7 +507,7 @@ TitleLoadObservation RmlPlayerViews::ObserveLoadMenu() const {
 }
 void RmlPlayerViews::MoveMenuSelection(int delta) {
     auto& p = *impl_;
-    if (p.pending) return;
+    if (p.LoadPromptVisible()) return;
     if (LoadMenuVisible()) {
         const auto row = p.slots->Snapshot().hover;
         p.slots->SetHover(std::clamp(row+delta,0,int(SaveCatalog::slots_per_page)-1),true);
@@ -498,8 +515,8 @@ void RmlPlayerViews::MoveMenuSelection(int delta) {
 }
 void RmlPlayerViews::MoveLoadPage(int delta) {
     auto& p = *impl_;
-    if (p.pending) {
-        if (!delta) return;
+    if (p.LoadPromptVisible()) {
+        if (!p.pending || !delta) return;
         p.confirmationYes = delta < 0;
         p.confirmation->SetSelected(PromptControl::yes,p.confirmationYes);
         p.confirmation->SetSelected(PromptControl::no,!p.confirmationYes);
@@ -511,7 +528,7 @@ void RmlPlayerViews::MoveLoadPage(int delta) {
 }
 void RmlPlayerViews::ActivateMenuSelection() {
     auto& p = *impl_;
-    if (p.pending) p.ResolveConfirmation(p.confirmationYes);
+    if (p.LoadPromptVisible()) p.ResolveConfirmation(p.confirmationYes);
     else if (LoadMenuVisible()) p.SelectRow(p.slots->Snapshot().hover);
     else p.menu->ActivateSelection();
 }
@@ -519,30 +536,30 @@ std::optional<MainMenuAction> RmlPlayerViews::TakeMenuAction() { return impl_->m
 std::optional<std::int32_t> RmlPlayerViews::TakeLoadSlot() { return std::exchange(impl_->accepted,{}); }
 void RmlPlayerViews::MenuPointerMove(float x,float y) {
     auto& p = *impl_;
-    if (p.pending) p.confirmation->PointerMove(x,y);
+    if (p.LoadPromptVisible()) p.confirmation->PointerMove(x,y);
     else if (LoadMenuVisible()) p.slots->PointerMove(x,y);
     else p.menu->PointerMove(x,y);
 }
 void RmlPlayerViews::MenuPointerDown() {
     auto& p = *impl_;
-    if (p.pending) p.confirmation->PointerDown();
+    if (p.LoadPromptVisible()) p.confirmation->PointerDown();
     else if (LoadMenuVisible()) p.slots->PointerDown();
     else p.menu->PointerDown();
 }
 void RmlPlayerViews::MenuPointerUp() {
     auto& p = *impl_;
-    if (p.pending) p.confirmation->PointerUp();
+    if (p.LoadPromptVisible()) p.confirmation->PointerUp();
     else if (LoadMenuVisible()) p.slots->PointerUp();
     else p.menu->PointerUp();
 }
 void RmlPlayerViews::CancelMenuPointer() {
     auto& p = *impl_;
-    if (p.pending) p.confirmation->PointerCancel();
+    if (p.LoadPromptVisible()) p.confirmation->PointerCancel();
     else if (LoadMenuVisible()) p.slots->PointerCancel();
     else p.menu->PointerCancel();
 }
 void RmlPlayerViews::ScrollLoadMenu(float pixels) {
-    if (!impl_->pending && LoadMenuVisible()) impl_->slots->Scroll(pixels);
+    if (!impl_->LoadPromptVisible() && LoadMenuVisible()) impl_->slots->Scroll(pixels);
 }
 
 void RmlPlayerViews::PrepareDialogue() {

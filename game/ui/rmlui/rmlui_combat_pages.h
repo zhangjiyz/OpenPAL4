@@ -18,6 +18,7 @@ public:
     RmlCombatPages(Rml::Context&,const std::string& assets,portable::UiReader);
     ~RmlCombatPages();
     void Bind(Page,Input);
+    void BindFeedback(std::function<void(SoundEvent)>);
     // Dispatches the original Attack command through the live actor registry;
     // all other Action controls remain the caller's responsibility.
     void BindAction(portable::CombatCommandSelection&,portable::CombatActorRegistry&,
@@ -42,6 +43,7 @@ private:
     static std::size_t Index(Page);
     std::array<std::shared_ptr<portable::ControlPageView>,4> pages_;
     std::array<Input,4> inputs_;
+    std::function<void(SoundEvent)> feedback_;
     std::shared_ptr<portable::ControlPageView> modal_;
     std::optional<std::size_t> hovered_,captured_;
     std::optional<std::int32_t> monsterInfoRecord_;

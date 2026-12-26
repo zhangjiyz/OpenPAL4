@@ -7,6 +7,8 @@ namespace pal4::portable {
 struct ChapterHost;
 
 struct ChapterJumpAudio {
+    // Shared field audio lease. Coordinates supplied to the backend are already Z-flipped.
+    std::function<void(Point3,Point3,float)> field_listener;
     std::function<void(Point3)> listener;
     std::function<void(std::string_view,Point3,std::uint32_t,float,float)> spatial_sample;
 };

@@ -120,13 +120,13 @@ public:
         const PlayerDisplayMode active{current.width,current.height};if(std::find(modes_.begin(),modes_.end(),active)==modes_.end())modes_.insert(modes_.begin(),active);
         const bool reopening=open_;const auto old_tab=tab_;Hide();draft_=current;apply_.reset();close_=awaiting_=false;tab_=reopening?old_tab:0;selected_=0;
         const auto size=context_.GetDimensions();session_.Resize(size.x,size.y);session_.Open("player-settings",root_+"layouts/PlayerSettings.rml");open_=true;
-        // Installed UI packs may predate the extra two graphics controls.
+        // Installed UI packs may predate the extra graphics controls.
         // Only desktop layouts with four native display rows need more height.
-        if(display_owner_==DisplaySettingsOwnership::app &&
-           std::count_if(options_.begin(),options_.end(),[](const auto& o){return o.section=="Display";})>2){
+        const auto display_rows=std::count_if(options_.begin(),options_.end(),[](const auto& o){return o.section=="Display";});
+        if(display_owner_==DisplaySettingsOwnership::app && display_rows>2){
             if(auto* root=Find("SettingsRoot")){
-                root->SetProperty("top","55dp");
-                root->SetProperty("height","490dp");
+                root->SetProperty("top",display_rows>=4?"35dp":"55dp");
+                root->SetProperty("height",display_rows>=4?"530dp":"490dp");
             }
         }
         RenderTab();Status("");

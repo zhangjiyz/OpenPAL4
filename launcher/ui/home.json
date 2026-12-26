@@ -4,6 +4,13 @@
   "qq":"722274897",
   "github":"https://github.com/betesla/OpenPAL4",
   "gitee":"https://gitee.com/betesla/OpenPAL4",
+  "contributors":[
+    {"role":"主要作者","name":"北风7P","url":"https://space.bilibili.com/109801988"},
+    {"role":"iOS / macOS 移植作者","name":"掌机宇宙","url":"https://space.bilibili.com/269524810"},
+    {"role":"主要测试人员","name":"CV慕容承羿","url":"https://space.bilibili.com/7875127"}
+  ],
+  "portInvite":"正在招募鸿蒙等平台的移植开发者。想让 OpenPAL4 跑在更多设备上？欢迎加入 QQ 群！",
+  "licenseNote":"第三方许可：RmlUi、librw（MIT），miniLZO（GPL-2.0-or-later）等。",
   "upload":"上传崩溃记录",
   "aboutLabel":"关于",
   "helpLabel":"使用帮助",

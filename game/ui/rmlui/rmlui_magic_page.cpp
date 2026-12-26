@@ -1,4 +1,6 @@
 #include "rmlui_magic_page.h"
+#include "rmlui_property_browser.h"
+#include "rmlui_property_targets.h"
 #include "core/resources/gameplay_database.h"
 
 #include "../../app/sdl/magic_ui_catalog.h"
@@ -49,15 +51,20 @@ struct RmlMagicPage::Impl {
     ChapterMagicUiCatalog magic;
     ChapterStuntUiCatalog stunts;
     PlayerMagicLearning learning;
+    const SceneRecoveryActions& recovery;
+    RmlPropertyTargets& targets;
+    std::function<void(std::string_view)> warning;
+    std::array<bool,MagicWindowSkillCatalog::kVisibleLimit> castable{};
     std::vector<const MagicDbSkillRecord*> magicRows;
     std::vector<const MagicDbStuntRecord*> stuntRows;
     unsigned player{}, category{}, selectedRow{};
 
-    Impl(ChapterHost& owner, std::shared_ptr<ControlPageView> page, UiReader reader)
+    Impl(ChapterHost& owner, std::shared_ptr<ControlPageView> page, UiReader reader,
+         const SceneRecoveryActions& actions,RmlPropertyTargets& selector,std::function<void(std::string_view)> message)
         : host(owner), view(std::move(page)), assets(std::move(reader)),
           database(ReadGameplayDatabasePackage(host.game_data)),
           magic(database.combat_tables.at("Magic")), stunts(database.combat_tables.at("Stunt")),
-          learning(host.players) {
+          learning(host.players),recovery(actions),targets(selector),warning(std::move(message)) {
         view->BindInput([this](const auto& event) { Pointer(event); });
     }
 
@@ -135,12 +142,14 @@ struct RmlMagicPage::Impl {
             });
             const auto current = value == invested.end() ? 0 : std::bit_cast<std::int32_t>((*value)[1]);
             const auto learned = MagicWindowSkillCatalog::MeetsThreshold(current,record);
-            const auto action = MagicWindowSkillCatalog::ChooseAction(record,current,points.invested,points.remaining,false);
+            castable[row]=learned && recovery.supports_magic && recovery.cast &&
+                          recovery.supports_magic(std::bit_cast<std::int32_t>(record.key));
+            const auto action = MagicWindowSkillCatalog::ChooseAction(record,current,points.invested,points.remaining,castable[row]);
             const auto image = MagicWindowSkillCatalog::ButtonImages(learned);
             const auto sprite = [&](std::string_view name) {return ResolveTutorialImage(assets,"duihuakuang0",name);};
             view->SetButtonImages(button,{sprite(image.normal),sprite(image.highlight),sprite(image.disabled),sprite(image.pushed)});
             view->SetText(button,PointLabel(database.game_strings,action));
-            view->SetEnabled(button,action.enabled && !learned);
+            view->SetEnabled(button,action.enabled);
             view->SetText(name,magic.Name(record.name_address));
             Image(icon,"gy0",MagicWindowSkillCatalog::IconForKind(record.kind));
         }
@@ -189,8 +198,22 @@ struct RmlMagicPage::Impl {
         }
     }
 
-    void Learn(unsigned row) {
+    void Activate(unsigned row) {
         if (category == 0 || row >= magicRows.size() || !view->IsEnabled(Row("BtnMagicPoint",row))) return;
+        if(castable[row]){
+            Details(row);
+            targets.Open([this,record=magicRows[row]](unsigned target){
+                if(host.players.Slots().at(player).progress.mp<record->cast_cost){
+                    if(host.sound_services)(void)host.sound_services->PlayUiSound("wa05",1);
+                    warning(database.game_strings.at(0x6bu));
+                    return;
+                }
+                if(!recovery.cast(std::bit_cast<std::int32_t>(record->key),player,target))return;
+                if(host.sound_services)(void)host.sound_services->PlayUiSound("wd001",1);
+                targets.Refresh();
+            });
+            return;
+        }
         if (!learning.Learn(player,*magicRows[row])) return;
         if (host.sound_services) (void)host.sound_services->PlayUiSound("wa08",1);
         Refresh();
@@ -220,7 +243,7 @@ struct RmlMagicPage::Impl {
         if (key >= 2 && key <= 7) { ChangeCategory(key-2); return true; }
 
         switch (key) {
-        case 28: Learn(selectedRow); return true;
+        case 28: Activate(selectedRow); return true;
         case 200: Details(selectedRow == 0 ? 0 : selectedRow-1); return true;
         case 208: Details(selectedRow+1); return true;
         case 203: ChangePlayer(-1); return true;
@@ -247,18 +270,20 @@ struct RmlMagicPage::Impl {
             }
             if (category != 0 && event.kind == ControlPointerEvent::Kind::activate &&
                 event.control == Row("BtnMagicPoint",row)) {
-                Learn(row);
+                Activate(row);
                 return;
             }
         }
     }
 };
 
-RmlMagicPage::RmlMagicPage(ChapterHost& host, std::shared_ptr<ControlPageView> view, UiReader reader)
-    : impl_(std::make_unique<Impl>(host,std::move(view),std::move(reader))) {}
+RmlMagicPage::RmlMagicPage(ChapterHost& host, std::shared_ptr<ControlPageView> view, UiReader reader,
+                           const SceneRecoveryActions& actions,RmlPropertyTargets& targets,
+                           std::function<void(std::string_view)> warning)
+    : impl_(std::make_unique<Impl>(host,std::move(view),std::move(reader),actions,targets,std::move(warning))) {}
 RmlMagicPage::~RmlMagicPage() { impl_->view->BindInput({}); }
 void RmlMagicPage::Open() { impl_->Open(); }
-void RmlMagicPage::Close() { impl_->view->SetPresented(false); }
+void RmlMagicPage::Close() { impl_->targets.Close();impl_->view->SetPresented(false); }
 bool RmlMagicPage::Key(unsigned key) { return impl_->Key(key); }
 bool RmlMagicPage::CycleCategory(int direction) {
     if(!impl_->view->Presented() || (direction!=-1 && direction!=1))return false;

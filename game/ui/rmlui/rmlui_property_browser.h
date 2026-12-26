@@ -12,6 +12,8 @@ namespace pal4::sdl_game {
 struct SceneRecoveryActions {
     std::function<bool(std::int32_t skill)> supports;
     std::function<bool(std::int32_t skill, unsigned selected, bool whole_party)> apply;
+    std::function<bool(std::int32_t magic)> supports_magic;
+    std::function<bool(std::int32_t magic,unsigned caster,unsigned selected)> cast;
 };
 
 class RmlPropertyBrowser final {

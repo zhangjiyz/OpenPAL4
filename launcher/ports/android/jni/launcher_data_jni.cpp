@@ -137,9 +137,13 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_pal4_port_UserDataPackage_nativ
 
 extern "C" JNIEXPORT jintArray JNICALL Java_org_pal4_port_UserDataPackage_nativeInstall(
     JNIEnv *env, jclass type, jbyteArray directory, jobject input, jboolean savesOnly,
-    jboolean importOrOverwrite, jobject progress) {
+    jboolean importOrOverwrite, jobject progress, jbyteArray treeStage) {
     try {
-        const auto where = Locations(env, type, directory);
+        auto where = Locations(env, type, directory);
+        if (treeStage && !savesOnly) {
+            const auto path = Text(env, treeStage);
+            where.treeStage = fs::path(std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size()));
+        }
         ContentBuffer source(env, input);
         std::istream stream(&source);
         stream.exceptions(std::ios::badbit);
@@ -149,6 +153,12 @@ extern "C" JNIEXPORT jintArray JNICALL Java_org_pal4_port_UserDataPackage_native
             CheckJava(env);
             const auto update = env->GetMethodID(progressClass, "update", "(JJ)V");
             CheckJava(env);
+            const auto publishing = env->GetMethodID(progressClass, "publishing", "(II)V");
+            CheckJava(env);
+            where.publishing = [=](std::size_t done, std::size_t total) {
+                env->CallVoidMethod(progress, publishing, static_cast<jint>(done), static_cast<jint>(total));
+                CheckJava(env);
+            };
             callback = [=](std::uint64_t done, std::uint64_t total) {
                 env->CallVoidMethod(progress, update, static_cast<jlong>(done), static_cast<jlong>(total));
                 CheckJava(env);

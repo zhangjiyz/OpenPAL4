@@ -21,6 +21,7 @@ struct TitleLoadObservation {
     bool visible{},confirmation_visible{},confirmation_yes{};
     int page{},hover{-1};
     std::optional<std::int32_t> hovered_slot,pending_slot;
+    bool failure_visible{};
 };
 class RmlPlayerViews final {
 public:
@@ -37,6 +38,7 @@ public:
     void ResumeMenu();
     void DismissMenu();
     void OpenLoadMenu(std::int32_t initialSlot = -1, SavePages source = {});
+    void ShowLoadFailure(std::string_view message);
     bool BackFromLoadMenu();
     bool LoadMenuVisible() const;
     TitleLoadObservation ObserveLoadMenu() const;

@@ -28,6 +28,8 @@ public:
     RmlCombatFactory& operator=(const RmlCombatFactory&)=delete;
     bool SupportsSceneRecovery(std::int32_t skill) const;
     bool ApplySceneRecovery(std::int32_t skill,unsigned selected,bool whole_party);
+    bool SupportsSceneMagic(std::int32_t magic) const;
+    bool ApplySceneMagic(std::int32_t magic,unsigned caster,unsigned selected);
     std::unique_ptr<portable::IChapterCombatApplication> Create();
     void Retire(portable::IChapterCombatApplication&);
     void Tick(float elapsed,const std::function<void(std::uint32_t)>& observeEnd={});

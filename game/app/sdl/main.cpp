@@ -1,6 +1,7 @@
 #include "ui/game/dialog.h"
 #include "core/effects/frame_deferred.h"
 #include "launch_options.h"
+#include "manual_save_request.h"
 #include "pointer_viewport.h"
 #ifdef PAL4_VULKAN_MATERIAL_STUDY
 #include "material_review.h"
@@ -104,6 +105,9 @@
 #include <RmlUi/Core.h>
 #include "../combat/combat_pointer_dispatch.h"
 #include "sdl_gamepad.h"
+#ifdef __ANDROID__
+#include "android_gamepads.h"
+#endif
 #ifdef _WIN32
 #include "test_equipment_gamepad.h"
 #endif
@@ -339,6 +343,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             fragmentShader,uiAssets,(o.logs/"rmlui-game.log").string(),uiReader,renderPreferences);
         h.trace<<"display fps_limit="<<renderPreferences.frameRateLimit
                <<" anisotropy="<<renderPreferences.anisotropy
+               <<" render_distance="<<renderPreferences.renderDistance
                <<" active="<<vulkanPlatform->NativeHost().sceneAnisotropy()<<std::endl;
 #if defined(__ANDROID__) || defined(__APPLE__)
         pal4::vulkan::ConfigureMainSamples(vulkanPlatform->Backend().device(),o.samples,
@@ -544,8 +549,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             };
             // The menu owner closes the title document when a direct load or
             // NewGame starts; construct it even when no Logo background is needed.
-            auto menu=(!o.start && o.load_slot<0)?createMenu():std::make_unique<RmlChapterMenu>(rmlViews);
+            auto menu=(!o.start && o.load_slot<0 && !o.continue_background)?createMenu():std::make_unique<RmlChapterMenu>(rmlViews);
             if(menu)menu->MoveSelection(0);
+            const auto openTitleLoadList=[&](std::int32_t slot){
+                menu->OpenLoadWindow([root=o.save_root](unsigned page){return SaveCatalog(root).ReadPage(page);},
+                    [root=o.save_root](std::int32_t id){return root/"save"/(std::to_string(id)+".dat");},slot);
+            };
             std::unique_ptr<IntroductionPage> about;
             std::unique_ptr<RmlTitleCast> cast;
             std::unique_ptr<pal4::sdl_game::RmlTitleQuiz> quiz;
@@ -589,7 +598,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             playerOptions.ConfigureRendering(renderPreferences,[&](pal4::vulkan::RenderPreferences requested){
                 pal4::vulkan::SaveRenderPreferences(o.save_root,requested);
             });
-            if(host.OpenTitleSettingsAtStartup() && menu && !o.start && o.load_slot<0){
+#if defined(__ANDROID__) || defined(PAL4_IOS)
+            playerOptions.ConfigureVirtualPad(host.ForceVirtualPad(),[&host](bool value){host.SaveForceVirtualPad(value);});
+#endif
+            if(host.OpenTitleSettingsAtStartup() && menu && !o.start && o.load_slot<0 && !o.continue_background){
                 const auto current=settingsPlatform->Current();
                 playerSettings->Configure(settingsPlatform->Monitors(),playerOptions.Read());
                 menu->SuspendUi();playerSettings->Show(current,settingsPlatform->Modes(current.monitor));
@@ -615,7 +627,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 try{std::ifstream input(ResolveOriginalPath(o.data/"Music/p01-1.smp"),std::ios::binary);if(!input)throw std::runtime_error("menu music package missing");PackageReader p(input);MusicPlayback m;m.member="p01-1.mp3";m.loop=true;m.fade_in_seconds=3;menu_audio=std::make_unique<Audio>(MakeAudioBindings(h));menu_audio->PlayMusic(p.Read(m.member),m);}
                 catch(const std::exception& e){h.trace<<"menu audio: "<<e.what()<<std::endl;menu_audio.reset();}
             };
-            playMenuMusic();
+            if(!o.continue_background)playMenuMusic();
             const auto leaveVulkanGameOver=[&]{
                 if(vulkanGameOver && vulkanGameOver->Active())
                     h.application_states->CombatComposition().States().LeaveForShutdown(0u);
@@ -643,7 +655,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             std::unique_ptr<TestEquipmentGamepad> testEquipmentPad;
             if(o.test_equipment_gamepad)testEquipmentPad=std::make_unique<TestEquipmentGamepad>();
 #endif
+#ifdef __ANDROID__
+            AndroidGamepads controller;
+#else
             Controller controller;
+#endif
 #ifdef _WIN32
             if(testEquipmentPad){
                 if(!controller.OpenTestInstance(testEquipmentPad->Instance()))throw std::runtime_error("test virtual controller selection failed");
@@ -665,7 +681,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             if(!o.hidden)touchView.emplace(vulkanPlatform->UiContext());
             bool androidPadAttached=false;
             const auto refreshAndroidGamepad=[&]{
+#ifdef __ANDROID__
+                controller.Open();
+#else
                 if(!controller.Attached())controller.Open();
+#endif
                 const bool attached=controller.Attached();
                 if(attached!=androidPadAttached){
                     androidPadAttached=attached;
@@ -817,6 +837,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             std::filesystem::file_time_type lastWaypointInput{};
             std::uint64_t nextWaypointPoll{};
             bool running=true,started=false,previous_a=false,previous_b=false,previous_select=false,previous_start=false;
+            if(o.background_save)h.recovery=std::make_unique<ChapterRecovery>();
+            bool backgroundInactive{},backgroundSaved{};
+            const auto saveBackground=[&]{
+                if(started && h.recovery)backgroundSaved=h.recovery->Save(h,o.save_root);
+            };
             bool previous_up=false,previous_down=false,previous_left=false,previous_right=false;
             std::array<bool,4> previousSystemDirections{};
             int previous_direction{},menuHeldVertical{},menuHeldHorizontal{};
@@ -828,8 +853,15 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             auto previous=Ticks(),report=previous,begin=previous;unsigned frames{};float fps{};
             decltype(previous) longestFrameInterval{};
             const bool logRoutePerformance=o.profile_frames || o.test_departure_from_save || o.test_chapter_story;
+            const auto closeStorageOwners=[&]{
+                if(savePointOwner)savePointOwner->Close();
+                savePointOwner.reset();rmlSavePoint.reset();
+                if(rmlSystem)rmlSystem->Close();
+                rmlSystemViews=nullptr;rmlSystem.reset();
+            };
             const auto close_combat_after_failure=[&]{
-                try{if(rmlCombatBootstrap)rmlCombatBootstrap->Close();}
+                // SavePoint and System must leave before the shared state registry shuts down.
+                try{closeStorageOwners();if(rmlCombatBootstrap)rmlCombatBootstrap->Close();}
                 catch(const std::exception& cleanup){h.trace<<"secondary_combat_cleanup_failure="<<cleanup.what()<<std::endl;}
                 catch(...){h.trace<<"secondary_combat_cleanup_failure=non-standard exception"<<std::endl;}
             };
@@ -968,7 +1000,18 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 if(!menu){menu=createMenu();playMenuMusic();}
             };
             try{
-                if(o.start){menu_audio.reset();menu.reset();BeginNewGame(h);seedTestSession();media=createMedia();started=true;}
+                if(o.continue_background){
+                    menu.reset();
+                    try {
+                        h.recovery->Load(h,o.save_root);
+                        media=createMedia();started=true;
+                    } catch(const std::exception& error) {
+                        h.trace<<"background resume failed: "<<error.what()<<std::endl;
+                        StopGame(h);menu=createMenu();menu->MoveSelection(0);playMenuMusic();
+                        if(o.hidden)result=5;
+                    }
+                }
+                else if(o.start){menu_audio.reset();menu.reset();BeginNewGame(h);seedTestSession();media=createMedia();started=true;}
                 else if(o.load_slot>=0){menu_audio.reset();menu.reset();LoadChapterSave(h,o.save_root,o.load_slot);seedTestSession();media=createMedia();started=true;
                     if(o.test_loaded_story>=0 && h.game_globals[0]!=o.test_loaded_story)
                         throw std::logic_error("test checkpoint does not match the required story node");
@@ -1042,8 +1085,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         state.title=!started;
                         state.load=menu && menu->LoadWindowVisible();
                         if(state.title){
-                            if(state.load)state.page=menu->ObserveLoadWindow().confirmation_visible?
-                                "title_load_confirm":"title_load";
+                            if(state.load){
+                                const auto load=menu->ObserveLoadWindow();
+                                state.page=load.failure_visible?"title_load_failed":
+                                    load.confirmation_visible?"title_load_confirm":"title_load";
+                            }
                             else if(settingsMenuOpen)state.page="title_settings";
                             else if(pictureGallery)state.page="picture_gallery";
                             else if(movieGallery)state.page="movie_gallery";
@@ -1112,6 +1158,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             pal4::switch_game::TapEvents taps;
 #endif
             while(running && host.Poll(h.trace)){
+                if(h.recovery && host.ConsumeBackgroundSaveRequest())saveBackground();
                 profile::FrameScope frameProfile;
                 pal4::vulkan::SetVulkanReducedDetail(vulkanPlatform->Backend(),h.settings.ReduceDistantDetail());
                 // Camera projections track the output aspect while preserving
@@ -1478,6 +1525,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             [&](std::int32_t skill){return rmlCombatFactory && rmlCombatFactory->SupportsSceneRecovery(skill);},
                             [&](std::int32_t skill,unsigned selected,bool whole_party){
                                 return rmlCombatFactory && rmlCombatFactory->ApplySceneRecovery(skill,selected,whole_party);
+                            },
+                            [&](std::int32_t magic){return rmlCombatFactory && rmlCombatFactory->SupportsSceneMagic(magic);},
+                            [&](std::int32_t magic,unsigned caster,unsigned selected){
+                                return rmlCombatFactory && rmlCombatFactory->ApplySceneMagic(magic,caster,selected);
                             }});
                     rmlSystemViews=views.get();
                     rmlSystemViews->SetWorldBackground([&](float elapsed) {
@@ -1738,7 +1789,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 };
                 bool field_leader_key=false;
 #ifdef PAL4_ANDROID_DUAL_SCREEN
-                auto secondary = BeginSecondaryFrame(h,controller.Attached(),started ? rmlCombatFactory.get() : nullptr);
+                const bool usePhysicalPad = controller.Active() && !playerOptions.ForceVirtualPad();
+                auto secondary = BeginSecondaryFrame(h,usePhysicalPad,started ? rmlCombatFactory.get() : nullptr);
 #endif
                 int key_direction{},key_menu_horizontal{};
 #if defined(_WIN32)
@@ -2180,9 +2232,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     }
                 }
 #endif
-                rmlStore.SetGamepadHints(controller.Attached());
+                rmlStore.SetGamepadHints(controller.Active());
                 rmlStore.Sync();
                 rmlQuest.Sync();
+                const auto statusVisible=[&]{return h.status_windows &&
+                    (h.status_windows->Visible(1) || h.status_windows->Visible(2));};
+                bool statusModalInput=statusVisible();
 #if defined(__ANDROID__) || defined(__APPLE__)
                 bool manualCombatInput=false;
 #endif
@@ -2194,10 +2249,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 const auto configureTouch=[&]{
                     int width{},height{};
                     pal4::sdl_game::PointerSize(window,&width,&height);
-                    const bool virtualPad=touchView && !controller.Attached();
+                    const bool virtualPad=GamepadPolicy::ShowVirtualPad(touchView.has_value(),controller.Active(),playerOptions.ForceVirtualPad());
                     const auto corner=ui.SyncHudLayout(virtualPad ? HudLayoutMode::VirtualPad : HudLayoutMode::Classic);
                     host.ReserveHudCorner(corner.width,corner.height);
                     const bool field=virtualPad && started && h.arena && h.scene_ui.hud_visible &&
+                        !statusModalInput && !statusVisible() &&
                         h.application_states && h.application_states->CurrentStateId()==1u &&
                         h.controller.Initialized() && h.controller.State().enabled &&
                         !(rmlSystem && rmlSystem->Active()) && !(rmlHelpState && rmlHelpState->Active()) &&
@@ -2240,9 +2296,6 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     host.PresentMovieSkip(0);
                 }
 #endif
-                const auto statusVisible=[&]{return h.status_windows &&
-                    (h.status_windows->Visible(1) || h.status_windows->Visible(2));};
-                bool statusModalInput=statusVisible();
                 SDL_Event event;
 #ifdef __SWITCH__
                 taps.poll();
@@ -2254,6 +2307,29 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     taps.pop(event) ||
 #endif
                     SDL_PollEvent(&event)){
+                    if(h.recovery){
+                        if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERBACKGROUND){
+                            // onPause normally precedes SDL's pause. Do not save twice or
+                            // wait for a drawable surface to reappear to handle the request.
+                            if(host.ConsumeBackgroundSaveRequest() || !backgroundSaved)saveBackground();
+                            if(!backgroundInactive){
+                                backgroundInactive=true;
+                                if(media)media->Pause(true);
+                                if(menu_audio)menu_audio->Pause(true);
+                                if(jumpAudio)jumpAudio->Pause(true);
+                            }
+                        }else if(event.type==SDL_APP_DIDENTERFOREGROUND){
+                            backgroundInactive=backgroundSaved=false;
+                            if(media)media->Pause(false);
+                            if(menu_audio)menu_audio->Pause(false);
+                            if(jumpAudio)jumpAudio->Pause(false);
+                            previous=report=Ticks();
+                        }
+                    }
+#ifdef __ANDROID__
+                    if(event.type==SDL_CONTROLLERBUTTONDOWN || event.type==SDL_JOYBUTTONDOWN || event.type==SDL_JOYHATMOTION)
+                        controller.ObserveButton(event);
+#endif
 #ifdef PAL4_DESKTOP_MACOS
                     controllerTilt.Handle(event);
                     if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERFOREGROUND ||
@@ -2823,6 +2899,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     }
                 }
 #ifndef PAL4_DESKTOP_LINUX
+                if(backgroundInactive && running){SDL_Delay(16);continue;}
 #ifdef PAL4_IOS
                 if(!running)break;
                 if(iosInactive){SDL_Delay(16);continue;}
@@ -2831,7 +2908,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 if(feedback){
                     feedback->Tick();
                     if(feedback->IsOpen()){
-#ifdef PAL4_IOS
+#if defined(__ANDROID__) || defined(PAL4_IOS)
                         cancelTouchJump();
                         touchControls.Cancel();
 #endif
@@ -2866,13 +2943,42 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
                 }
 #endif
-                if(savePointOwner && savePointOwner->Active() && savePointRequest){const auto slot=*savePointRequest;savePointRequest.reset();SaveChapter(h,o.save_root,slot,EncodeSaveThumbnail(presenter.LatestSceneRgba()));rmlSavePoint->Refresh(slot);h.trace<<"SavePoint saved slot="<<slot<<std::endl;if(o.test_save_point_slot>=0){if(slot!=o.test_save_point_slot)throw std::runtime_error("test SavePoint saved wrong slot");testSavePointPhase=4;}}
+                const auto manualSave=[&](std::int32_t slot,bool atPoint){
+                    const auto origin=!atPoint && rmlSystemViews->ItemSaveActive()?ChapterSaveOrigin::item:ChapterSaveOrigin::normal;
+                    const auto saved=RunManualSave(
+                        [&]{return EncodeSaveThumbnail(presenter.LatestSceneRgba());},
+                        [&](const auto& thumbnail){SaveChapter(h,o.save_root,slot,thumbnail,origin);},
+                        [&]{if(atPoint)rmlSavePoint->Refresh(slot);else rmlSystemViews->RefreshStorage();});
+                    const auto source=atPoint?"SavePoint":"System";
+                    if(saved.stage==ManualSaveResult::Stage::complete){
+                        h.trace<<source<<" saved slot="<<slot<<std::endl;
+                        return true;
+                    }
+                    h.trace<<source<<" save failed slot="<<slot<<" stage="<<saved.StageName()
+                           <<" code="<<saved.error<<std::endl;
+                    const char* message=saved.stage==ManualSaveResult::Stage::refresh
+                        ?"存档已保存，但列表未刷新。请重新打开存档列表。"
+                        :"未能保存。请检查可用空间后重试，或选择其他存档位置。";
+                    try {
+                        if(atPoint)rmlSavePoint->ShowSaveWarning(message);
+                        else rmlSystemViews->ShowSaveWarning(message);
+                    } catch(const std::exception&){
+                        h.trace<<source<<" save warning unavailable slot="<<slot<<std::endl;
+                        if(!o.hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"PAL4",message,window);
+                    }
+                    return false;
+                };
+                if(const auto slot=std::exchange(savePointRequest,{});slot && savePointOwner && savePointOwner->Active()){
+                    if(manualSave(*slot,true) && o.test_save_point_slot>=0){
+                        if(*slot!=o.test_save_point_slot)throw std::runtime_error("test SavePoint saved wrong slot");
+                        testSavePointPhase=4;
+                    }
+                }
                 if(rmlSystem && rmlSystem->Active())if(const auto slot=rmlSystemViews->TakeSaveRequest()){
-                    const auto thumbnail=EncodeSaveThumbnail(presenter.LatestSceneRgba());
-                    SaveChapter(h,o.save_root,*slot,thumbnail,rmlSystemViews->ItemSaveActive()?ChapterSaveOrigin::item:ChapterSaveOrigin::normal);
-                    rmlSystemViews->RefreshStorage();
-                    h.trace<<"System saved slot="<<*slot<<std::endl;
-                    if(o.test_system_save_slot>=0){if(*slot!=o.test_system_save_slot)throw std::runtime_error("test System saved an unexpected slot");testSystemSaveDone=true;}
+                    if(manualSave(*slot,false) && o.test_system_save_slot>=0){
+                        if(*slot!=o.test_system_save_slot)throw std::runtime_error("test System saved an unexpected slot");
+                        testSystemSaveDone=true;
+                    }
                 }
                 if(rmlSystem && rmlSystem->Active())if(const auto slot=rmlSystemViews->TakeLoadRequest()){
                     // Validate the entire saved snapshot before retiring the live session.
@@ -2888,7 +2994,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     }
                     ui.SuspendDialogGraphics();
                     ui.SetHudHelpAvailable(false);if(rmlHelpState)rmlHelpState->Close();rmlHelpState.reset();rmlHelp.reset();
-                    jumpAudio.reset();if(savePointOwner)savePointOwner->Close();savePointOwner.reset();rmlSavePoint.reset();rmlSystem->Close();rmlSystemViews=nullptr;rmlSystem.reset();
+                    jumpAudio.reset();closeStorageOwners();
                     if(systemBackground)systemBackground->CloseEquipmentPreview();
                     if(rmlPoetry)rmlPoetry->Close();rmlPoetry.reset();
                     closeShopFoundry();StopGame(h);rmlCombatBootstrap.reset();rmlCombatFactory.reset();vulkanGameOver.reset();media.reset();
@@ -2926,6 +3032,15 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     jumpAudio=std::make_unique<ChapterJumpAudioOwner>(h.jump_audio,
                         [&h](std::string_view path){return h.ReadSound(path);},
                         h.context_generation,OpenAlDistanceModel::inverse_clamped);
+#ifdef _WIN32
+                    if(o.hidden && route){
+                        auto& play=h.jump_audio.spatial_sample;
+                        play=[&h,send=std::move(play)](std::string_view path,Point3 point,std::uint32_t count,float maximum,float minimum){
+                            send(path,point,count,maximum,minimum);
+                            h.trace<<"field sample "<<path<<" at "<<point[0]<<','<<point[1]<<','<<point[2]<<'\n';
+                        };
+                    }
+#endif
                 }
                 if(jumpAudio){jumpAudio->Pause(rmlCombatAudioPaused);jumpAudio->Pump();}
 #ifdef _WIN32
@@ -3015,6 +3130,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 const bool touchField=touchControls.Mode()==TouchControlMode::field;
                 const auto touchMovement=touchControls.Movement();
                 const auto touchCamera=touchControls.TakeCamera();
+                const auto touchDistanceSteps=touchControls.TakeDistanceSteps();
                 const bool touchA=touchControls.TakePress(TouchButton::a);
                 const bool touchB=touchControls.TakePress(TouchButton::b);
                 const bool touchX=touchControls.TakePress(TouchButton::x);
@@ -3242,7 +3358,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                    rmlSystemViews && !jigsawModal.Visible() && !puzzleModal.Visible() && !(rmlPoetry && rmlPoetry->Visible()))
                     secondary.allowed=DispatchFieldAction(h,ui,*rmlSystemViews,secondary.action,openFieldHelp);
 #endif
-                const bool gamepadFreeSceneInput=GamepadPolicy::field_shortcuts && freeSceneInput && controller.Attached();
+                const bool gamepadFreeSceneInput=GamepadPolicy::field_shortcuts && freeSceneInput && controller.Active();
                 // Keep the development launcher's existing return chord. Outside
                 // it, Back follows modal Esc and Start opens the original F7 page.
                 if(GamepadPolicy::field_shortcuts){
@@ -3702,6 +3818,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 bool jumpHeld=jumpSpaceHeld;
 #if defined(__ANDROID__) || defined(PAL4_IOS)
                 jumpHeld=jumpHeld || (touchField && (touchY || touchControls.Held(TouchButton::y)));
+                h.camera_distance_steps=touchField && !jumpModal && !statusModalInput && !statusVisible()?touchDistanceSteps:0;
                 if(touchControls.Layout().height>0){
                     const float degreesPerPixel=150.f/touchControls.Layout().height;
                     h.camera_yaw_input-=touchCamera.x*degreesPerPixel;
@@ -3852,8 +3969,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                                 const auto root=o.save_root;std::int32_t first=-1;
                                 for(unsigned page=0;page<SaveCatalog::pages && first<0;++page)
                                     for(const auto& slot:SaveCatalog(root).ReadPage(page))if(slot.header && slot.error.empty()){first=slot.slot;break;}
-                                menu->OpenLoadWindow([root](unsigned page){return SaveCatalog(root).ReadPage(page);},
-                                    [root](std::int32_t slot){return root/"save"/(std::to_string(slot)+".dat");},first);
+                                openTitleLoadList(first);
                             }
                             else if(*action==MainMenuAction::exit){
 #if defined(_WIN32)
@@ -3934,11 +4050,35 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             if(titleLoadInputDriver)observedTitleLoadSlot=request->slot;
                             menu_audio.reset();menu.reset();
                             logoPresentation.reset();
-                            try{LoadChapterSave(h,o.save_root,request->slot);media=createMedia();started=true;}
-                            catch(const DatabaseRecordError& error){reportDatabaseError(error);menu->MoveSelection(1);}
-                            catch(const std::exception& error){h.trace<<"save load failed slot="<<request->slot<<" error="<<error.what()<<std::endl;
+                            // LoadChapterSave validates the whole archive and retires a
+                            // partially restored session itself. Only media setup can
+                            // fail after it hands a live session back to the title.
+                            bool restored=false;
+                            const auto rejectLoad=[&](const std::exception& error,const char* message){
+                                h.trace<<"save load failed slot="<<request->slot
+                                       <<" stage="<<(restored?"media":"load")<<" error="<<error.what()<<std::endl;
+                                if(restored)StopGame(h);
+                                loading.reset();
                                 menu=createMenu();
-                                menu->MoveSelection(1);}
+                                playMenuMusic();
+                                try{
+                                    openTitleLoadList(request->slot);
+                                    rmlViews.ShowLoadFailure(message);
+                                }catch(const std::exception&){
+                                    h.trace<<"title load warning unavailable slot="<<request->slot<<std::endl;
+                                    if(!o.hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"PAL4",message,window);
+                                }
+                            };
+                            try{
+                                LoadChapterSave(h,o.save_root,request->slot);
+                                restored=true;
+                                media=createMedia();
+                                started=true;
+                            }catch(const DatabaseRecordError& error){
+                                rejectLoad(error,"无法读取游戏数据库，请检查游戏数据或模组。");
+                            }catch(const std::exception& error){
+                                rejectLoad(error,restored?"游戏媒体初始化失败，请重试。":"读档失败，请重试或选择其他存档。");
+                            }
                         }
                     }
                 }else if(started){
@@ -4091,10 +4231,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         ui.SuspendDialogGraphics();
                     ui.SetHudHelpAvailable(false);if(rmlHelpState)rmlHelpState->Close();rmlHelpState.reset();rmlHelp.reset();
                         jumpAudio.reset();
-                        if(savePointOwner)savePointOwner->Close();
-                        savePointOwner.reset();rmlSavePoint.reset();
-                        if(rmlSystem)rmlSystem->Close();
-                        rmlSystemViews=nullptr;rmlSystem.reset();
+                        closeStorageOwners();
                         if(systemBackground)systemBackground->CloseEquipmentPreview();
                         if(rmlPoetry)rmlPoetry->Close();
                         rmlPoetry.reset();
@@ -4372,7 +4509,21 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         live.movie_frames=media->MovieFrames();
                         live.movie_member=media->TitleMovieMember();
                     }
-                    if(const auto input=movieTitleInputDriver.Step(live))queueTitleTestKey(*input);
+                    const auto clickMovieSlot=[&](unsigned index){
+                        const auto center=movieGallery->SlotCenter(index);
+                        const auto pixels=vulkanPlatform->UiContext().GetDimensions();
+                        int width{},height{};SDL_GetWindowSize(window,&width,&height);
+                        if(pixels.x<=0 || pixels.y<=0)throw std::runtime_error("empty movie gallery viewport");
+                        SDL_Event click{};click.type=SDL_MOUSEBUTTONDOWN;
+                        click.button.windowID=SDL_GetWindowID(window);
+                        click.button.button=SDL_BUTTON_LEFT;click.button.clicks=1;click.button.state=SDL_PRESSED;
+                        click.button.x=static_cast<int>(center[0]*width/pixels.x);
+                        click.button.y=static_cast<int>(center[1]*height/pixels.y);
+                        if(SDL_PushEvent(&click)!=1)throw std::runtime_error("movie gallery SDL press rejected");
+                        click.type=SDL_MOUSEBUTTONUP;click.button.state=SDL_RELEASED;
+                        if(SDL_PushEvent(&click)!=1)throw std::runtime_error("movie gallery SDL release rejected");
+                    };
+                    if(const auto input=movieTitleInputDriver.Step(live,clickMovieSlot))queueTitleTestKey(*input);
                     if(movieTitleInputDriver.Complete()){
                         h.trace<<"test Movie SDL unlock, decoded playback, gallery return and title close passed"<<std::endl;
                         running=false;
@@ -4597,6 +4748,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         combat_test_log.flush();
                     }
                 }
+                if(started && h.recovery)h.recovery->Observe(h);
                 {profile::Scope present("frame.present");presenter.Present();}
                 if(stopStoryAfterGameOver && !started){
                     story_log<<"{\"event\":\"game_over_logo_presented\"}\n";story_log.flush();
@@ -4995,9 +5147,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             leaveVulkanGameOver();
                     ui.SetHudHelpAvailable(false);if(rmlHelpState)rmlHelpState->Close();rmlHelpState.reset();rmlHelp.reset();
             if(rmlPoetry)rmlPoetry->Close();rmlPoetry.reset();
-            jumpAudio.reset();if(savePointOwner)savePointOwner->Close();savePointOwner.reset();rmlSavePoint.reset();
-            if(rmlSystem)rmlSystem->Close();
-            rmlSystemViews=nullptr;rmlSystem.reset();
+            jumpAudio.reset();closeStorageOwners();
             if(systemBackground)systemBackground->CloseEquipmentPreview();
             if(rmlCombatBootstrap)rmlCombatBootstrap->Close();
             if(observed_services && h.game_services.get()==observed_services){observed_services->check_magic_mastered=std::move(original_magic_query);observed_services=nullptr;}

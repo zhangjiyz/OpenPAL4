@@ -56,7 +56,9 @@ OriginalImagePixels OriginalAtlasReader::Read(std::string_view uri){
         const auto error=lodepng::decode(decoded.rgba,decoded.width,decoded.height,state,*bytes);
         if(error)throw std::runtime_error(lodepng_error_text(error));
         const auto size=decoded.rgba.size();
-        if(size<=budget_){
+        // The same slot URI is reused after an overwrite. Unlike packed UI
+        // atlases, its pixels must be read again when Rml releases the texture.
+        if(size<=budget_ && !member.starts_with("save/")){
             while(used_>budget_-size || atlases_.size()>=16){
                 used_-=atlases_.back().pixels.rgba.size();
                 atlases_.pop_back();

@@ -50,6 +50,8 @@ public:
     // Combat action owners bind their AMF consumer after a model is created.
     // The fallback slot remains exclusive while this callback is installed.
     void BindMessageCallback(ActorMessageCallback callback);
+    // Named AMF listeners, independent of HOLD and the task fallback (JO/JL).
+    void BindFootsteps(std::function<void(unsigned)> callback);
     void SubscribeMessageCallback(const void* owner,ActorMessageCallback callback);
     void UnsubscribeMessageCallback(const void* owner);
     void UnbindMessageCallback();

@@ -9,7 +9,8 @@ using PlayerPoseConsumerFactory=std::function<ActorPoseConsumer(std::uint32_t,co
 struct PlayerActionCompletion {ScriptToken token;std::string error;};
 class PlayerActions {
 public:
-    PlayerActions(PlayerRoster& players,ActorMemberReader read,PlayerPoseConsumerFactory pose_factory={});
+    using Footstep=std::function<void(std::uint32_t,unsigned)>;
+    PlayerActions(PlayerRoster& players,ActorMemberReader read,PlayerPoseConsumerFactory pose_factory={},Footstep footstep={});
     ~PlayerActions();
     PlayerActions(const PlayerActions&)=delete;
     PlayerActions& operator=(const PlayerActions&)=delete;

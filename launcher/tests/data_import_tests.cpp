@@ -258,6 +258,66 @@ int main() try {
     const auto files = Resources();
     const auto zip = Package(files);
     {
+        DataLocations grouped{temp / "grouped", temp / "grouped/save"};
+        grouped.treeStage = temp / "tree-stage";
+        fs::create_directory(grouped.treeStage);
+        Put(grouped.saveDirectory / "9.dat", "keep");
+        unsigned calls = 0;
+        grouped.publish = [&](const auto &from, const auto &to) {
+            Expect(!fs::exists(to) && fs::is_directory(from), "not a fresh tree");
+            fs::rename(from, to);
+            ++calls;
+        };
+        grouped.publishing = [&](auto done, auto total) {
+            Expect(total == 2 && done == calls, "tree publication progress mismatch");
+        };
+        Run(grouped, zip, false);
+        Expect(calls == 2 && DataReady(grouped) && Read(grouped.saveDirectory / "9.dat") == "keep" &&
+                   fs::is_empty(grouped.treeStage), "fresh install should publish two trees");
+        Run(grouped, zip, false);
+        Expect(calls == 2, "reinstall must not replace existing directories");
+        auto changed = files;
+        changed["gamedata/2d.cpk"] = "oops";
+        Reject(grouped, Package(changed), false);
+        Expect(Read(grouped.root / "gamedata/2d.cpk") == "data", "existing conflict was replaced");
+    }
+    {
+        DataLocations failed{temp / "tree-failure", temp / "tree-failure/save"};
+        failed.treeStage = temp / "tree-failure-stage";
+        fs::create_directory(failed.treeStage);
+        failed.publish = [](const auto &from, const auto &to) {
+            if (to.filename() == "ui")
+                throw std::runtime_error("late folder move failure");
+            fs::rename(from, to);
+        };
+        Reject(failed, zip, false);
+        Expect(!fs::exists(failed.root / "gamedata") && fs::is_directory(failed.treeStage / "gamedata") &&
+                   !fs::exists(failed.root / ".openpal4-data-import-pending"), "group rollback");
+    }
+    {
+        // A slot can fail at the final no-replace move (e.g. SD fills up).
+        // The retry must not see a half-installed resource set or earlier slot.
+        DataLocations failed{temp / "late-data", temp / "late-profile/save"};
+        Put(failed.root / "gamedata/2d.cpk", "data");
+        Put(failed.saveDirectory / "8.dat", "unrelated");
+        bool injected = false;
+        failed.publish = [&](const auto &from, const auto &to) {
+            if (to == failed.saveDirectory / "2.dat") {
+                injected = true;
+                throw std::runtime_error("late save publication failed");
+            }
+            fs::rename(from, to);
+        };
+        Reject(failed, zip);
+        Expect(injected && !fs::exists(failed.root / "gamedata/script.cpk") &&
+                   !fs::exists(failed.root / ".openpal4-data-import-pending") &&
+                   !fs::exists(failed.saveDirectory / "1.dat") && !fs::exists(failed.saveDirectory / "1.png") &&
+                   Read(failed.saveDirectory / "8.dat") == "unrelated" && Read(failed.root / "gamedata/2d.cpk") == "data",
+               "late save failure left a partial data package");
+        failed.publish = {};
+        Expect(Run(failed, zip, true).savedSlots == 2 && DataReady(failed), "retry after late save failure");
+    }
+    {
         const DataLocations fresh{temp / "fresh", temp / "fresh/save"};
         const auto empty = DataReadinessError(fresh);
         Expect(empty.find("尚未导入") != std::string::npos && empty.find(".pal4data") != std::string::npos &&

@@ -29,6 +29,11 @@ RmlCombatPages::RmlCombatPages(Rml::Context& context,const std::string& assets,p
     pages_[Index(Page::main)]->SetVisible("PanelMonsterInfo",false);
 }
 RmlCombatPages::~RmlCombatPages(){try{PointerCancel();for(auto& page:pages_)page->SetPresented(false);}catch(...) {}}
+void RmlCombatPages::BindFeedback(std::function<void(SoundEvent)> feedback){
+    feedback_=std::move(feedback);
+    for(auto& page:pages_)page->BindControlFeedback(feedback_);
+    if(modal_)modal_->BindControlFeedback(feedback_);
+}
 void RmlCombatPages::Bind(Page page,Input input){
     const auto i=Index(page);if(pages_[i]->Presented())throw std::logic_error("Combat page binding must change while hidden");
     inputs_[i]=std::move(input);
@@ -93,6 +98,7 @@ void RmlCombatPages::SetModal(std::shared_ptr<portable::ControlPageView> modal){
     PointerCancel();
     if(modal_)modal_->SetPresented(false);
     modal_=std::move(modal);
+    if(modal_)modal_->BindControlFeedback(feedback_);
 }
 void RmlCombatPages::Draw(float elapsed){
     // All pages share one Rml context; one Draw submits the entire context.

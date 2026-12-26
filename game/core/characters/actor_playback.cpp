@@ -73,7 +73,14 @@ struct ActorPlayback::Impl final:pal4::IGameObjectInterpolatorRuntime,pal4::IGam
     ActorTimeSource* timeSource{};
     const ActorTimeJob* prepared{};
     int clip{-1};std::array<int,2> blend_clips{-1,-1};float blend_weight{};bool blend_pose{};unsigned blend_frames{};float time{};unsigned frames{},holds{};bool pose_dirty{true},vertices_dirty{true};std::vector<Vertex> pose;std::vector<Matrix> pose_frames;
-    static constexpr unsigned records=0x10000,events=0x20000,hold=0x50000,fallback=0x50001,slot=0x60000;
+    static constexpr unsigned records=0x10000,events=0x20000,hold=0x50000,fallback=0x50001,
+                              leftFoot=0x50002,rightFoot=0x50003,slot=0x60000;
+    std::function<void(unsigned)> footstep;
+    void SetListeners(bool withHold){
+        // Contiguous original listener range: [HOLD] [FL FR].
+        state.words[7]=withHold?slot:(footstep?slot+4u:0u);
+        state.words[8]=footstep?slot+12u:(withHold?slot+4u:0u);
+    }
     Impl(const Actor& a,std::string m,ActorMemberReader r,ActorMessageCallback callback,bool retain,ActorClipLoader loader,ActorPoseConsumer consumer):actor(a),model(std::move(m)),read(std::move(r)),message_callback(std::move(callback)),retain_source(retain),clip_loader(std::move(loader)),loaded_clips(a.clips.size()),messages(a.clips.size()),pose_consumer(std::move(consumer)) {
         Check(!model.empty() && model.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos,"invalid actor message model");
         Check(bool(read) && !actor.clips.empty(),"actor playback requires clips and reader");
@@ -227,10 +234,26 @@ struct ActorPlayback::Impl final:pal4::IGameObjectInterpolatorRuntime,pal4::IGam
     float TriggerTime(unsigned address) override{return std::bit_cast<float>(Word(Event(address),192));}
     unsigned FiredFlag(unsigned address) override{return Word(Event(address),196);}
     void SetFiredFlag(unsigned address,unsigned value) override{auto& event=Event(address);std::memcpy(event.data()+196,&value,4);}
-    unsigned ListenerAt(unsigned address) override{Check(address==slot,"invalid HOLD listener slot");return hold;}
-    bool MatchesMessage(unsigned listener,unsigned message) override{Check(listener==hold && message>=0x80,"invalid HOLD match");return Same(Text(Event(message-0x80),128),"hold");}
+    unsigned ListenerAt(unsigned address) override{
+        if(address==slot)return hold;
+        Check(footstep && (address==slot+4u || address==slot+8u),"invalid animation listener slot");
+        return address==slot+4u?leftFoot:rightFoot;
+    }
+    static std::string_view ListenerName(unsigned listener){
+        switch(listener){
+        case hold:return "hold";
+        case leftFoot:return "FL";
+        case rightFoot:return "FR";
+        default:return {};
+        }
+    }
+    bool MatchesMessage(unsigned listener,unsigned message) override{
+        Check(message>=0x80,"invalid animation message");
+        return Same(Text(Event(message-0x80),128),ListenerName(listener));
+    }
     void Dispatch(unsigned listener,pal4::GameObjectEmbeddedAnimationState& current,unsigned address) override {
         Check(&current==&state,"invalid animation dispatch state");
+        if(listener==leftFoot || listener==rightFoot){footstep(listener==leftFoot?0u:1u);return;}
         if(listener==fallback && (message_callback || !message_subscribers.empty())){
             ++fallback_calls;const auto event=Event(address);
             if(message_callback)message_callback(event);
@@ -371,9 +394,16 @@ void ActorPlayback::Seek(float seconds) {
 }
 float ActorPlayback::Duration() const{return impl_->clip<0?0:impl_->ClipData(impl_->clip).duration;}
 bool ActorPlayback::Completed() const{return pal4::GameObjectEmbeddedAnimation::CompletedFlag(impl_->state)!=0;}
-void ActorPlayback::AttachHoldListener(){impl_->Run([&]{impl_->state.words[7]=Impl::slot;impl_->state.words[8]=Impl::slot+4;});}
-void ActorPlayback::RemoveHoldListener(){impl_->Run([&]{impl_->state.words[7]=impl_->state.words[8]=0;});}
-std::string_view ActorPlayback::MessageName() const{return impl_->state.words[10]==Impl::hold?"hold":std::string_view{};}
+void ActorPlayback::BindFootsteps(std::function<void(unsigned)> callback){
+    impl_->Run([&]{
+        Check(callback && !impl_->footstep,"invalid or duplicate footstep binding");
+        impl_->footstep=std::move(callback);
+        impl_->SetListeners(impl_->state.words[7]==Impl::slot);
+    });
+}
+void ActorPlayback::AttachHoldListener(){impl_->Run([&]{impl_->SetListeners(true);});}
+void ActorPlayback::RemoveHoldListener(){impl_->Run([&]{impl_->SetListeners(false);});}
+std::string_view ActorPlayback::MessageName() const{return Impl::ListenerName(impl_->state.words[10]);}
 std::string_view ActorPlayback::Action() const{return impl_->clip<0?std::string_view{}:impl_->actor.clips[impl_->clip].name;}
 std::optional<pal4::AnimationStringTableData> ActorPlayback::MessageParameters(std::string_view name) const {
     if(impl_->clip<0)return {};

@@ -14,7 +14,7 @@ HOSTS = (GITHUB, GITEE)
 CHANNEL = "refs/heads/updates"
 PORTS = ("android", "switch", "windows", "ios", "macos-arm64", "macos-x86_64")
 # These lightweight aliases, not release tags, serve the former latest.json URLs.
-# Advance once to the first client which understands updates/, then freeze.
+# Android tracks the latest APK; Switch keeps its first migration release.
 LEGACY = {"android": "android-v0.1.28-c29", "switch": "switch-v0.1.4"}
 
 
@@ -123,18 +123,21 @@ def bridge(port, info, index):
     ref = f"refs/tags/{port}-update"
     for remote in HOSTS:
         old = ref_sha(remote, ref)
-        if not old:
+        previous = None
+        if old:
+            git("fetch", "--no-tags", remote, ref, remote=remote)
+            if git("rev-parse", "FETCH_HEAD") != old:
+                raise RuntimeError("Compatibility tag changed; retry")
+            previous = json.loads(git("show", old + ":latest.json"))
+            validate(port, previous)
+        if port == "switch" and previous != info and (not previous or previous["tag"] != LEGACY[port]):
             continue
-        git("fetch", "--no-tags", remote, ref, remote=remote)
-        if git("rev-parse", "FETCH_HEAD") != old:
-            raise RuntimeError("Compatibility tag changed; retry")
-        previous = json.loads(git("show", old + ":latest.json"))
-        if previous["tag"] == LEGACY[port] and order(port, previous) < order(port, info):
+        if previous != info:
+            if previous and order(port, previous) >= order(port, info):
+                raise ValueError("Cannot downgrade or replace a compatibility update")
             commit = commit_index(old, "latest.json", index.read_bytes(), info["tag"], single=True)
-            git("push", "--no-follow-tags", f"--force-with-lease={ref}:{old}", remote,
+            git("push", "--no-follow-tags", f"--force-with-lease={ref}:{old or ''}", remote,
                 f"{commit}:{ref}", remote=remote)
-        elif previous != info:
-            continue
         verify_public(remote, info, index, raw_path=f"{port}-update/latest.json")
 
 

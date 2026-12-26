@@ -30,6 +30,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.Pal4JoystickHandler;
 import org.libsdl.app.SDLSurface;
 
 import java.io.File;
@@ -64,14 +65,22 @@ public final class VulkanActivity extends SDLActivity {
     private static final String STORY_AUTO_ADVANCE = "story_auto_advance";
     private static final String STORY_AUTO_SPEED = "story_auto_speed";
     private static native void nativeSetMobileUi(boolean enabled);
-    private static native void nativeSetRenderSettings(int fpsLimit, int anisotropy);
+    private static native void nativeSetForceVirtualPad(boolean enabled);
+    private static native void nativeRequestBackgroundSave();
+    private static native void nativeSetRenderSettings(int fpsLimit, int anisotropy, int distance);
+
+    public boolean saveForceVirtualPad(boolean enabled) {
+        return AndroidGameSettings.displaySettings(this).edit()
+            .putBoolean(AndroidGameSettings.FORCE_VIRTUAL_PAD, enabled).commit();
+    }
 
     // Called on the SDL thread when applying the shared in-game display page.
     // Keep the active Surface and samplers unchanged until the next launch.
-    public boolean saveRenderSettings(int fps, int anisotropy) {
+    public boolean saveRenderSettings(int fps, int anisotropy, int distance) {
         return AndroidGameSettings.displaySettings(this).edit()
             .putInt(AndroidGameSettings.FPS_LIMIT, RenderSettings.fpsLimit(fps))
             .putInt(AndroidGameSettings.ANISOTROPY, RenderSettings.anisotropy(anisotropy))
+            .putInt(AndroidGameSettings.RENDER_DISTANCE, RenderSettings.renderDistance(distance))
             .commit();
     }
     private int frameRateLimit;
@@ -210,10 +219,18 @@ public final class VulkanActivity extends SDLActivity {
                 if ("load".equals(parity)) Collections.addAll(args, "--test-title-load", "M01/1");
             } else {
                 allowMenu = true;
-                Collections.addAll(args, "--data", gameData.getAbsolutePath(), "--save-root", gameData.getParentFile().getAbsolutePath(),
+                final boolean feedbackTest = "feedback".equals(parity);
+                final File saveRoot = feedbackTest ? new File(gameData.getParentFile(), "vk-feedback") : gameData.getParentFile();
+                Collections.addAll(args, "--data", gameData.getAbsolutePath(), "--save-root", saveRoot.getAbsolutePath(),
                     "--logs", new File(getFilesDir(), "vulkan-logs").getAbsolutePath());
-                final int slot = getIntent().getIntExtra("loadSlot", -1);
-                if (slot >= 0 && slot <= 99) Collections.addAll(args, "--load-slot", Integer.toString(slot));
+                if (feedbackTest) Collections.addAll(args, "--test-live-teleport");
+                else args.add("--background-save");
+                if (getIntent().getBooleanExtra("continueBackground", false)) {
+                    args.add("--continue-background");
+                } else {
+                    final int slot = getIntent().getIntExtra("loadSlot", -1);
+                    if (slot >= 0 && slot <= 99) Collections.addAll(args, "--load-slot", Integer.toString(slot));
+                }
                 SceneSamples.appendArguments(args, AndroidGameSettings.sceneSamples(this),
                     getIntent().getIntExtra("sceneSamples", SceneSamples.UNKNOWN));
             }
@@ -223,6 +240,7 @@ public final class VulkanActivity extends SDLActivity {
             Log.e("PAL4", "Vulkan startup preparation failed", error);
             startupError = error.toString();
         }
+        Pal4JoystickHandler.install();
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             debugExpanded = savedInstanceState.getBoolean(DEBUG_EXPANDED);
@@ -266,6 +284,8 @@ public final class VulkanActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        // Signal the game thread before SDL can suspend it; never serialize on the UI thread.
+        if (allowMenu && librariesLoaded && !isFinishing()) nativeRequestBackgroundSave();
         platformDisplay.pause();
         movieActivityResumed = false;
         syncCombatTilt();
@@ -1066,8 +1086,10 @@ public final class VulkanActivity extends SDLActivity {
         // Synchronize before SDL starts its game thread, without affecting parity runs.
         SharedPreferences prefs = AndroidGameSettings.displaySettings(this);
         nativeSetMobileUi(allowMenu && prefs.getBoolean(AndroidGameSettings.MOBILE_UI, true));
+        nativeSetForceVirtualPad(allowMenu && AndroidGameSettings.forceVirtualPad(this));
         frameRateLimit = allowMenu ? AndroidGameSettings.fpsLimit(this) : 0;
-        nativeSetRenderSettings(frameRateLimit, allowMenu ? AndroidGameSettings.anisotropy(this) : 1);
+        nativeSetRenderSettings(frameRateLimit, allowMenu ? AndroidGameSettings.anisotropy(this) : 1,
+            allowMenu ? AndroidGameSettings.renderDistance(this) : 1);
         if (allowMenu && prefs.getBoolean(AndroidGameSettings.COMBAT_TILT, true))
             combatTilt = new CombatTiltSensor(this);
         nativeSetStoryAutoAdvance(allowMenu && prefs.getBoolean(STORY_AUTO_ADVANCE, false));

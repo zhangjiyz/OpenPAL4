@@ -16,6 +16,12 @@ struct DataLocations {
     std::function<std::string(std::string_view, bool fromDisk)> pathKey{};
     // Optional no-replace move for volumes without link/renameat2 support.
     std::function<void(const std::filesystem::path &, const std::filesystem::path &)> publish{};
+    // Optional private, empty, same-volume scratch directory owned and cleaned
+    // by the caller. Only a host with a no-replace directory move may opt in.
+    std::filesystem::path treeStage{};
+    // Publication is transactional, not a cancellation point. Counts moves,
+    // not bytes: a whole new directory may be a single move.
+    std::function<void(std::size_t, std::size_t)> publishing{};
 };
 struct DataImportResult {
     unsigned savedSlots{}, skippedSlots{};

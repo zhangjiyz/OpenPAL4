@@ -28,6 +28,42 @@ std::vector<std::uint8_t> Message() {
     std::memcpy(bytes.data()+base+128,"HOLD",4);put(base+192,std::bit_cast<unsigned>(1.f));return bytes;
 }
 template<class F>void Reject(F f){bool threw{};try{f();}catch(const std::logic_error&){threw=true;}Check(threw);}
+void FootstepEvents(){
+    auto actor=Fixture();
+    auto bytes=Message();
+    constexpr std::size_t stride=332;
+    const auto first=bytes.size()-stride;
+    bytes.resize(first+3*stride);
+    bytes[first-4]=3;
+    const char* names[]={"FL","FR","JO"};
+    for(unsigned i=0;i<3;++i){
+        auto* record=bytes.data()+first+i*stride;
+        if(i)std::memcpy(record,bytes.data()+first,stride);
+        std::memset(record+128,0,4);
+        std::memcpy(record+128,names[i],2);
+        const float time=1.f+i;
+        std::memcpy(record+192,&time,4);
+    }
+    std::vector<unsigned> steps;
+    unsigned jump{};
+    ActorPlayback player(actor,"101",[&](std::string_view path)->std::optional<std::vector<std::uint8_t>>{
+        if(path.ends_with(".amf"))return bytes;
+        return {};
+    });
+    player.AttachHoldListener();
+    player.BindFootsteps([&](unsigned foot){steps.push_back(foot);});
+    player.BindMessageCallback([&](auto event){Check(event[128]==std::byte{'J'});++jump;});
+    Check(player.Select("J08"));player.SetRestart(true);
+    player.Advance(.75f);Check(steps.empty());
+    player.Advance(.25f);Check(steps==std::vector<unsigned>{0} && player.MessageName()=="FL");
+    player.SetPause(true);player.Advance(2.f);player.SetPause(false);
+    player.RemoveHoldListener();player.Advance(1.1f);
+    Check(steps==std::vector<unsigned>{0,1} && player.MessageName()=="FR" && !jump);
+    player.Advance(1.f);Check(jump==1);
+    player.Advance(1.f);player.Advance(2.5f);
+    Check(steps==std::vector<unsigned>{0,1,0,1} && jump==1);
+    player.UnbindMessageCallback();
+}
 void MessageParameters(){
     auto actor=Fixture();auto second=actor.clips.front();second.name="C01";actor.clips.push_back(second);
     std::vector<std::uint8_t> amd;
@@ -265,6 +301,22 @@ void ClipLifetime(){
 }
 int main(int argc,char** argv) {
     try {
+        if(argc==3 && std::string_view(argv[1])=="footsteps"){
+            std::ifstream archive(argv[2],std::ios::binary);
+            PackageReader package(archive);
+            for(auto model:{"101","103","104","105"})for(auto action:{"C02","C03"}){
+                auto actor=Fixture();
+                actor.clips.front().name=action;
+                std::array<unsigned,2> hits{};
+                ActorPlayback player(actor,model,[&](std::string_view path){return package.ReadIfPresent(path);});
+                player.BindFootsteps([&](unsigned foot){++hits.at(foot);});
+                Check(player.Select(action));
+                for(unsigned frame=0;frame<40;++frame)player.Advance(.1f);
+                std::cout<<model<<' '<<action<<" FL="<<hits[0]<<" FR="<<hits[1]<<'\n';
+                Check(hits[0] && hits[1]);
+            }
+            return 0;
+        }
         if(argc==5 && std::string_view(argv[1])=="hold-cycle"){
             std::ifstream archive(argv[2],std::ios::binary),cache(argv[3],std::ios::binary);PackageReader package(archive);const auto actor=ReadActor(cache);
             ActorPlayback playback(actor,"101",[&](std::string_view name)->std::optional<std::vector<std::uint8_t>>{if(!package.Find(name))return {};return package.Read(name);});
@@ -287,7 +339,7 @@ int main(int argc,char** argv) {
             for(std::size_t i=0;i<pose.size();++i)for(unsigned axis=0;axis<3;++axis)checksum+=pose[i].position[axis]*double((i%17+1)*(axis+1));
             std::ofstream out(argv[4]);out<<"{\"playback\":";playback.WriteReport(out);out<<",\"pose_checksum\":"<<std::setprecision(14)<<checksum<<'}';return 0;
         }
-        EventConsumer();BoundImages();ConsumerRetirement();FailedMessageRetry();MessageLifetime();SparseMessageLifetime();LateBoundMessageConsumer();ClipLifetime();MessageParameters();
+        EventConsumer();BoundImages();ConsumerRetirement();FailedMessageRetry();MessageLifetime();SparseMessageLifetime();LateBoundMessageConsumer();ClipLifetime();MessageParameters();FootstepEvents();
         const auto actor=Fixture();const auto bytes=Message();
         {
             unsigned reads{};

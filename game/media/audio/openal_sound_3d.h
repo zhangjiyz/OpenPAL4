@@ -19,7 +19,7 @@ public:
     OpenAlSound3d& operator=(const OpenAlSound3d&)=delete;
     // Positions and orientation are already in OpenAL's coordinate system.
     void SetListener(const std::array<float,3>& position,const std::array<float,3>& forward,
-                     const std::array<float,3>& up);
+                     const std::array<float,3>& up,float gain=1.f);
     void SetListenerPosition(const std::array<float,3>& position);
     void Execute(const Sound3dCommand& command);
     void Poll();

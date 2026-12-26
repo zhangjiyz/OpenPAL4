@@ -201,7 +201,7 @@ struct PlayerEquipment::Impl final:pal4::IScriptPlayerEquipmentRuntime {
     static constexpr std::uint32_t manager=0x10000,database=0x20000,inventory=0x30000,records=0x100000;
     PlayerRoster& players;const EquipmentCatalog& catalog;
     EquipmentInventory stock;
-    SceneRefresh scene_refresh;
+    SceneRefresh scene_refresh,scene_preview;
     std::uint32_t calls{},refreshes{};
     Impl(PlayerRoster& p,const EquipmentCatalog& c):players(p),catalog(c),stock(c){}
     static std::uint32_t Player(std::uint32_t i){return manager+0x1000u+i*0x1000u;}
@@ -234,16 +234,21 @@ struct PlayerEquipment::Impl final:pal4::IScriptPlayerEquipmentRuntime {
     }
     std::uint8_t RefreshEquipmentState(std::uint32_t script) override {
         auto& player=Slot(script-0x654);
-        auto p=player.progress;const auto& slots=player.equipment;
+        auto p=player.progress;
+        auto source=player.combat_source;
+        Refresh((script-0x654-Player(0))/0x1000u,source,p,player.equipment);
+        player.combat_source=std::move(source);
+        player.progress=p;
+        ++refreshes;return static_cast<std::uint8_t>(p.effective.core[2]);
+    }
+    void Refresh(std::uint32_t index,ScenePlayerCombatSource& source,PlayerProgress& p,
+                 const std::array<std::uint32_t,6>& slots) const {
         if(scene_refresh){
-            auto source=player.combat_source;
-            const auto index=(script-0x654-Player(0))/0x1000u;
             scene_refresh(index,source,p,slots,stock.Instances());
-            player.combat_source=std::move(source);player.progress=p;
-            ++refreshes;return static_cast<std::uint8_t>(p.effective.core[2]);
+            return;
         }
-        if(player.combat_source.Ready()){
-            const auto& state=player.combat_source.State();
+        if(source.Ready()){
+            const auto& state=source.State();
             Require(state.timed.empty() && state.permanent.empty(),"Scene Player skill refresh is not bound");
         }
         // 43F4B0: 基础属性复制后按六槽顺序叠加，保留并重新钳制HP/MP/怒气。
@@ -256,13 +261,7 @@ struct PlayerEquipment::Impl final:pal4::IScriptPlayerEquipmentRuntime {
             (void)effective.AddFrom(Encode(definition.stats),1,2);
         }
         p.effective=Decode(effective);p.hp=Clamp(p.hp,p.effective.core[0]);p.mp=Clamp(p.mp,p.effective.core[2]);p.rage=Clamp(p.rage,100);p.dead=p.hp<=0;
-        // Stage the complete source as well as progress: UpdateProgress can
-        // reject unsupported source state, and must not leave a half-refresh.
-        auto source=player.combat_source;
         source.UpdateProgress(p);
-        player.combat_source=std::move(source);
-        player.progress=p;
-        ++refreshes;return static_cast<std::uint8_t>(p.effective.core[2]);
     }
     std::uint32_t ReadDword(std::uint32_t address) override {
         const auto offset=(address-records)%0x1000;const auto token=address-offset;const auto& instance=Instance(token);
@@ -308,6 +307,18 @@ EquipmentSelection PlayerEquipment::EvaluateEquip(std::uint32_t player,std::uint
     Require(category<=4,"invalid equipment slot category");
     const auto slot=category<4?category:(selected.equipment[4]==0?4u:(selected.equipment[5]==0?5u:4u));
     return {Status::allowed,slot};
+}
+std::optional<PlayerStats> PlayerEquipment::PreviewStats(std::uint32_t player,std::uint32_t sequence) const {
+    const auto selection=EvaluateEquip(player,sequence);
+    if(selection.status!=EquipmentSelectionStatus::allowed)return {};
+    const auto& slot=impl_->players.slots_[player];
+    auto source=slot.combat_source;
+    auto progress=slot.progress;
+    auto equipment=slot.equipment;
+    equipment.at(selection.slot)=sequence;
+    if(impl_->scene_preview)impl_->scene_preview(player,source,progress,equipment,impl_->stock.Instances());
+    else impl_->Refresh(player,source,progress,equipment);
+    return progress.effective;
 }
 EquipmentSelection PlayerEquipment::EquipExisting(std::uint32_t player,std::uint32_t sequence) {
     const auto selection=EvaluateEquip(player,sequence);
@@ -648,9 +659,10 @@ bool PlayerEquipment::SetUnequippedStrengthenedStats(std::uint32_t sequence,cons
 bool PlayerEquipment::SetUnequippedEnchantment(std::uint32_t sequence,const EquipmentEnchantment& enchantment) {
     return sequence != 0 && !IsEquipped(sequence) && impl_->stock.SetEnchantment(sequence,enchantment);
 }
-void PlayerEquipment::BindSceneRefresh(SceneRefresh refresh){
+void PlayerEquipment::BindSceneRefresh(SceneRefresh refresh,SceneRefresh preview){
     if(refresh && impl_->scene_refresh)throw std::logic_error("Scene Player equipment refresh is already bound");
     impl_->scene_refresh=std::move(refresh);
+    impl_->scene_preview=std::move(preview);
 }
 bool PlayerEquipment::Seen(std::uint32_t id)const{return impl_->stock.Seen(id);}
 std::span<const std::uint32_t> PlayerEquipment::Recent()const{return impl_->stock.Recent();}

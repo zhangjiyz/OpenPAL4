@@ -60,7 +60,7 @@ public:
     }
 };
 #endif
-struct EngineWords {std::array<unsigned,2> words{};unsigned changes{},scale{};};
+struct EngineWords {std::array<unsigned,2> words{};unsigned changes{},scale{},multiplier{1};};
 unsigned Atomic(unsigned i){return atomic_base+128*i;}
 unsigned Geometry(unsigned i){return geometry_base+64*i;}
 unsigned Material(unsigned i){return material_base+8*i;}
@@ -91,7 +91,8 @@ public:
     unsigned TraceRead(unsigned,unsigned value){return value;}
     void TraceWrite(unsigned,unsigned){}
 #endif
-    struct CenterSample {std::array<unsigned,3> bits{};unsigned frame{};};
+    struct CenterSample {std::array<unsigned,3> bits{};unsigned frame{};bool render_only{};};
+    double last_distance{};
     std::vector<CenterSample> center_samples;
     bool has_geometry_flags{};
     bool direct_atomics{};
@@ -177,7 +178,7 @@ public:
         center_samples.at((center-atomic_base-28)/128)={std::bit_cast<std::array<unsigned,3>>(result),frames};
         return result;
     }
-    double ApproximateMagnitude(const std::array<float,3>& delta) override{return pal4::NativeGameApproximateMagnitude(delta);}
+    double ApproximateMagnitude(const std::array<float,3>& delta) override{return last_distance=pal4::NativeGameApproximateMagnitude(delta);}
     std::int32_t FloatToLong(double value) override{Require(std::isfinite(value) && value>=0 && value<256,"invalid distance intensity");return static_cast<std::int32_t>(value);}
     void InvokeCallback(unsigned callback,unsigned atomic) override {
         Require(callback==1 && bindings,"invalid distance render callback");++callbacks;
@@ -242,7 +243,15 @@ DistanceOptimization::DistanceOptimization():impl_(std::make_unique<Impl>()) {
 }
 DistanceOptimization::~DistanceOptimization()=default;
 void DistanceOptimization::SetEnabled(bool enabled){(void)pal4::ScriptCameraDistanceOptimization::Set(enabled,impl_->runtime);++impl_->state.changes;}
-void DistanceOptimization::SetScaleOption(unsigned option){impl_->state.scale=option;(void)pal4::RwPlugin8450::SetEngineFloat(pal4::GlobalDataSettings::ScaleDistance(option),layout,impl_->runtime);}
+void DistanceOptimization::SetScaleOption(unsigned option){
+    impl_->state.scale=option;
+    const float limit=pal4::GlobalDataSettings::ScaleDistance(option)*impl_->state.multiplier;
+    (void)pal4::RwPlugin8450::SetEngineFloat(limit,layout,impl_->runtime);
+}
+void DistanceOptimization::SetRenderMultiplier(unsigned multiplier){
+    impl_->state.multiplier=multiplier>=1 && multiplier<=8 ? multiplier : 1;
+    SetScaleOption(impl_->state.scale);
+}
 bool DistanceOptimization::Enabled() const{return impl_->state.words[1]!=0;}
 float DistanceOptimization::Threshold() const{return std::bit_cast<float>(impl_->state.words[0]);}
 void DistanceOptimization::WriteReport(std::ostream& out) const{out<<"{\"enabled\":"<<(Enabled()?"true":"false")<<",\"threshold\":"<<Threshold()<<",\"scale_option\":"<<impl_->state.scale<<",\"changes\":"<<impl_->state.changes<<'}';}
@@ -269,7 +278,15 @@ std::span<const DrawAppearance> EvaluateAtomicCallback(Runtime& r,std::size_t in
 #if PAL4_DISTANCE_TRACE
         r.events.push_back({'d',atomic,callback});
 #endif
-        if(callback==r.RenderCallbackAddress())(void)pal4::RwPlugin8450::RenderAtomic(atomic,layout,r);
+        if(callback==r.RenderCallbackAddress()){
+            (void)pal4::RwPlugin8450::RenderAtomic(atomic,layout,r);
+            // 8450 also marks fully opaque objects for collision and interaction.
+            // Extending visibility must not extend that original gameplay gate.
+            if(r.engine.words[1]){
+                r.center_samples[index].render_only=r.engine.multiplier>1 &&
+                    pal4::GlobalDataSettings::ScaleDistance(r.engine.scale)-r.last_distance<=50.0;
+            }
+        }
         else if(callback==r.DefaultRenderCallbackAddress())r.InvokeCallback(callback,atomic);
         else throw std::logic_error("unbound atomic render callback");
         if(r.callbacks==before)++r.culled;
@@ -312,7 +329,8 @@ std::span<const DrawAppearance> AtomicDistanceInstance::Evaluate(std::span<const
 }
 bool AtomicDistanceInstance::CollisionAllowed(std::size_t atomic) const {
     auto& r=impl_->runtime;Require(atomic<r.spheres.size(),"invalid collision Atomic index");
-    return pal4::RwPlugin8450::QueryDirect(Atomic(static_cast<unsigned>(atomic)),layout,r)!=0;
+    return pal4::RwPlugin8450::QueryDirect(Atomic(static_cast<unsigned>(atomic)),layout,r)!=0 &&
+           !r.center_samples[atomic].render_only;
 }
 void AtomicDistanceInstance::SetMaterialRgba(std::uint32_t rgba) {
     auto& r=impl_->runtime;
@@ -333,6 +351,7 @@ void AtomicDistanceInstance::RegisterClump() {
 }
 void AtomicDistanceInstance::ResetClump() {
     (void)pal4::RwPlugin8450::ResetClump(clump,impl_->runtime);
+    for(auto& sample:impl_->runtime.center_samples)sample.render_only=false;
 }
 void AtomicDistanceInstance::WriteReport(std::ostream& out) const {
     const auto& r=impl_->runtime;out<<"{\"frames\":"<<r.frames<<",\"atomics\":"<<r.spheres.size()<<",\"callbacks\":"<<r.callbacks<<",\"culled\":"<<r.culled<<",\"faded_draws\":"<<r.faded<<",\"draws\":[";

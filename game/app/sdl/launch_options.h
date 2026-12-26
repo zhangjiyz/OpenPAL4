@@ -33,6 +33,7 @@ struct LaunchOptions {
     bool test_taiping_near_transitions{};
     int width{},height{},samples=0;
     int load_slot=-1;
+    bool background_save{},continue_background{};
     int test_system_save_slot=-1;
     int test_story_choice_index=0;
     int test_inn_charge=-1;

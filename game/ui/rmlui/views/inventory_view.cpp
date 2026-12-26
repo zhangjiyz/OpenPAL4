@@ -147,7 +147,21 @@ template<class View> class InventoryPage final:public View,public std::enable_sh
         const auto rich=text_.find(name);
         if(rich!=text_.end()){rich->second->Prepare(panels_.at(name),*it->second.text);return;}
         const auto& value=it->second;
-        if(value.font&&*value.font=="Level_font") {
+        if(std::string_view(profile_.page)=="equipment" && name.starts_with("StaticAttr")) {
+            // EquipmentItemDetails::FormatStat uses blue gains and red losses.
+            // Keep ordinary text escaped, including a negative base value.
+            auto* content=E(name).QuerySelector(".content");
+            if(!content)throw std::runtime_error("equipment attribute presentation missing");
+            const std::string_view text=*value.text;
+            const auto split=text.find_first_of("+-",1);
+            auto markup=EscapeText(text.substr(0,split));
+            if(split!=text.npos){
+                const auto colour=text[split]=='+'?"#1454d0":"#cc3000";
+                markup+="<span style=\"color:"+std::string(colour)+";\">"+EscapeText(text.substr(split))+"</span>";
+            }
+            content->SetProperty("white-space","pre");
+            content->SetInnerRML(markup);
+        }else if(value.font&&*value.font=="Level_font") {
             if(!level_)level_=portable::ReadBitmapFont(assets_,"fonts/level_font.font");
             auto& e=E(name);auto* content=e.QuerySelector(".content");
             if(!content)throw std::runtime_error("inventory bitmap content missing");

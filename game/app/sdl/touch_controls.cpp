@@ -90,6 +90,9 @@ void TouchControls::Cancel() {
     assistedButton_.reset();
     stick_.reset();
     look_.reset();
+    center_ = {};
+    pinchSpan_ = 0;
+    distanceSteps_ = 0;
     buttons_ = {};
     presses_ = {};
     movement_ = camera_ = {};
@@ -140,6 +143,21 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer,
             if (up) button.reset();
             return true;
         }
+    }
+    for (auto& contact : center_) {
+        if (!contact || !contact->finger.Matches(touch)) continue;
+        if (down) return true;
+        contact->last = point;
+        if (Distance(point, contact->start) > .08f * layout_.stickRadius) contact->moved = true;
+        if (up) {
+            SamplePinch();
+            if (!contact->moved && !pointer_) {
+                Pointer(SDL_MOUSEBUTTONDOWN, point);
+                Pointer(SDL_MOUSEBUTTONUP, point);
+            }
+            contact.reset();
+        }
+        return true;
     }
     if (look_ && look_->finger.Matches(touch)) {
         if (!down) {
@@ -205,18 +223,32 @@ bool TouchControls::Handle(const SDL_Event& event, bool preferHudPointer,
     if (mode_ != TouchControlMode::pointer) {
         const bool field = mode_ == TouchControlMode::field;
         const float scale = std::min(layout_.width, layout_.height);
-        // HUD and action buttons take priority. First contact owns the stick
-        // until release, even across the screen midpoint; never snap its base.
-        if (point.x < .5f * layout_.width) {
+        // Assign only on contact down. Crossing a zone never changes ownership.
+        const float third = layout_.width / 3.f;
+        if (point.x < (field ? third : .5f * layout_.width)) {
             if (stick_) return true;
             stick_ = Gesture{finger, point, point};
             knob_ = point;
             movement_ = {};
             return true;
         }
+        if (field && point.x < 2.f * third) {
+            auto& first = center_[0];
+            auto& second = center_[1];
+            if (!first && !second) {
+                first = Gesture{finger, point, point};
+            } else if (!first || !second) {
+                auto& held = first ? first : second;
+                if (held->finger.device != finger.device) return true;
+                // Neither release is a tap, even if the span never changes.
+                held->moved = true;
+                pinchSpan_ = Distance(held->last, point);
+                (first ? second : first) = Gesture{finger, point, point, true};
+            }
+            return true;
+        }
         // Keep the upper-right HUD buttons on the normal pointer path.
-        if (field && point.x >= .5f * layout_.width &&
-            !(point.x > layout_.width - .26f * scale && point.y < .30f * scale)) {
+        if (field && !(point.x > layout_.width - .26f * scale && point.y < .30f * scale)) {
             if (!look_) look_ = Gesture{finger, point, point};
             return true;
         }
@@ -235,6 +267,20 @@ TouchControlsVisual TouchControls::Visual() const {
 }
 
 TouchControlPoint TouchControls::TakeCamera() { return std::exchange(camera_, {}); }
+void TouchControls::SamplePinch() {
+    if (!center_[0] || !center_[1]) return;
+    // Sample both endpoints together, not between the two SDL motion events
+    // of a translation. Preserve sub-step travel until the next camera tick.
+    const float span = Distance(center_[0]->last, center_[1]->last);
+    const float stride = .10f * std::min(layout_.width, layout_.height);
+    const int steps = static_cast<int>((pinchSpan_ - span) / stride);
+    pinchSpan_ -= steps * stride;
+    distanceSteps_ = std::clamp(distanceSteps_ + steps, -4, 4);
+}
+int TouchControls::TakeDistanceSteps() {
+    SamplePinch();
+    return std::exchange(distanceSteps_, 0);
+}
 bool TouchControls::Held(TouchButton button) const { return buttons_[static_cast<std::size_t>(button)].has_value(); }
 bool TouchControls::TakePress(TouchButton button) { return std::exchange(presses_[static_cast<std::size_t>(button)], false); }
 } // namespace pal4::sdl_game

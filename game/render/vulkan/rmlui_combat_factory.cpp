@@ -69,6 +69,8 @@
 #include "core/session/android_party_debug.h"
 #include "core/inventory/equipment_inventory.h"
 #include "media/audio/openal_combat_listener.h"
+#include "media/audio/sound.h"
+#include "ui/game/ui_sound_event.h"
 #include "ui/rmlui/views/control_page_view.h"
 #include "ui/rmlui/views/draw_overlay_view.h"
 #include <algorithm>
@@ -161,7 +163,11 @@ struct RmlCombatFactory::Impl {
              choice(owner.vulkan.UiContext(),owner.assets,owner.reader,
                  [&owner](bool value){owner.ui.SuppressScenarioDialog(value);}),
              sceneResult(std::make_unique<portable::ChapterCombatEndServices>(host,system)),
-             graphics(CreateVulkanCombatGraphicsServices(owner.vulkan.NativeHost(),backend,host.game_data)) {}
+             graphics(CreateVulkanCombatGraphicsServices(owner.vulkan.NativeHost(),backend,host.game_data)) {
+            pages.BindFeedback([&owner](SoundEvent event){
+                if(owner.host.sound_services)try{(void)owner.host.sound_services->PlayNamedSound(DefaultUiSoundFile(event),1);}catch(const portable::OriginalSoundNotFound&){}
+            });
+        }
         ~Encounter(){if(application)std::terminate();}
         void ReportSeed(){
             if(!seedReported && skills.IsConstructed()){
@@ -426,7 +432,7 @@ struct RmlCombatFactory::Impl {
                 // Keep the rule context alive until the equipment binding is released.
                 (void)context;
                 refresh(index,source,progress,equipment,instances);
-            });
+            },portable::MakeScenePlayerEquipmentRefresh(skillContext->skills,true));
     }
 };
 
@@ -449,6 +455,17 @@ bool RmlCombatFactory::ApplySceneRecovery(std::int32_t skill,unsigned selected,b
     if(!SupportsSceneRecovery(skill))return false;
     return portable::ApplySceneRecovery(p.skillContext->skills,p.host.players,skill,selected,whole_party,
         p.host.player_equipment->Instances());
+}
+
+bool RmlCombatFactory::SupportsSceneMagic(std::int32_t magic) const {
+    const auto& p=*impl_;
+    return p.host.application_states && p.host.application_states->CurrentStateId()==2u &&
+           portable::CanUseSceneMagic(p.skillContext->skills,magic);
+}
+bool RmlCombatFactory::ApplySceneMagic(std::int32_t magic,unsigned caster,unsigned selected) {
+    auto& p=*impl_;
+    return SupportsSceneMagic(magic) && portable::ApplySceneMagic(p.skillContext->skills,
+        p.host.players,magic,caster,selected,p.host.player_equipment->Instances());
 }
 
 std::unique_ptr<portable::IChapterCombatApplication> RmlCombatFactory::Create(){

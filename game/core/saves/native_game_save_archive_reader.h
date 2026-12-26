@@ -22,6 +22,7 @@ class NativeGameSaveArchiveReader final : private IArchiveStreamRuntime,
 public:
     ~NativeGameSaveArchiveReader() override { Close(); }
     [[nodiscard]] bool OpenSlot(const std::filesystem::path& game_root, std::int32_t slot);
+    [[nodiscard]] bool OpenFile(const std::filesystem::path& path);
     void Close() noexcept;
     [[nodiscard]] std::optional<std::string> ReadMarker();
     [[nodiscard]] bool ReadHeader(GameSaveHeader& header);

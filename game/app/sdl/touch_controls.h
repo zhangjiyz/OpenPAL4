@@ -38,6 +38,7 @@ public:
     TouchControlsVisual Visual() const;
     TouchControlPoint Movement() const { return movement_; }
     TouchControlPoint TakeCamera();
+    int TakeDistanceSteps();
     bool Held(TouchButton button) const;
     bool TakePress(TouchButton button);
 
@@ -54,6 +55,7 @@ private:
     };
     void Pointer(Uint32 type, TouchControlPoint point);
     void MoveStick(TouchControlPoint point);
+    void SamplePinch();
 
     TouchControlsLayout layout_;
 #ifdef PAL4_IOS
@@ -65,6 +67,9 @@ private:
     std::optional<TouchControlPoint> assistedButton_;
     TouchControlPoint pointerStart_{};
     std::optional<Gesture> stick_, look_;
+    std::array<std::optional<Gesture>, 2> center_{};
+    float pinchSpan_{};
+    int distanceSteps_{};
     std::array<std::optional<Finger>, 4> buttons_{};
     std::array<bool, 4> presses_{};
     TouchControlPoint movement_, knob_, camera_;

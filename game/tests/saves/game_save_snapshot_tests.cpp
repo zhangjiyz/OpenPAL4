@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <chrono>
 #include <cctype>
 #include <iostream>
 #include <map>
@@ -17,6 +18,66 @@
 
 using namespace pal4::portable;
 namespace {
+void TestRecoveryArchive(const std::filesystem::path& source,int slot,
+                         const GameSaveSnapshot& save,const PropertyCatalog& properties,
+                         const EquipmentCatalog& equipment) {
+    namespace fs=std::filesystem;
+    struct Scratch {
+        fs::path root=fs::temp_directory_path()/("pal4-recovery-"+
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        Scratch(){if(!fs::create_directory(root))throw std::runtime_error("recovery scratch collision");}
+        ~Scratch(){std::error_code ec;fs::remove_all(root,ec);}
+    } scratch;
+    const auto& root=scratch.root;
+    fs::create_directory(root/"save");
+    std::ofstream(root/"save"/"0.dat",std::ios::binary)<<"manual";
+    // A regular file blocks the old cross-directory staging layout. Also leave
+    // both new sibling temporaries behind as if the preceding process died.
+    const auto recovery=root/".resume";
+    fs::create_directories(recovery/"save");
+    std::ofstream(recovery/"stage",std::ios::binary)<<"unrelated";
+    const auto stagedDat=recovery/"save"/"0.dat.tmp";
+    const auto stagedRuntime=recovery/"runtime.bin.tmp";
+    std::ofstream(stagedDat,std::ios::binary)<<"partial";
+    std::ofstream(stagedRuntime,std::ios::binary)<<"partial";
+    std::ifstream input(source/"save"/(std::to_string(slot)+".dat"),std::ios::binary);
+    std::vector<char> file((std::istreambuf_iterator<char>(input)),{});
+    const auto bytes=std::as_bytes(std::span(file));
+    RecoveryRuntime state;
+    state.crt=9;state.distance=812.5f;state.mt.index=13;state.mt.words[622]=123456789u;
+    if(!PublishRecoveryArchive(root,bytes,properties,equipment,state) || ReadRecoveryRuntime(root)!=state ||
+       fs::exists(stagedDat) || fs::exists(stagedRuntime) || fs::file_size(recovery/"stage")!=9)
+        throw std::runtime_error("recovery runtime did not round-trip");
+    ++state.crt;
+    if(!PublishRecoveryArchive(root,bytes,properties,equipment,state) || ReadRecoveryRuntime(root)!=state)
+        throw std::runtime_error("recovery runtime was not replaced");
+    bool rejected=false;
+    try {PublishRecoveryArchive(root,bytes.first(bytes.size()-1),properties,equipment,state);}
+    catch(const std::exception&) {rejected=true;}
+    const auto recovered=ReadGameSaveSnapshot(root/".resume",0,properties,equipment);
+    if(!rejected || ReadRecoveryRuntime(root)!=state || recovered.game_data.mvar!=save.game_data.mvar ||
+       recovered.header.game_key!=save.header.game_key ||
+       fs::file_size(root/"save"/"0.dat")!=6 || fs::exists(root/".resume"/"save"/"0.png") ||
+       fs::exists(stagedDat) || fs::exists(stagedRuntime))
+        throw std::runtime_error("recovery publication did not preserve previous or manual archive");
+    const auto dat=root/".resume"/"save"/"0.dat";
+    const auto manualStage=root/"save"/".pal4-stage-slot.tmp";
+    fs::copy_file(dat,manualStage);
+    const auto preflight=ReadGameSaveSnapshotFile(manualStage,properties,equipment);
+    if(preflight.game_data!=recovered.game_data || preflight.marker!=recovered.marker)
+        throw std::runtime_error("file and slot preflight disagree");
+    fs::rename(manualStage,root/"save"/"1.dat"); // preflight must release the file
+    std::fstream(dat,std::ios::binary|std::ios::in|std::ios::out).put(static_cast<char>(file.front()^1));
+    if(ReadRecoveryRuntime(root))throw std::runtime_error("stale recovery overlay accepted");
+    std::fstream(dat,std::ios::binary|std::ios::in|std::ios::out).put(file.front());
+    const auto sidecar=root/".resume"/"runtime.bin";
+    std::fstream(sidecar,std::ios::binary|std::ios::in|std::ios::out).seekp(12).put(0);
+    if(ReadRecoveryRuntime(root))throw std::runtime_error("damaged recovery overlay accepted");
+    fs::remove(sidecar);
+    if(ReadRecoveryRuntime(root))throw std::runtime_error("missing recovery overlay accepted");
+    (void)ReadGameSaveSnapshot(root/".resume",0,properties,equipment);
+}
+
 void DumpInventory(const std::filesystem::path& root,
                    const PropertyCatalog& properties,const EquipmentCatalog& equipment,
                    std::optional<int> requested_slot) {
@@ -194,6 +255,7 @@ int main(int argc,char** argv) try {
     for(int slot=0;slot<100;++slot) {
         if(!catalog.ReadSlot(slot).header)continue;
         const auto save=ReadGameSaveSnapshot(argv[2],slot,database.properties,players.equipment);
+        if(argc==3 && !read)TestRecoveryArchive(argv[2],slot,save,database.properties,players.equipment);
         const auto world=Text(save.after_inventory.arena,"world");
         const auto area=Text(save.after_inventory.arena,"area");
         if(argc==4 && slot==0){

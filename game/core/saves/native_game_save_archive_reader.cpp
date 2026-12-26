@@ -14,9 +14,12 @@ void NativeGameSaveArchiveReader::Close() noexcept {
     text_storage_.clear();
 }
 bool NativeGameSaveArchiveReader::OpenSlot(const std::filesystem::path& root, std::int32_t slot) {
+    return OpenFile(root / "save" / (std::to_string(slot) + ".dat"));
+}
+bool NativeGameSaveArchiveReader::OpenFile(const std::filesystem::path& path) {
     Close();
     last_error_.clear();
-    file_.open(root / "save" / (std::to_string(slot) + ".dat"), std::ios::binary | std::ios::ate);
+    file_.open(path, std::ios::binary | std::ios::ate);
     if (!file_) { last_error_ = "cannot open save file"; return false; }
     const auto end = file_.tellg();
     if (end < 0 || static_cast<std::uint64_t>(end) < sizeof(std::int32_t) + sizeof(GameSaveHeader) ||

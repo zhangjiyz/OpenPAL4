@@ -22,7 +22,7 @@ struct SecondaryFrame {
     int action;
     unsigned allowed{};
 };
-SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost&, bool controllerAttached,
+SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost&, bool usePhysicalPad,
                                    vulkan::RmlCombatFactory*);
 bool SecondaryFieldHudHidden() noexcept;
 void RouteSecondaryFieldHud(Rml::Context&);

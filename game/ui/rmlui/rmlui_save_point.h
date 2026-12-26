@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string_view>
 namespace Rml {class Context;}
 namespace pal4::portable {struct ChapterHost;}
 namespace pal4::sdl_game {
@@ -17,6 +18,7 @@ public:
     ~RmlSavePoint();
     RmlSavePoint(const RmlSavePoint&)=delete;RmlSavePoint& operator=(const RmlSavePoint&)=delete;
     void Open(std::int32_t initialSlot);void Refresh(std::int32_t slot);void Close();bool Presented()const;std::optional<std::uint32_t> PromptId()const;
+    void ShowSaveWarning(std::string_view text);
     void Draw(float);bool Key(std::uint32_t);void PointerMove(float,float);void PointerDown();void PointerUp();void PointerCancel();void Scroll(float);
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };

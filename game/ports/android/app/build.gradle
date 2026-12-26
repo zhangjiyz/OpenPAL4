@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
 
 def outputRoot = providers.gradleProperty('pal4OutputRoot').getOrElse("${rootProject.projectDir}/build")
 def dualScreen = rootProject.name == 'PAL4AndroidDS'
@@ -63,8 +66,30 @@ def stageVulkanShaders = tasks.register('stageVulkanShaders', Sync) {
     from("../../../render/vulkan") { include vulkanShaderSources }
     into shaderSourceDir
 }
+def steamUi = providers.gradleProperty('pal4SteamUi').orElse(providers.environmentVariable('PAL4_STEAM_UI'))
+def steamAssets = layout.buildDirectory.dir('generated/steamAssets')
+if (steamUi.isPresent()) {
+    def stageSteam = tasks.register('stageSteamAssets', Exec) {
+        def scripts = new File(repoDir, 'tools/portable')
+        inputs.files(new File(repoDir, 'launcher/versions/hd-ui.json'),
+                     new File(scripts, 'stage_android_steam.py'), new File(scripts, 'pal4_original_cpks.py'),
+                     new File(scripts, 'pal4_data_package.py'))
+        inputs.dir(steamUi.get())
+        outputs.dir(steamAssets)
+        commandLine providers.gradleProperty('pal4Python').getOrElse('python'),
+            new File(scripts, 'stage_android_steam.py'), file(steamUi.get()),
+            steamAssets.get().dir('steam').asFile
+    }
+    tasks.named('preBuild') { dependsOn stageSteam }
+}
 android {
     namespace 'org.pal4.port'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+    packaging.resources.excludes += ['META-INF/versions/*/OSGI-INF/MANIFEST.MF', 'META-INF/INDEX.LIST']
     compileSdk 35
     ndkVersion '27.2.12479018'
     defaultConfig {
@@ -93,7 +118,8 @@ android {
         }
     }
     sourceSets.main.assets.srcDirs = [providers.gradleProperty('pal4Assets').getOrElse('src/main/assets')]
-    sourceSets.main.res.srcDir('../../common/res')
+    if (steamUi.isPresent()) sourceSets.main.assets.srcDir(steamAssets)
+    defaultConfig.buildConfigField 'boolean', 'STEAM_DATA', steamUi.isPresent().toString()
     sourceSets.main.shaders.srcDir(shaderSourceDir)
     sourceSets.main.java.srcDirs += ['src/vulkan/java', new File(launcherDir, 'java'),
         file("${sdl2Root}/android-project/app/src/main/java")]
@@ -154,4 +180,28 @@ if (dualScreen) {
             android.defaultConfig.applicationId.startsWith('org.pal4.port.dual.'))
         throw new GradleException('The org.pal4.port.dual namespace belongs to Android DS')
     android.sourceSets.main.java.srcDir('src/single/java')
+}
+
+kotlin { jvmToolchain(17) }
+
+tasks.withType(Test).configureEach {
+    ['PAL4_TEST_STEAM_MANIFEST', 'PAL4_TEST_CPK_INDEX', 'PAL4_TEST_PREVIOUS_ANDROID_APK', 'PAL4_TEST_HD_INDEX', 'PAL4_TEST_HD_RELEASE'].each { key ->
+        def fixture = providers.environmentVariable(key).getOrElse('')
+        if (fixture) inputs.file(fixture)
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation('in.dragonbra:javasteam:1.8.0') {
+        exclude group: 'com.squareup.okhttp3', module: 'okhttp-jvm'
+    }
+    implementation 'com.google.protobuf:protobuf-java:4.31.1'
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.82'
+    implementation 'org.tukaani:xz:1.10'
+    implementation 'com.github.luben:zstd-jni:1.5.7-6@aar'
+    implementation 'com.google.zxing:core:3.5.3'
 }

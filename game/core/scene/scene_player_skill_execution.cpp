@@ -443,10 +443,38 @@ bool CanUseSceneRecovery(CombatSkillSystemOwner& system,std::int32_t id){
         word(tail->second,"FUNCTION")==9132u && word(tail->second,"ATTACHED_SKILL")==0u;
 }
 
-bool ApplySceneRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::int32_t skill,
-                        unsigned selected,bool whole_party,std::span<const EquipmentInstance> inventory){
+namespace {
+struct MagicRecovery {
+    std::int32_t skill,cost;
+    bool whole_party;
+};
+std::optional<MagicRecovery> ResolveMagicRecovery(CombatSkillSystemOwner& system,std::int32_t id){
+    const auto& data=system.OriginalData();
+    const auto magic=data.magic.find(id);
+    if(magic==data.magic.end())return {};
+    const auto field=[](const OriginalCombatRecord& row,std::string_view name){
+        const auto* value=row.Find(name);
+        return value?std::get_if<std::uint32_t>(value):nullptr;
+    };
+    const auto* effect=field(magic->second,"ATTACHED_SKILL");
+    const auto* target=field(magic->second,"TARGET");
+    const auto* cost=field(magic->second,"CONSUMED_MP");
+    if(!effect || !target || (*target!=1 && *target!=3) || !cost || std::bit_cast<std::int32_t>(*cost)<0)return {};
+    const auto skill=std::bit_cast<std::int32_t>(*effect);
+    const auto record=data.skills.find(skill);
+    if(record==data.skills.end())return {};
+    const auto* type=field(record->second,"TYPE");
+    if(!type || *type!=3 || !CanUseSceneRecovery(system,skill))return {};
+    return MagicRecovery{skill,std::bit_cast<std::int32_t>(*cost),*target==3};
+}
+
+bool CommitRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::int32_t skill,
+                    unsigned selected,bool whole_party,std::span<const EquipmentInstance> inventory,
+                    std::optional<unsigned> caster,std::int32_t cost){
     if(!players.Prepared() || players.GraphicsSuspended() || selected>=players.Slots().size() ||
-       !players.Slots()[selected].inventory_enabled || !CanUseSceneRecovery(system,skill))return false;
+       !players.Slots()[selected].inventory_enabled)return false;
+    if(caster && (*caster>=players.Slots().size() || !players.Slots()[*caster].inventory_enabled ||
+                  players.Slots()[*caster].progress.mp<cost))return false;
     struct Staged {std::uint32_t index;ScenePlayerCombatSource source;PlayerProgress progress;
                    std::array<std::uint32_t,6> equipment;};
     std::vector<Staged> staged;
@@ -454,8 +482,8 @@ bool ApplySceneRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std
         const auto& slot=players.Slots()[i];
         // Scene activation marks only the visible leader; inventory_enabled is
         // the persistent party membership used by the system menu.
-        if(whole_party ? !slot.inventory_enabled : i!=selected)continue;
-        if(!slot.inventory_enabled || !slot.combat_source.Ready())return false;
+        if(!slot.inventory_enabled || (!whole_party && i!=selected && caster!=i))continue;
+        if(!slot.combat_source.Ready())return false;
         staged.push_back({i,slot.combat_source,slot.progress,slot.equipment});
     }
     if(staged.empty())return false;
@@ -473,6 +501,16 @@ bool ApplySceneRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std
         }
         for(auto& item:staged){
             auto state=item.source.State();
+            // A single-target caster can be a different player. Include that
+            // player in the same transaction, without healing them as well.
+            if(caster==item.index){
+                item.progress.mp-=cost;
+                state.current[60]=static_cast<std::uint32_t>(item.progress.mp);
+                if(!whole_party && item.index!=selected){
+                    item.source.ApplyCombatState(std::move(state),item.source.Role(),item.source.Collections());
+                    continue;
+                }
+            }
             StagedScenePlayerSkillPropertyHost host(state,ScenePlayerSkillToken(PlayerRoster::ActorIdentityValue(item.index)));
             ScenePlayerSkillExecution execution(system,host);
             if(has_conditions){
@@ -502,5 +540,21 @@ bool ApplySceneRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std
     }
     for(auto& item:staged)players.ApplyCombatResult(item.index,std::move(item.source),item.equipment,item.progress);
     return true;
+}
+}
+
+bool ApplySceneRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::int32_t skill,
+                        unsigned selected,bool whole_party,std::span<const EquipmentInstance> inventory){
+    return CanUseSceneRecovery(system,skill) &&
+           CommitRecovery(system,players,skill,selected,whole_party,inventory,std::nullopt,0);
+}
+bool CanUseSceneMagic(CombatSkillSystemOwner& system,std::int32_t magic){
+    return ResolveMagicRecovery(system,magic).has_value();
+}
+bool ApplySceneMagic(CombatSkillSystemOwner& system,PlayerRoster& players,std::int32_t magic,
+                     unsigned caster,unsigned selected,std::span<const EquipmentInstance> inventory){
+    const auto action=ResolveMagicRecovery(system,magic);
+    return action && CommitRecovery(system,players,action->skill,selected,action->whole_party,
+                                    inventory,caster,action->cost);
 }
 }

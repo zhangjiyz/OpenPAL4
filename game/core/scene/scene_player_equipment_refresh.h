@@ -3,9 +3,9 @@
 
 namespace pal4::portable {
 class CombatSkillSystemOwner;
-// The supplied SkillSystem must be the live original singleton, already
-// constructed, with the chapter's shared MT. It must outlive the binding.
-PlayerEquipment::SceneRefresh MakeScenePlayerEquipmentRefresh(CombatSkillSystemOwner&);
+// The chapter SkillSystem must outlive the binding. Preview refreshes roll
+// back its lazy construction and random stream even on success.
+PlayerEquipment::SceneRefresh MakeScenePlayerEquipmentRefresh(CombatSkillSystemOwner&,bool preview=false);
 class ScenePlayerSkillCollection;
 void RefreshStagedScenePlayer(PlayerActorState&,std::uint32_t token,
     const std::array<std::uint32_t,6>&,std::span<const EquipmentInstance>,ScenePlayerSkillCollection*);

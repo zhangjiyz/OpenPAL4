@@ -870,8 +870,7 @@ struct CombatSkillExecution::Impl final {
         }
     };
 
-    struct Outcome final : ICombatProbabilityOutcomeRuntime,
-                          ICombatProbabilityOutcomeExtendedRuntime {
+    struct Outcome final : ICombatProbabilityOutcomeRuntime {
         Impl& p;
         explicit Outcome(Impl& owner):p(owner){}
         std::uint32_t RandomNumber()override{return p.RandomNumber();}
@@ -880,6 +879,19 @@ struct CombatSkillExecution::Impl final {
         std::int32_t ApplyOutcome(std::uint32_t target,std::int32_t id,std::uint32_t context)override {
             ActionRuntime action(p);
             return ActorManagerSkillAction::Process(target,std::bit_cast<std::uint32_t>(id),context,action);
+        }
+    };
+
+    struct ConditionalOutcome final : ICombatProbabilityOutcomeExtendedRuntime {
+        Impl& p;
+        explicit ConditionalOutcome(Impl& owner):p(owner){}
+        std::uint32_t RandomNumber()override{return p.RandomNumber();}
+        std::uint32_t ReadWord(std::uint32_t address)override{return p.ReadWord(address);}
+        std::int32_t FloatToInt(float value)override{return Truncate32(value);}
+        std::int32_t ApplyOutcome(std::uint32_t caster,std::int32_t id,std::uint32_t recipient)override {
+            // 57FE87 calls the caster's +108h (5897F0), not the recipient's
+            // +10Ch (9000). Execute the cure now, without adopting a new skill.
+            return p.TriggerSkillForTarget(caster,std::bit_cast<std::uint32_t>(id),recipient);
         }
         float QueryEventValue(std::uint32_t event,std::uint32_t actor_data)override{return p.ReadEventAttribute(event,actor_data);}
         std::uint32_t LookupEvent(std::int32_t index)override{return p.owner.PropertyEvent(std::bit_cast<std::uint32_t>(index));}
@@ -1055,7 +1067,7 @@ struct CombatSkillExecution::Impl final {
         std::int32_t SetProperty(std::uint32_t target,std::uint32_t kind,std::uint32_t value)override{return snapshots.SetProperty(target,kind,value);}
     };
 
-    void TriggerSkillForTarget(std::uint32_t actor_address,std::uint32_t skill_id,
+    bool TriggerSkillForTarget(std::uint32_t actor_address,std::uint32_t skill_id,
                                std::uint32_t target_address) {
         const auto actor=ResolveActorAddress(actor_address),target=ResolveActorAddress(target_address);
         if(!actor.id || !target.id)throw std::invalid_argument("Combat TriggerSkillForTarget actor");
@@ -1108,7 +1120,7 @@ struct CombatSkillExecution::Impl final {
         } runtime(*this);
         ++dispatch_depth;
         struct Reset final { unsigned& depth;~Reset(){--depth;} } reset{dispatch_depth};
-        (void)ScriptSkillCollection::TriggerSkillForTarget(actor_address,
+        return ScriptSkillCollection::TriggerSkillForTarget(actor_address,
             std::bit_cast<std::int32_t>(skill_id),target_address,runtime);
     }
 
@@ -1505,6 +1517,17 @@ struct CombatSkillExecution::Impl final {
         }
 
         std::int32_t AddStat(std::uint32_t actor, std::uint32_t index, std::int64_t delta) override {
+            if(owner.snapshots.contains(actor)){
+                // 9110 can also run on a copied property receiver (+54h).
+                auto& current=owner.Snapshot(actor).conditions;
+                GameObjectPropertyState image{};
+                std::copy(current.begin(),current.end(),image.words.begin()+85);
+                SnapshotImageRuntime runtime(image);
+                const auto result=GameObjectPropertyAccess::AdjustProperty(
+                    image,actor,index,static_cast<std::uint32_t>(delta),runtime);
+                std::copy_n(image.words.begin()+85,current.size(),current.begin());
+                return std::bit_cast<std::int32_t>(result);
+            }
             const auto ref = owner.ResolveActorAddress(actor);
             if (!ref.id || ref.offset) throw std::invalid_argument("invalid Combat stat-transfer actor");
             const auto bits = static_cast<std::uint32_t>(delta);
@@ -1546,6 +1569,11 @@ struct CombatSkillExecution::Impl final {
     void InvokeCallback(std::uint32_t callback,std::uint32_t skill,std::uint32_t context,
                         std::uint32_t actor,std::uint32_t target) {
         if(callback==0x7e1840u)return;
+        if(callback==0x5803b0u){
+            StatTransfer runtime(*this);
+            (void)CombatActionEffects::HandleStatDeltaThree(skill,target,runtime);
+            return;
+        }
         if(callback==0x5811c0u){
             // Original FUNCTION 9130 calls the caster's slot 380, not the selected target.
             RandomConditionResponse runtime(*this);
@@ -1620,7 +1648,7 @@ struct CombatSkillExecution::Impl final {
         }
         if(callback==0x5806d0u || callback==0x5808e0u){if(!skill_damage)throw std::logic_error("Combat Skill damage provider is not bound");skill_damage(callback,skill,actor_ref.id,target_ref.id);return;}
         if(callback==0x57fd80u){Outcome runtime(*this);(void)CombatProbabilityOutcome::Process(skill,0u,actor,target,runtime);return;}
-        if(callback==0x57fdf0u){Outcome runtime(*this);(void)CombatProbabilityOutcomeExtended::Process(skill,0u,target,actor,runtime);return;}
+        if(callback==0x57fdf0u){ConditionalOutcome runtime(*this);(void)CombatProbabilityOutcomeExtended::Process(skill,0u,actor,target,runtime);return;}
         if(callback==0x581280u){RandomActorSelection runtime(*this);(void)CombatRandomSelection::ProcessActorEvent(skill,actor,target,runtime);return;}
         if(callback==0x581380u){
             ConditionalSkillDispatch runtime(*this);

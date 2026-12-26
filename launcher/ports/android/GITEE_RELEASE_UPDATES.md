@@ -34,12 +34,20 @@ Release API，也不回退到旧清单。更新清单只指向同仓库中指定
 
 ### 生成正式包的更新清单
 
+发版时在 `launcher/versions/android-notes.txt` 顶部增加一节，首行为
+`【0.1.32 · 34】`（移植版本和构建号），次行起为本版说明。只记录正式版，构建号严格递减，
+保留旧节。生成器默认读取此文件；可选 `--notes` 用于核对最新一节正文。
+兼容清单按从新到旧的顺序放入完整段落，最多 1200 个 UTF-16 单元、整份 JSON 最多 4096 字节。
+0.1.31 及更早客户端只会显示同一份清单，可能包含已经安装的版本。
+从 0.1.32 起仅显示已装构建号之后至目标版本（含）的各版说明；清单不够时，从同一仓库
+`main` 的上述文件补齐。历史文件只作展示，离线或内容不符时仍可按清单直接更新。
+
 从构建该 APK 的同一源码快照根目录运行（尤其不要把仅有核心版本更新的新源码用于旧 APK）。
 调用 Android SDK Build Tools 的 `aapt`，传入已签名验签的正式 ARM64 APK 和 UTF-8 更新说明
 （路径为示例）：
 
 ```powershell
-python launcher/ports/android/write_update_manifest.py --apk out/OpenPAL4-Android-0.1.28-arm64-update.apk --aapt "H:/PAL4/Tools/android/sdk/build-tools/35.0.0/aapt.exe" --notes out/android-notes.md --output out/latest.json
+python launcher/ports/android/write_update_manifest.py --apk out/OpenPAL4-Android-0.1.32-arm64-update.apk --aapt "H:/PAL4/Tools/android/sdk/build-tools/35.0.0/aapt.exe" --output out/latest.json
 ```
 
 生成器从上述三份版本文件取值，核对 APK 的包名、移植版本、版本码与 ABI，并计算实际
@@ -71,7 +79,8 @@ versionCode。启动器保留下载大小和 SHA-256 校验，Android 系统安�
 
 使用旧固定地址的已发布客户端仍请求
 `https://gitee.com/owner/repo/raw/android-update/latest.json`。由 `android-update`
-兼容标签提供该文件，不再保留同名更新分支。新版客户端不会查询这个地址。
+兼容标签提供该文件。每次正式发布都要同步到最新 APK；清理旧包前须确认两个入口
+均已切换。新版客户端不会查询这个地址。
 
 如果 0.1.9 或更早的客户端显示 HTTP 403，直接下载当前正式 APK 覆盖安装
 （同 applicationId、同签名，**不要先卸载**）。旧包的更新请求地址不能由服务器侧修改。

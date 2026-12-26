@@ -108,7 +108,7 @@ struct Entry {
     std::string digest;
     std::optional<unsigned> slot;
     fs::path target, stage;
-    bool seen{};
+    bool seen{}, grouped{}, directory{};
 };
 struct Manifest {
     std::map<std::string, Entry, std::less<>> entries;

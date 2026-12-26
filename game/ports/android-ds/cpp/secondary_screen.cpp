@@ -277,7 +277,7 @@ static void ProcessBattleTap(vulkan::RmlCombatFactory* factory) {
         factory->HandleBattleTap(tap);
 }
 
-SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost& host, bool controllerAttached,
+SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost& host, bool usePhysicalPad,
                                    vulkan::RmlCombatFactory* factory) {
     const auto generation = displayGeneration.load();
     if (frameGeneration != generation) {
@@ -288,7 +288,7 @@ SecondaryFrame BeginSecondaryFrame(const portable::ChapterHost& host, bool contr
     }
     SecondaryFrame frame{SecondaryActive(), action.exchange(0)};
     if (frame.active && factory) ProcessBattleTap(factory);
-    fieldHudHidden = frame.active && controllerAttached && !host.scene_ui.jump_hint_visible &&
+    fieldHudHidden = frame.active && usePhysicalPad && !host.scene_ui.jump_hint_visible &&
         !host.scene_ui.progress_visible && !(host.ui_countdown && !host.ui_countdown->Text().empty());
     return frame;
 }

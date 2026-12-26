@@ -212,20 +212,44 @@ struct Meter {
 class Publication {
     const DataLocations &locations;
     std::vector<const Entry *> installed;
+    std::size_t moves;
 
   public:
-    Publication(const DataLocations &where, std::size_t capacity) : locations(where) {
+    Publication(const DataLocations &where, std::size_t capacity) : locations(where), moves(capacity) {
         installed.reserve(capacity);
+        if (moves && locations.publishing)
+            locations.publishing(0, moves);
     }
     void Add(const Entry &e) {
         Publish(locations, e);
         installed.push_back(&e);
+        if (locations.publishing)
+            locations.publishing(installed.size(), moves);
+    }
+    void AddSlot(const std::vector<Entry *> &files) {
+        // A slot becomes visible to the game only after its previews.
+        for (const auto *entry : files)
+            if (entry->target.extension() != ".dat")
+                Add(*entry);
+        for (const auto *entry : files)
+            if (entry->target.extension() == ".dat")
+                Add(*entry);
     }
     bool Rollback() noexcept {
         bool clean = true;
-        for (const auto *e : installed) {
+        for (auto it = installed.rbegin(); it != installed.rend(); ++it) {
             std::error_code ec;
-            fs::remove(e->target, ec);
+            const auto &e = **it;
+            if (e.directory) {
+                // Undo the no-replace directory move, never recursively delete a live folder.
+                if (fs::exists(e.stage, ec) || ec) {
+                    clean = false;
+                    continue;
+                }
+                fs::rename(e.target, e.stage, ec);
+            } else {
+                fs::remove(e.target, ec);
+            }
             if (ec)
                 clean = false;
         }
@@ -252,6 +276,7 @@ void VerifyMembers(StoredZip &zip, Manifest &manifest, const Stage &stage, Meter
     std::vector<char> buffer(256 * 1024);
     meter.Advance(0);
     unsigned nextFile = 0;
+    std::set<fs::path> prepared;
     for (std::size_t i = 0; i < manifest.entries.size(); ++i) {
         const auto &name = zip.Next();
         const auto found = manifest.entries.find(name);
@@ -261,7 +286,7 @@ void VerifyMembers(StoredZip &zip, Manifest &manifest, const Stage &stage, Meter
         e.seen = true;
         Output out(nullptr, std::fclose);
         if (!e.target.empty()) {
-            if (kind == PackageKind::data && fs::exists(Status(e.target))) {
+            if (kind == PackageKind::data && !e.grouped && fs::exists(Status(e.target))) {
                 Check(!e.slot && fs::is_regular_file(Status(e.target)) && fs::file_size(e.target) == e.size,
                       "已有文件不同，不会覆盖：" + name);
                 std::ifstream installed(e.target, std::ios::binary);
@@ -275,7 +300,10 @@ void VerifyMembers(StoredZip &zip, Manifest &manifest, const Stage &stage, Meter
                 }
                 Check(installed && hash.Finish() == e.digest, "已有资源不同，不会覆盖：" + name);
             } else {
-                e.stage = stage.dir / std::to_string(++nextFile);
+                if (e.stage.empty())
+                    e.stage = stage.dir / std::to_string(++nextFile);
+                else if (prepared.insert(e.stage.parent_path()).second)
+                    EnsureDirectory(e.stage.parent_path());
                 out = CreateExclusive(e.stage);
             }
         }
@@ -296,6 +324,38 @@ void VerifyMembers(StoredZip &zip, Manifest &manifest, const Stage &stage, Meter
     meter.Advance(0); // last cancellation point before publication
 }
 
+// On removable Android storage, moving thousands of files out of one flat
+// directory can take longer than writing the payload. Build *new* trees in
+// their final layout, still using VerifyMembers for every CRC and SHA-256.
+// Existing trees stay on the ordinary per-file, conflict-checked merge path.
+std::vector<Entry> PlanTrees(const DataLocations &locations, Lookup &lookup, Manifest &manifest) {
+    std::vector<Entry> groups;
+    if (locations.treeStage.empty() || !locations.publish)
+        return groups;
+    Check(Directory(locations.treeStage) && fs::is_empty(locations.treeStage), "导入暂存目录必须为空");
+    for (const Text prefix : {Text("gamedata/"), ui}) {
+        const auto first = manifest.entries.lower_bound(prefix);
+        if (first == manifest.entries.end() || !first->first.starts_with(prefix))
+            continue;
+        Entry group;
+        group.target = lookup.Resolve(prefix.substr(0, prefix.size() - 1));
+        if (Directory(group.target))
+            continue;
+        group.directory = true;
+        group.stage = locations.treeStage / group.target.filename();
+        Check(fs::create_directory(group.stage), "无法暂存游戏目录");
+        for (auto it = first; it != manifest.entries.end() && it->first.starts_with(prefix); ++it) {
+            auto &member = it->second;
+            const auto relative = Path(Text(it->first).substr(prefix.size()));
+            member.stage = group.stage / relative;
+            member.target = group.target / relative;
+            member.grouped = true;
+        }
+        groups.push_back(std::move(group));
+    }
+    return groups;
+}
+
 DataImportResult Install(const DataLocations &locations, std::istream &stream, bool wantSaves,
                          const DataProgress &progress) {
     StoredZip zip(stream);
@@ -313,11 +373,17 @@ DataImportResult Install(const DataLocations &locations, std::istream &stream, b
         Check(fs::is_regular_file(Status(marker)), "导入标记无效");
     DataImportResult result;
     std::map<unsigned, std::vector<Entry *>> saves;
+    std::vector<Entry> groups;
     std::uint64_t required = 0;
     Meter meter{progress, 0, manifest.total};
     {
         Lookup lookup(locations);
+        groups = PlanTrees(locations, lookup, manifest);
         for (auto &[name, e] : manifest.entries) {
+            if (e.grouped) {
+                required += e.size;
+                continue;
+            }
             if (e.slot) {
                 if (wantSaves) {
                     e.target = Path(name);
@@ -362,46 +428,43 @@ DataImportResult Install(const DataLocations &locations, std::istream &stream, b
     Stage stage(root);
     CheckSpace(root, required);
     VerifyMembers(zip, manifest, stage, meter, PackageKind::data);
-    Publication assets(locations, manifest.entries.size());
+    auto moves = groups.size();
+    for (const auto &[name, e] : manifest.entries)
+        if (!e.grouped && !e.stage.empty())
+            ++moves;
+    Publication installed(locations, moves);
     if (!interrupted)
         CreateExclusive(marker);
     try {
+        for (const auto &group : groups)
+            installed.Add(group);
         for (const auto &[name, e] : manifest.entries)
-            if (!e.slot && !e.stage.empty())
-                assets.Add(e);
+            if (!e.slot && !e.grouped && !e.stage.empty())
+                installed.Add(e);
+        // One package is one publication. A failure installing a late save
+        // must roll back earlier new slots and resources, not existing files.
+        std::optional<std::set<unsigned>> occupied;
+        for (const auto &[id, files] : saves) {
+            if (files.empty())
+                continue;
+            if (!occupied)
+                occupied = Occupied(files.front()->target.parent_path());
+            if (occupied->contains(id)) {
+                ++result.skippedSlots;
+                continue;
+            }
+            installed.AddSlot(files);
+            ++result.savedSlots;
+        }
         // Power loss leaves a marker. A retry hashes published members, skips
         // matching files and completes the missing ones before removing it.
         Check(fs::remove(marker), "无法完成数据导入");
     } catch (...) {
-        if (assets.Rollback() && !interrupted) {
+        if (installed.Rollback() && !interrupted) {
             std::error_code ignored;
             fs::remove(marker, ignored);
         }
         throw;
-    }
-    std::optional<std::set<unsigned>> occupied;
-    for (auto &[id, files] : saves) {
-        if (files.empty())
-            continue;
-        if (!occupied)
-            occupied = Occupied(files.front()->target.parent_path());
-        if (occupied->contains(id)) {
-            ++result.skippedSlots;
-            continue;
-        }
-        Publication slot(locations, files.size());
-        try {
-            for (auto *e : files)
-                if (e->target.extension() != ".dat")
-                    slot.Add(*e);
-            for (auto *e : files)
-                if (e->target.extension() == ".dat")
-                    slot.Add(*e);
-        } catch (...) {
-            slot.Rollback();
-            throw;
-        }
-        ++result.savedSlots;
     }
     return result;
 }
@@ -512,7 +575,10 @@ DataImportResult InstallSaves(const DataLocations &locations, std::istream &stre
     else
         Check(SelectedFiles(dir, plan) == originals, "存档在导入中发生变化，请重试");
 
-    Publication installed(locations, manifest.entries.size());
+    std::size_t moves = 0;
+    for (const auto &[id, files] : plan)
+        moves += files.size();
+    Publication installed(locations, moves);
     if (!copies.empty()) {
         const auto backup = BackupDirectory(dir);
         for (auto &item : copies)
@@ -527,12 +593,7 @@ DataImportResult InstallSaves(const DataLocations &locations, std::istream &stre
         }
         // Publish previews before their DAT. All selected slots form one commit.
         for (const auto &[id, files] : plan) {
-            for (const auto *entry : files)
-                if (entry->target.extension() != ".dat")
-                    installed.Add(*entry);
-            for (const auto *entry : files)
-                if (entry->target.extension() == ".dat")
-                    installed.Add(*entry);
+            installed.AddSlot(files);
             ++result.savedSlots;
         }
     } catch (...) {

@@ -856,8 +856,15 @@ void PursuitFrames(bool immediate_stop_return=false){
     const auto pose=f.actors.MotionTransform(h).position;services.player.position={pose[0]+10,pose[1],pose[2]};services.player.collision_position=services.player.position;services.reenter=true;
     (void)tick(1.f/60);services.reenter=false;
     Check(state.words[0x6e0/4]==1 && !f.behavior[0]->SchedulingEnabled() && f.world.Stats().helpers==0 && f.behavior[0]->Stats().saved==1 && services.actions==1);
-    for(unsigned i=0;i<8;++i)(void)tick(1.f/60);
+    for(unsigned i=0;i<6;++i)(void)tick(1.f/60);
     Check(services.interactions>0 && f.actors.Action(h)=="Z02");
+    // Cross the two-second clip boundary while the same pursuit owns motion.
+    f.actors.Playback(h).Seek(1.99f);
+    tick(1.f/60);
+    Check(f.actors.Playback(h).Completed() && f.actors.AnimationTime(h)==0);
+    tick(1.f/60);
+    Check(f.actors.Action(h)=="Z02" && !f.actors.Playback(h).Completed() &&
+          std::abs(f.actors.AnimationTime(h)-1.f/60)<.00001f);
     if(immediate_stop_return){
         // Scene removal retains the manager but clears its CollisionActor.
         // A script stopping that chaser follows the original failed-path

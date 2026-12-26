@@ -82,7 +82,24 @@ public final class AndroidUpdateGiteeContract {
         }
     }
 
+    private static void history() {
+        String current = "【0.1.32 · 34】\n新功能";
+        String recent = current + "\n\n【0.1.31 · 32】\n显示";
+        String full = "【0.1.33 · 35】\n未发布\n\n" + recent + "\n\n【0.1.30 · 31】\n修复\n\n【0.1.29 · 30】\n已安装";
+        AndroidUpdateNotes.Archive never = () -> { throw new AssertionError("unnecessary history request"); };
+        if (!AndroidUpdateNotes.forUpgrade(32, 34, "0.1.32", recent, never).equals("【0.1.32】\n新功能") ||
+            !AndroidUpdateNotes.forUpgrade(33, 34, "0.1.32", current, never).equals("【0.1.32】\n新功能") ||
+            !AndroidUpdateNotes.forUpgrade(30, 34, "0.1.32", recent, () -> full)
+                .equals("【0.1.32】\n新功能\n\n【0.1.31】\n显示\n\n【0.1.30】\n修复") ||
+            !AndroidUpdateNotes.forUpgrade(30, 34, "0.1.32", current, () -> { throw new java.io.IOException(); })
+                .equals("【0.1.32】\n新功能") ||
+            !AndroidUpdateNotes.forUpgrade(30, 34, "0.1.32", current, () -> "过期").equals("【0.1.32】\n新功能") ||
+            !AndroidUpdateNotes.forUpgrade(30, 34, "0.1.32", "旧清单", never).equals("旧清单"))
+            throw new AssertionError("Android update history range or fallback");
+    }
+
     public static void main(String[] args) throws Exception {
+        history();
         // Android SDK android.jar contains JNI/JSON stubs, not a native library.
         // Run with --native when pal4_launcher is available on java.library.path.
         if (args.length == 1 && args[0].equals("--native")) index();

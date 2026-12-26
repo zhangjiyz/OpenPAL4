@@ -5,6 +5,8 @@
 #include "core/base/game_text_format.h"
 #include "core/resources/game_path.h"
 #include "core/session/game_session.h"
+#include "core/saves/native_dialog_settings_snapshot.h"
+#include "media/audio/sound_asset.h"
 #include "core/session/scene_music.h"
 #include "core/session/game_system_data.h"
 #include "ui/game/dialog.h"
@@ -345,29 +347,29 @@ public:
     }
 private:ChapterHost& session;
 };
-class ObstacleFloorEffect final : public pal4::IActorControlFloorSoundRuntime {
+class SceneFloorEffect final : public pal4::IActorControlFloorSoundRuntime {
 public:
-    explicit ObstacleFloorEffect(ChapterHost& session):session_(session){}
+    explicit SceneFloorEffect(ChapterHost& session):session_(session){}
     pal4::ActorControlFloorText CurrentFloorText() override {
         const std::string_view path=session_.floor_attributes->SoundPath();
         return {static_cast<std::uint32_t>(path.size()),path};
     }
     std::uint32_t EffectTransform(std::uint32_t linked_object) override {
         if(!linked_object || linked_object!=session_.controller.OriginalState().words[223u])
-            throw std::logic_error("obstacle floor effect has a foreign clump");
+            throw std::logic_error("scene floor effect has a foreign clump");
         return 1u;
     }
     std::uint32_t CreateEffect(std::string_view name,std::uint32_t transform,
                                std::uint32_t repeats,std::uint32_t flag) override {
         if(transform!=49u || repeats!=1u || flag!=0u || !session_.effect_playback)
-            throw std::logic_error("obstacle floor effect requires the active scene owner");
+            throw std::logic_error("scene floor effect requires the active scene owner");
         const auto& slot=session_.players.Slots().at(*session_.controller.State().actor);
         handle_=session_.effect_playback->CreateAt(name,slot.position,1,false);
         return 1u;
     }
     void UpdateEffect(std::uint32_t handle,std::uint32_t rotation,std::uint8_t option) override {
         if(handle!=1u || rotation!=session_.controller.OriginalState().words[1u]+160u || option!=0u)
-            throw std::logic_error("obstacle floor effect has a foreign rotation");
+            throw std::logic_error("scene floor effect has a foreign rotation");
         if(session_.effect_playback->Contains(handle_))
             session_.effect_playback->SetRotation(handle_,session_.players.Slots().at(*session_.controller.State().actor).rotation);
     }
@@ -376,6 +378,31 @@ private:
     ChapterHost& session_;
     EffectPlayback::Handle handle_{};
 };
+// ActorControl 0x421F80: a named FL/FR marker on the controlled actor, not
+// the 0.2 s obstacle timer. Resolve actor and ground at dispatch, not on load.
+void PlayerFootstep(ChapterHost& session,std::uint32_t slot,unsigned foot){
+    auto& controller=session.controller;
+    if(controller.State().actor!=slot || !controller.OriginalState().words[0] ||
+       !session.floor_attributes || !session.players.Slots().at(slot).active)return;
+    const auto& path=session.floor_attributes->SoundPath();
+    if(path.empty())return;
+    auto& audio=session.jump_audio;
+    if(audio.field_listener && audio.spatial_sample && session.game_camera){
+        auto camera=session.game_camera->Pose();
+        auto position=session.players.Slots()[slot].position;
+        camera.target[2]=-camera.target[2];
+        camera.forward[2]=-camera.forward[2];
+        position[2]=-position[2];
+        const float gain=session.global_snapshot?session.global_snapshot->AudioLevel(1):1.f;
+        audio.field_listener(camera.target,camera.forward,gain);
+        if(gain>0.f){
+            try{audio.spatial_sample(path,position,1u,600.f,300.f);}
+            catch(const OriginalSoundNotFound&){/* Missing optional WAV does not suppress the foot effect. */}
+        }
+    }
+    SceneFloorEffect floor(session);
+    controller.DispatchFootEffect(foot,path,floor);
+}
 class ResetServices final:public IControllerResetServices {
 public:
     explicit ResetServices(ChapterHost& owner):session(owner){}
@@ -485,6 +512,7 @@ void UnbindScriptOnlyCombat(ChapterHost& session) {
     session.script_only_combat_bound=false;
 }
 void StopGame(ChapterHost& session) {
+    if(session.recovery)session.recovery->Reset();
     if(session.status_windows)session.status_windows->Reset();
     if(session.scene_cg)session.scene_cg->Reset();
     // The Combat bootstrap shuts down the composition during retirement.
@@ -710,7 +738,7 @@ void CreateChapterSceneObjects(ChapterHost& session){
         if(!session.free_movement || !session.floor_attributes)
             throw std::logic_error("obstacle push movement owners unavailable");
         (void)session.free_movement->ApplyWorldForce(displacement);
-        ObstacleFloorEffect floor(session);
+        SceneFloorEffect floor(session);
         session.controller.TickOriginalFloorSound(elapsed,floor);
     };
     bindings.control.reset_actor_and_sync=[&session](std::uint32_t flag){ResetServices reset(session);session.controller.ResetAndSync(flag!=0,reset);};
@@ -770,6 +798,10 @@ void CreateChapterSceneObjects(ChapterHost& session){
         [&session](auto directory,auto member){return session.arena_source->ReadObjectMember(directory,member);},
         session.effect_playback.get(),session.scene_renderer?session.scene_renderer->ObjectResourceFactory():SceneObjectResourceFactory{},
         std::move(bindings));
+}
+void ChapterHost::SetRenderDistanceMultiplier(unsigned multiplier) {
+    render_distance_multiplier=multiplier>=1 && multiplier<=8 ? multiplier : 1;
+    if(distance)distance->SetRenderMultiplier(render_distance_multiplier);
 }
 void InitializeChapterGameSession(ChapterHost& session) {
     RequireChapterGraphicsRunning(session);
@@ -912,6 +944,7 @@ void InitializeChapterGameSession(ChapterHost& session) {
         return std::bit_cast<std::int32_t>(session.inventory->Count(std::bit_cast<std::uint32_t>(id)));
     };
     session.distance=std::make_unique<DistanceOptimization>();
+    session.distance->SetRenderMultiplier(session.render_distance_multiplier);
     if(session.global_settings)session.distance->SetScaleOption(session.global_settings->Word(12u));
     session.game_services->set_camera_distance=[&session](bool enabled){session.distance->SetEnabled(enabled);session.trace<<"Atomic distance optimization enabled="<<enabled<<std::endl;};
     session.game_camera=std::make_unique<GameCameraSystem>();
@@ -1096,7 +1129,7 @@ void InitializeChapterGameSession(ChapterHost& session) {
         if(!session.arena_source)throw std::logic_error("player resource source unavailable");
         session.scene_renderer->BindPlayerResource(slot,session.players,*session.arena_source);
         return session.scene_renderer->PlayerAnimationConsumer(slot,actor);
-    });
+    },[&session](std::uint32_t slot,unsigned foot){PlayerFootstep(session,slot,foot);});
     session.player_actions->BindEquipmentVisuals([&session](std::uint32_t slot,bool apply){
         if(!session.scene_renderer)return;
         if(!apply){session.scene_renderer->ClearPlayerWeaponVisuals(slot);return;}
@@ -1834,6 +1867,7 @@ public:
         while(session.game->State()==ScriptState::finished){
             if(!session.monster_scripts || !session.monster_scripts->RetireFinished())session.game->PopFinished();
         }
+        if(session.recovery)session.recovery->Checkpoint(session);
         const auto context=session.game->Push(world,declaration,*session.game_effect);
         session.trace<<"EVF push world="<<world<<" entry="<<declaration<<" context="<<context.value_or(0)<<std::endl;
         session.game_reported=false;return context?0:-6;
@@ -2278,6 +2312,7 @@ bool StartChapterMonsterScript(ChapterHost& session,std::string_view function) {
     while(session.game->State()==ScriptState::finished){
         if(!session.monster_scripts->RetireFinished())session.game->PopFinished();
     }
+    if(session.recovery)session.recovery->Checkpoint(session);
     const auto pushed=session.monster_scripts->Push(session.arena->description.world,
         (session.arena->runtime_scene.empty()?session.arena->description.scene:session.arena->runtime_scene),function,*bytes,DecodeGbk);
     if(pushed)session.game_reported=false;
