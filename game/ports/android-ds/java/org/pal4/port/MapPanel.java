@@ -369,8 +369,9 @@ final class MapPanel extends View {
 
     private void shortcut(Canvas c, int action, int x, int y) {
         boolean down = pressed == action && !dragging;
-        Bitmap icon = action == SPEED ? art.movement[speed] : art.images.get(action == 9
-            ? "zhujiemian0/dituanniumarker" : "zhujiemian0/dituanniuxiangzi1");
+        Bitmap icon = action == SPEED ? art.movement[speed] : action == 9
+            ? art.images.get("zhujiemian0/dituanniumarker")
+            : leader >= 0 && leader < art.skills.length ? art.skills[leader] : null;
         String label = action == SPEED ? SPEED_NAMES[speed] : action == 9 ? "路标" : "技能";
         medallion(c,x,y,47,down);
         if (icon != null) {

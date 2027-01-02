@@ -1,19 +1,23 @@
 package org.pal4.port;
 
-import android.widget.FrameLayout;
-import java.nio.ByteBuffer;
 import android.app.Presentation;
+import android.content.Context;
 import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import java.io.File;
+import android.widget.FrameLayout;
+import org.libsdl.app.SDLSurface;
 
-// A touchable, non-focusable window keeps SDL and the controller on the game screen.
+import java.io.File;
+import java.nio.ByteBuffer;
+
+// The Activity owns input focus in both layouts. Only the surface changes windows.
 final class SecondaryScreen implements DisplayManager.DisplayListener {
     private static native int nativeEnable(boolean enabled, int movementMode);
     static native void nativeAction(int action);
@@ -27,6 +31,8 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     private MapPanel panel;
     private BattlePanel battle;
     private boolean running;
+    private boolean swap;
+    private Runnable restoreSurface;
     // Keep the selected speed for the lifetime of this activity, across resume and hotplug.
     private int movementMode = 2;
     private final Runnable poll = new Runnable() {
@@ -54,8 +60,10 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
         displays = game.getSystemService(DisplayManager.class);
     }
 
-    void start() {
-        if (running || displays == null) return;
+    void start(boolean swapped) {
+        if (displays == null || (running && swap == swapped)) return;
+        if (running) stop();
+        swap = swapped;
         running = true;
         displays.registerDisplayListener(this, ui);
         refresh();
@@ -79,7 +87,33 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
         panel = null;
         battle = null;
         old.setOnDismissListener(null);
+        if (restoreSurface != null) {
+            restoreSurface.run();
+            restoreSurface = null;
+        }
         old.dismiss();
+    }
+
+    private void moveGame(FrameLayout external, FrameLayout controls) {
+        SDLSurface surface = game.gameSurface();
+        ViewGroup local = (ViewGroup) surface.getParent();
+        int index = local.indexOfChild(surface);
+        ViewGroup.LayoutParams params = surface.getLayoutParams();
+        // The Presentation cannot take focus. Keep SDL's key and joystick
+        // handlers on the handheld while each screen handles its own touches.
+        controls.setFocusableInTouchMode(true);
+        controls.setOnKeyListener(surface);
+        controls.setOnGenericMotionListener((v, event) -> surface.dispatchGenericMotionEvent(event));
+        local.removeView(surface);
+        restoreSurface = () -> {
+            external.removeView(surface);
+            local.removeView(controls);
+            local.addView(surface, index, params);
+            surface.requestFocus();
+        };
+        local.addView(controls, index, params);
+        external.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        controls.requestFocus();
     }
 
     private void refresh() {
@@ -102,22 +136,26 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
             File root = GameDataDirectory.root(game, game.getIntent().getStringExtra("storage"));
-            MapPanel view = new MapPanel(next.getContext(), root,
+            Context context = swap ? game : next.getContext();
+            MapPanel view = new MapPanel(context, root,
                 visible -> display.setMenu(game, visible));
-            FrameLayout host = new FrameLayout(next.getContext());
+            FrameLayout host = new FrameLayout(context);
             host.addView(view, new FrameLayout.LayoutParams(-1,-1));
-            BattlePanel battleView = new BattlePanel(next.getContext(), root);
+            BattlePanel battleView = new BattlePanel(context, root);
             host.addView(battleView, new FrameLayout.LayoutParams(-1,-1));
-            next.setContentView(host);
+            FrameLayout external = swap ? new FrameLayout(next.getContext()) : host;
+            next.setContentView(external);
             next.setOnDismissListener(dialog -> { if (window == next) close(); });
             next.show();
             window = next;
+            if (swap) moveGame(external, host);
             panel = view;
             battle = battleView;
             display.setHost(game, host);
             nativeEnable(true, movementMode);
             ui.post(poll);
-            Log.i("PAL4", "Secondary UI on display " + target.getDisplayId());
+            Log.i("PAL4", "Game display " + (swap ? target : primary).getDisplayId() +
+                ", controls display " + (swap ? primary : target).getDisplayId());
         } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException |
                  SecurityException | IllegalStateException error) {
             Log.w("PAL4", "Secondary screen unavailable", error);

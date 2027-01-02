@@ -15,6 +15,7 @@
 #include <android/log.h>
 #include <jni.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -534,11 +535,15 @@ extern "C" JNIEXPORT jboolean JNICALL Java_org_pal4_port_SecondaryScreen_nativeP
     }
 }
 
-// The static UI export includes only the walking frame. Read all three from the
-// imported package on the artwork worker, using a separate archive stream.
-extern "C" JNIEXPORT jbyteArray JNICALL Java_org_pal4_port_MapArtwork_nativeMovementAtlas(
+// Older UI exports include only walking and Tianhe's skill. Read the shared
+// atlas once on the artwork worker, in movement mode and then ROLE_ID order.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_org_pal4_port_MapArtwork_nativeShortcutAtlas(
     JNIEnv* env, jclass, jstring path, jintArray bounds) {
-    if (!path || !bounds || env->GetArrayLength(bounds) != 12) return nullptr;
+    // Match BindSceneSkillButton: Mengli and Ziying are reversed in the atlas.
+    constexpr std::array keys{"zou", "pao", "kuaipao", "dituanniuxiangzi1",
+        "dituanniuxiangzi2", "dituanniuxiangzi4", "dituanniuxiangzi3"};
+    constexpr jsize count = keys.size() * 4;
+    if (!path || !bounds || env->GetArrayLength(bounds) != count) return nullptr;
     const auto* name = env->GetStringUTFChars(path, nullptr);
     if (!name) return nullptr;
     std::ifstream input(name, std::ios::binary);
@@ -552,9 +557,9 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_pal4_port_MapArtwork_nativeMove
             return archive.ReadIfPresent(key, 8u*1024*1024);
         });
         std::string atlas;
-        jint boxes[12];
+        jint boxes[count];
         int i = 0;
-        for (auto key : {"zou", "pao", "kuaipao"}) {
+        for (auto key : keys) {
             const auto icon = assets.Image("imagesets/zhujiemian_0.imageset", key);
             if (!atlas.empty() && atlas != icon.member) return nullptr;
             atlas = icon.member;
@@ -566,11 +571,11 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_pal4_port_MapArtwork_nativeMove
         const auto data = assets.Read(atlas);
         auto result = env->NewByteArray(data.size());
         if (!result) return nullptr;
-        env->SetIntArrayRegion(bounds, 0, 12, boxes);
+        env->SetIntArrayRegion(bounds, 0, count, boxes);
         env->SetByteArrayRegion(result, 0, data.size(), reinterpret_cast<const jbyte*>(data.data()));
         return result;
     } catch (const std::exception& e) {
-        __android_log_print(ANDROID_LOG_WARN, "PAL4", "Movement icons unavailable: %s", e.what());
+        __android_log_print(ANDROID_LOG_WARN, "PAL4", "Shortcut icons unavailable: %s", e.what());
         return nullptr;
     }
 }

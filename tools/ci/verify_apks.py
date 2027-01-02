@@ -8,7 +8,7 @@ from zipfile import ZipFile
 CLASSES = ("MapPanel", "MapArtwork", "BattlePanel", "BattleArt", "SecondaryScreen")
 JNI = (
     "SecondaryScreen_nativeEnable", "SecondaryScreen_nativeAction", "SecondaryScreen_nativePoll",
-    "MapArtwork_nativeMovementAtlas", "BattlePanel_nativeTap", "BattleArt_nativeTerrain",
+    "MapArtwork_nativeShortcutAtlas", "BattlePanel_nativeTap", "BattleArt_nativeTerrain",
     "BattleArt_nativeArt",
 )
 

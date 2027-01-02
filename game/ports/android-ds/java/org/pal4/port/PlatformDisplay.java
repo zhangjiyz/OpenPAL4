@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 
 final class PlatformDisplay {
     private static final String ENABLED = "secondary_screen";
+    private static final String SWAPPED = "secondary_screen_swapped";
     private SecondaryScreen screen;
     private FrameLayout host;
     private boolean menu;
@@ -21,17 +22,22 @@ final class PlatformDisplay {
     static Runnable addSettings(LauncherSettingsDialog dialog) {
         SharedPreferences prefs = AndroidGameSettings.displaySettings(dialog.getContext());
         CompoundButton option = dialog.toggle(LauncherSettings.MSAA.section, "双屏模式",
-            "在副屏显示地图、队伍和菜单。", prefs.getBoolean(ENABLED, false));
-        return () -> prefs.edit().putBoolean(ENABLED, option.isChecked()).apply();
+            "连接副屏后，分屏显示游戏画面和操作界面。", prefs.getBoolean(ENABLED, false));
+        CompoundButton swap = dialog.toggle(LauncherSettings.MSAA.section, "交换双屏显示",
+            "双屏模式下，在副屏显示游戏画面，本机显示地图、菜单和战斗操作。",
+            prefs.getBoolean(SWAPPED, false));
+        return () -> prefs.edit().putBoolean(ENABLED, option.isChecked())
+            .putBoolean(SWAPPED, swap.isChecked()).apply();
     }
 
     void resume(VulkanActivity game) {
-        if (!AndroidGameSettings.displaySettings(game).getBoolean(ENABLED, false)) {
+        SharedPreferences prefs = AndroidGameSettings.displaySettings(game);
+        if (!prefs.getBoolean(ENABLED, false)) {
             pause();
             return;
         }
         if (screen == null) screen = new SecondaryScreen(game, this);
-        screen.start();
+        screen.start(prefs.getBoolean(SWAPPED, false));
     }
 
     void pause() {

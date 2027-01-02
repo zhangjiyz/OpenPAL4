@@ -111,12 +111,17 @@ public final class VulkanActivity extends SDLActivity {
     private int frameRateLimit;
     private static native void nativeSurfaceSize(int width, int height);
 
+    SDLSurface gameSurface() { return mSurface; }
+
     @Override
     protected SDLSurface createSDLSurface(android.content.Context context) {
         nativeSurfaceSize(0, 0);
         return new SDLSurface(context) {
             @Override
             public void surfaceCreated(android.view.SurfaceHolder holder) {
+                // SDL caches the Activity display at construction. The surface can
+                // reattach to a window with different metrics and refresh rate.
+                if (getDisplay() != null) mDisplay = getDisplay();
                 super.surfaceCreated(holder);
                 // A display hint, not the actual limit. Reapply on surface recreation.
                 if (Build.VERSION.SDK_INT >= 30 && frameRateLimit > 0) {

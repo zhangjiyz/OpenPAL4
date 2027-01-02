@@ -67,11 +67,13 @@ final class MapArtwork {
     Typeface heading = Typeface.SERIF;
 
     final Bitmap[] movement = new Bitmap[3];
-    private static native byte[] nativeMovementAtlas(String path, int[] bounds);
+    final Bitmap[] skills = new Bitmap[4];
+    private static native byte[] nativeShortcutAtlas(String path, int[] bounds);
 
-    private void loadMovement(File archive) {
-        int[] boxes = new int[12];
-        byte[] png = nativeMovementAtlas(archive.getPath(), boxes);
+    private void loadShortcuts(File archive) {
+        skills[0] = images.get("zhujiemian0/dituanniuxiangzi1");
+        int[] boxes = new int[4 * (movement.length + skills.length)];
+        byte[] png = nativeShortcutAtlas(archive.getPath(), boxes);
         if (png == null) return;
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inJustDecodeBounds = true;
@@ -79,10 +81,13 @@ final class MapArtwork {
         if (opts.outWidth <= 0 || opts.outWidth > 2048 || opts.outHeight <= 0 || opts.outHeight > 2048) return;
         Bitmap atlas = BitmapFactory.decodeByteArray(png, 0, png.length);
         if (atlas == null) return;
-        for (int i = 0; i < movement.length; ++i) {
+        for (int i = 0; i < movement.length + skills.length; ++i) {
             int x = boxes[4*i], y = boxes[4*i+1], w = boxes[4*i+2], h = boxes[4*i+3];
-            if (x <= atlas.getWidth()-w && y <= atlas.getHeight()-h)
-                movement[i] = Bitmap.createBitmap(atlas, x, y, w, h);
+            if (x < 0 || y < 0 || w <= 0 || h <= 0 ||
+                x > atlas.getWidth()-w || y > atlas.getHeight()-h) continue;
+            Bitmap icon = Bitmap.createBitmap(atlas, x, y, w, h);
+            if (i < movement.length) movement[i] = icon;
+            else skills[i - movement.length] = icon;
         }
     }
 
@@ -114,7 +119,7 @@ final class MapArtwork {
         try {
             art.heading = Typeface.createFromFile(new File(root, "fonts/pal4-hgxk.ttf"));
         } catch (RuntimeException ignored) { /* Keep the system font. */ }
-        art.loadMovement(new File(gameRoot, "gamedata/ui.cpk"));
+        art.loadShortcuts(new File(gameRoot, "gamedata/ui.cpk"));
         return art;
     }
 

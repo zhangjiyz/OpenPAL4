@@ -47,10 +47,25 @@ void RouteSecondaryFieldHud(Rml::Context& context) {
 // Match MapPanel's bottom edge and tab spacing. The menu takes over a
 // button that is already pressed, so do not fade in from its idle frame.
 void LayoutSecondaryToolbar(Rml::Context& context, int width, int height) {
+    const float scale = rmlui::UiViewport(width,height).Scale();
     for (int i = 0; i < context.GetNumDocuments(); ++i) {
         auto* doc = context.GetDocument(i);
-        if (!std::string_view(doc->GetSourceURL()).ends_with("/layouts/sysToolBar.rml")) continue;
-        const float extra = std::max(0.f, width / rmlui::UiViewport(width,height).Scale() - 800.f);
+        const std::string_view path = doc->GetSourceURL();
+        if (path.ends_with("/layouts/frameToolbar.rml")) {
+            // gameInfo covers the top 165dp. Extend only the bottom rail's
+            // sprite into the gap, leaving its child close button in place.
+            constexpr auto railKey = "data-pal4-rail-extra";
+            const float gap = std::max(0.f, height / scale - 600.f);
+            if (doc->GetAttribute<float>(railKey,0.f) == gap) continue;
+            if (auto* rail = doc->QuerySelector("[data-name=sha] > .sprite.normal")) {
+                rail->SetProperty("top",std::to_string(-gap)+"dp");
+                rail->SetProperty("height",std::to_string(435.f+gap)+"dp");
+                doc->SetAttribute(railKey,gap);
+            }
+            continue;
+        }
+        if (!path.ends_with("/layouts/sysToolBar.rml")) continue;
+        const float extra = std::max(0.f, width / scale - 800.f);
         constexpr auto key = "data-pal4-toolbar-extra";
         if (doc->GetAttribute<float>(key,-1.f) == extra) continue;
         doc->SetAttribute(key,extra);
@@ -109,7 +124,8 @@ unsigned DispatchFieldAction(portable::ChapterHost& h, RmlChapterUi& ui,
             h.game_entries.Get(GameSystemData::kMinimapSkillPermissionEntry)
                 .value_or(GameSystemData::kInitialMinimapSkillPermission)) {
             allowed |= 1u << 8;
-            if (h.players.Leader() < 2) allowed |= 1u << 9;
+            // UseHudSkill owns the leader's skill, cost and insufficient-Qi hint.
+            if (h.players.Leader() < h.players.Slots().size()) allowed |= 1u << 9;
         }
     }
     if (action < 1 || action > 11 || !(allowed & (1u << (action - 1)))) return allowed;
