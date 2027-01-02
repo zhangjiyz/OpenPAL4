@@ -366,7 +366,8 @@ void SharedWorldSource(const std::filesystem::path& game,const std::string& worl
     group.At(0).State().words[0x1f0/4]=1;services.fail_visit=true;
     Reject([&]{group.Advance(1.f/60,1);});services.fail_visit=false;
     Reject([&]{group.Advance(1.f/60,1);});
-    Reject([&]{group.Close();});group.Close();Reject([&]{(void)group.At(0);});
+    // A failed encounter callback must not throw again from chapter teardown.
+    Check(group.Failed());group.Close();group.Close();Reject([&]{(void)group.At(0);});
     {
         const auto h=actors.Handle(0);
         const auto radius=[&actors,h]{return actors.LocalSphere(h)[3];};
@@ -617,7 +618,8 @@ void ComponentMovementInitialization(){
         MonsterMovementBehavior failure(f.world,f.actors,actor,f.memory[0],f.orientation,[]{return 2.f;},[&]{return f.identifiers++;},image,0x20000,limited,MonsterBehaviorPreparation::Component);
         image.words[5]=0x300000;for(unsigned a=0;a<3;++a)image.words[43+a]=std::bit_cast<std::uint32_t>(f.actors.MotionTransform(actor).position[a]);
         MonsterBaseMotion motion(f.actors,actor,image,0x20000,surface,2,[](auto,auto){return false;},[](auto&,float){},&limited);
-        Reject([&]{failure.InitializeComponent(motion);});Check(failure.Failed() && !failure.SourceToken());Check(motion.Close());Reject([&]{failure.Close();});Check(failure.Closed() && limited.AllocationCount()==0);
+        Reject([&]{failure.InitializeComponent(motion);});Check(failure.Failed() && !failure.SourceToken());Check(motion.Close());
+        failure.Close();Check(failure.Closed() && failure.Failed() && limited.AllocationCount()==0);
     }
 }
 
@@ -1022,7 +1024,16 @@ void Failures(){
         Fixture f;Check(f.behavior[0]->Start());f.Tick(0);f.fail_idle=true;
         Reject([&]{f.behavior[0]->Cancel();});Check(f.behavior[0]->Failed() && f.behavior[0]->Ready() && f.world.Stats().helpers==0 && f.behavior[0]->Stats().live_actions==0);
         Reject([&]{f.behavior[0]->Start();});Reject([&]{f.behavior[0]->AdvanceAfterGrid(0);});
+        f.behavior[0]->Close();Check(f.behavior[0]->Closed() && f.behavior[0]->Failed());
         std::ostringstream out;f.behavior[0]->WriteReport(out);Check(out.str().find("controlled idle failure")!=std::string::npos);
+    }
+    {
+        // A new error first encountered while releasing a live task is not
+        // a replay. It must still be reported, with no leaked grid helper.
+        Fixture f;Check(f.behavior[0]->Start());f.Tick(0);f.fail_idle=true;
+        Reject([&]{f.behavior[0]->Close();});
+        Check(f.behavior[0]->Closed() && f.behavior[0]->Failed() && f.world.Stats().helpers==0);
+        f.behavior[0]->Close();
     }
     {
         Fixture f;Check(f.behavior[0]->Start());f.radius_callback=[&]{f.behavior[0]->Cancel();return 2.f;};

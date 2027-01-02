@@ -328,6 +328,14 @@ final class AndroidLauncherView extends LinearLayout {
             .setPositiveButton("知道了", null).create(), null);
     }
 
+    void showInstallFailure(String reason, String action, Runnable retry) {
+        TextView description = label(reason + "\n\n" + InstallFailure.MANUAL, 15, palette -> palette.TEXT);
+        AlertDialog.Builder dialog = dialogBuilder("更新未安装").setView(dialogText(description));
+        if (retry == null) dialog.setPositiveButton("知道了", null);
+        else dialog.setNegativeButton("稍后", null).setPositiveButton(action, (window, which) -> retry.run());
+        showDialog(dialog.create(), null);
+    }
+
     void renderCrash(String message, boolean pending, boolean uploading) {
         crashPanel.setVisibility(message.isEmpty() ? GONE : VISIBLE);
         crashStatus.setText(message);

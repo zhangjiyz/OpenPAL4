@@ -261,13 +261,57 @@ UpdateManifest ParseManifest(std::string_view json, Platform platform) {
     if (!Safe(m.file) || m.file.size() > 120 || m.sha256.size() != 64 ||
         !std::all_of(m.sha256.begin(), m.sha256.end(), [](unsigned char c) { return std::isxdigit(c) != 0; }))
         Bad();
-    if (platform == Platform::switch_nro) {
+    if (m.tag.starts_with("R")) {
+        if (platform == Platform::android_ds) Bad();
+        auto release = std::string_view(m.tag).substr(1);
+        std::uint32_t number{};
+        const auto parsed = std::from_chars(release.data(), release.data() + release.size(), number);
+        if (release.empty() || release.front() == '0' || parsed.ec != std::errc{} ||
+            parsed.ptr != release.data() + release.size() || number > 2147483647u ||
+            !f.contains("platform") || !f.contains("coreVersion") || !f.contains("portVersion"))
+            Bad();
+        (void)Version(m.version);
+        const std::string target =
+            platform == Platform::windows ? "Windows-x64" :
+            platform == Platform::windows_arm64 ? "Windows-arm64" :
+            platform == Platform::switch_nro ? "Switch-arm64" :
+            platform == Platform::android ? "Android-arm64" :
+            platform == Platform::ios ? "iOS-arm64-unsigned" :
+            platform == Platform::macos_arm64 ? "macOS-arm64" : "macOS-x64";
+        const std::string expectedPlatform =
+            platform == Platform::switch_nro ? "switch" :
+            platform == Platform::windows ? "windows" :
+            platform == Platform::windows_arm64 ? "windows-arm64" : channel;
+        const std::string ext = platform == Platform::switch_nro ? ".nro" :
+                                platform == Platform::android ? ".apk" :
+                                platform == Platform::ios ? ".ipa" : ".zip";
+        if (m.platform != expectedPlatform ||
+            m.file != "OpenPAL4-" + target + "-C" + m.coreVersion + "-P" + m.version + ext)
+            Bad();
+        if (platform == Platform::android || platform == Platform::ios ||
+            platform == Platform::macos_arm64 || platform == Platform::macos_x86_64) {
+            if (!f.contains("versionCode") || stringValue["versionCode"])
+                Bad();
+            auto code = f["versionCode"];
+            if (code.empty() || code.front() == '0')
+                Bad();
+            const auto parsedCode = std::from_chars(code.data(), code.data() + code.size(), m.versionCode);
+            if (parsedCode.ec != std::errc{} || parsedCode.ptr != code.data() + code.size() ||
+                !m.versionCode || m.versionCode > 2100000000u)
+                Bad();
+        }
+    } else if (platform == Platform::switch_nro) {
         if (m.platform != "switch" || m.file != "OpenPAL4-Switch-" + m.version + ".nro" ||
             m.tag != "switch-v" + m.version)
             Bad();
     } else if (platform == Platform::windows) {
         if (m.platform != "windows" || !m.file.starts_with("OpenPAL4-") || !m.file.ends_with(".zip") ||
-            m.tag != "windows-v" + m.version)
+            m.file.ends_with("-arm64.zip") || m.tag != "windows-v" + m.version)
+            Bad();
+    } else if (platform == Platform::windows_arm64) {
+        if (m.platform != "windows-arm64" ||
+            m.file != "OpenPAL4-Windows-VK-" + m.version + "-arm64.zip" ||
+            m.tag != "windows-arm64-v" + m.version)
             Bad();
     } else {
         if (channel.empty() || m.platform != channel || !f.contains("versionCode") || stringValue["versionCode"])
@@ -303,6 +347,13 @@ UpdateManifest ParseManifest(std::string_view json, Platform platform) {
 }
 bool NewerVersion(std::string_view candidate, std::string_view current) {
     return Version(candidate) > Version(current);
+}
+bool UpdateAvailable(const UpdateManifest &manifest, std::string_view currentPort, std::string_view currentCore) {
+    if (!manifest.tag.starts_with("R"))
+        return NewerVersion(manifest.version, currentPort);
+    const auto port = Version(manifest.version), oldPort = Version(currentPort);
+    const auto core = Version(manifest.coreVersion), oldCore = Version(currentCore);
+    return port >= oldPort && core >= oldCore && (port > oldPort || core > oldCore);
 }
 bool VerifiedPayload(const UpdateManifest &m, std::uint64_t bytes, std::string_view hash) {
     return bytes == m.size && hash == m.sha256;

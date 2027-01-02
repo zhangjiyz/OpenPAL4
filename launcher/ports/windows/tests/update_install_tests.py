@@ -9,6 +9,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import time
@@ -50,7 +51,11 @@ class UpdateInstallTests(unittest.TestCase):
         (self.install / "save" / "slot.dat").write_bytes(b"important save")
         (self.install / "unrelated.txt").write_bytes(b"keep me")
         self.payload = {name: ("new " + name).encode() for name in FILES}
-        self.payload[EXE] = DRIVER.read_bytes()
+        # A real executable supplies a valid PE header for all native package
+        # entries; only the EXE is executed by the restart smoke test.
+        for name in FILES:
+            if name.lower().endswith((".exe", ".dll")):
+                self.payload[name] = DRIVER.read_bytes()
 
     def archive(self, payload=None, extras=()):
         payload = dict(self.payload if payload is None else payload)
@@ -80,6 +85,18 @@ class UpdateInstallTests(unittest.TestCase):
         self.assertEqual((self.install / "save" / "slot.dat").read_bytes(), b"important save")
         self.assertEqual((self.install / "unrelated.txt").read_bytes(), b"keep me")
         self.assertFalse((self.install / "restarted.txt").exists())
+
+    def test_ui_refuses_wrong_package_and_existing_directory(self):
+        target = self.install / "高清界面"
+        command = [DRIVER, "--hd-ui", self.archive(), target]
+        self.assertNotEqual(subprocess.run(command, timeout=60).returncode, 0)
+        self.assertFalse(target.exists())
+        self.assertFalse(list(self.install.glob(".openpal4-hd-ui-*")))
+        target.mkdir()
+        (target / "original").write_bytes(b"preserve")
+        self.assertNotEqual(subprocess.run(command, timeout=60).returncode, 0)
+        self.assertEqual((target / "original").read_bytes(), b"preserve")
+        self.assert_untouched()
 
     def test_install_and_restart_preserves_user_files(self):
         (self.install / "LICENSE.xmp.txt").unlink()
@@ -136,6 +153,19 @@ class UpdateInstallTests(unittest.TestCase):
         payload[EXE] = b"not a Windows executable"
         self.assertNotEqual(self.run_update(self.archive(payload)).returncode, 0)
         self.assert_untouched()
+
+    def test_foreign_architecture_exe_or_dll_is_rejected_before_install(self):
+        for name in (EXE, "SDL2.dll"):
+            with self.subTest(name=name):
+                payload = dict(self.payload)
+                native = bytearray(payload[name])
+                offset = struct.unpack_from("<I", native, 0x3c)[0]
+                machine = struct.unpack_from("<H", native, offset + 4)[0]
+                self.assertIn(machine, (0x8664, 0xaa64))
+                struct.pack_into("<H", native, offset + 4, 0xaa64 if machine == 0x8664 else 0x8664)
+                payload[name] = bytes(native)
+                self.assertNotEqual(self.run_update(self.archive(payload)).returncode, 0)
+                self.assert_untouched()
 
     @unittest.skipUnless(os.name == "nt", "Windows file-sharing semantics required")
     def test_locked_file_rolls_back(self):

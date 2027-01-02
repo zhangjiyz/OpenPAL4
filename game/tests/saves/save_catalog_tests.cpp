@@ -1,5 +1,6 @@
 #include "core/saves/save_catalog.h"
 #include "core/saves/native_game_save_archive_buffer.h"
+#include "ui/game/save_row_title.h"
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -36,6 +37,22 @@ int main(int argc,char** argv){try{
     Check(first[0].header && first[0].header->marker==marker && first[0].header->header.player_properties==header.player_properties);
     Check(!first[1].header && !first[1].error.empty() && !first[2].header && !first[2].error.empty());
     Check(first[9].header && first[9].slot==9 && second[0].header && second[0].slot==10 && last[9].header && last[9].slot==99);
+    header.arena_record_id=235;
+    const OriginalSceneDefinition scenes[]={{42,0,0,"Q01","1","其他"},{235,0,0,"M06","1","女萝岩一层"}};
+    for(const std::string malformed:{"\xfe\xfe","\x81","\x81\x30"}){
+        Check(output.WritePrefix(malformed,header));Write(root,0,output.Bytes());
+        auto page=catalog.ReadPage(0);
+        Check(page[0].header && page[0].error.empty() && page[0].header->marker==malformed);
+        Check(SaveRowTitle(page[0],scenes)=="女萝岩一层" && SaveRowTitle(page[0],{}).empty());
+        Check(page[0].problem==SaveSlotProblem::invalid_title);
+        Check(page[9].header && SaveRowTitle(page[9],scenes)=="白" && page[9].problem==SaveSlotProblem::none);
+        Check(catalog.ReadSlot(0).header->marker==malformed);
+    }
+    SaveSlotSummary embedded;
+    embedded.header=NativeGameSaveSummary{std::string("ok\0\xfe\xfe",5),header};
+    Check(SaveRowTitle(embedded,scenes)=="ok" && embedded.problem==SaveSlotProblem::none);
+    Check(catalog.ReadSlot(3).problem==SaveSlotProblem::none);
+    Check(catalog.ReadSlot(2).problem==SaveSlotProblem::unreadable);
     for(int slot:{-1,100}){bool rejected=false;try{catalog.ReadSlot(slot);}catch(const std::out_of_range&){rejected=true;}Check(rejected);}
     bool rejected=false;try{catalog.ReadPage(10);}catch(const std::out_of_range&){rejected=true;}Check(rejected);
     if(argc>1)Original(argv[1]);

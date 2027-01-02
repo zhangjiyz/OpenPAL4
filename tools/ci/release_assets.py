@@ -48,11 +48,18 @@ def publish(remote, sha, manifest, assets):
     title = "OpenPAL4 " + platform.capitalize() + " " + manifest["versionName"]
     body = (manifest.get("releaseNotes", "") + "\n\n"
             "已安装：在启动器选择右上角的下载图标（旧版选择「检查更新」），下载并确认安装。\n"
-            "首次安装：将 .nro 改名为 pal4_vulkan.nro，放在 sdmc:/switch/pal4-vulkan/，"
+            "首次安装：已有自制软件安装环境可安装 OpenPAL4-HOME-" + manifest["versionName"] +
+            ".nsp，打开 HOME 图标即可部署，无需另拷 NRO。后续直接在启动器更新。\n"
+            "也可将 .nro 改名为 pal4_vulkan.nro，放在 sdmc:/switch/pal4-vulkan/，"
             "从 hbmenu 打开并导入自己制作的 .pal4data。不含原版游戏资源。\n\n"
             "Source: " + sha)
     if platform != "switch":
         body = manifest.get("releaseNotes", "") + "\n\nSource: " + sha
+    return publish_page(remote, sha, tag, title, body, assets)
+
+
+def publish_page(remote, sha, tag, title, body, assets):
+    """Upload immutable files. Only the verified aggregate will become Latest."""
     if remote == CNB:
         from cnb_release import Client, publish_release
         return publish_release(Client(os.environ["CNB_TOKEN"]), tag, sha, assets, name=title, body=body)

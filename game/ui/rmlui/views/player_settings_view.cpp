@@ -13,6 +13,8 @@ using namespace portable;
 class Settings final:public PlayerSettingsView {
     Rml::Context& context_;Session session_;std::string root_;
     DisplaySettingsOwnership display_owner_;
+    std::function<void()> onClick_;
+    void Click(){if(onClick_)onClick_();}
     PlayerDisplaySettings draft_;
     std::vector<PlayerDisplayMode> modes_;
     std::vector<PlayerMonitor> monitors_;
@@ -88,7 +90,8 @@ class Settings final:public PlayerSettingsView {
         for(unsigned i=0;i<tabs_.size();++i)if(auto* b=Find("Tab"+std::string(tabs_[i])))b->SetClass("selected",tab_==i);
         selected_=std::min(selected_,unsigned(rows_.size()+2));Update();context_.Update();
     }
-    void SwitchTab(int delta){if(awaiting_)return;tab_=(int(tab_)+delta+4)%4;selected_=0;RenderTab();Status("");}
+    void SelectTab(unsigned tab){if(awaiting_)return;tab_=tab;selected_=0;RenderTab();Status("");Click();}
+    void SwitchTab(int delta){SelectTab((int(tab_)+delta+4)%4);}
     void Change(const std::string& row,int delta){
         if(awaiting_||!Enabled(row))return;const auto cycle=[&](int i,int n){return (i+delta+n)%n;};
         if(row=="Resolution"){const auto f=std::find(modes_.begin(),modes_.end(),PlayerDisplayMode{draft_.width,draft_.height});const auto& m=modes_[cycle(f==modes_.end()?0:int(f-modes_.begin()),int(modes_.size()))];draft_.width=m.width;draft_.height=m.height;}
@@ -96,19 +99,19 @@ class Settings final:public PlayerSettingsView {
         else if(row=="VSync")draft_.vsync=!draft_.vsync;
         else if(row=="Monitor"&&!monitors_.empty()){const auto f=std::find_if(monitors_.begin(),monitors_.end(),[&](const auto& m){return m.id==draft_.monitor;});draft_.monitor=monitors_[cycle(f==monitors_.end()?0:int(f-monitors_.begin()),int(monitors_.size()))].id;}
         else for(auto& o:options_)if(o.id==row&&!o.choices.empty())o.value=o.wrap?cycle(o.value,int(o.choices.size())):std::clamp(o.value+delta,0,int(o.choices.size())-1);
-        Status("");Update();
+        Status("");Update();Click();
     }
     void Apply(){if(!open_||awaiting_)return;apply_=draft_;awaiting_=true;selected_=unsigned(rows_.size()+1);Update();Status("正在应用设置……");}
-    void Close(){if(!open_||awaiting_)return;close_=true;Hide();}
+    void Close(){if(!open_||awaiting_)return;close_=true;Hide();Click();}
     void Events(){for(const auto& e:session_.DrainEvents()){
         if(e.type!="click"||!open_||awaiting_)continue;
         if(e.control=="ApplySettings"){Apply();continue;}if(e.control=="CloseSettings"){Close();continue;}
-        bool tab=false;for(unsigned i=0;i<tabs_.size();++i)if(e.control=="Tab"+std::string(tabs_[i])){tab_=i;selected_=0;RenderTab();Status("");tab=true;break;}if(tab)continue;
+        bool tab=false;for(unsigned i=0;i<tabs_.size();++i)if(e.control=="Tab"+std::string(tabs_[i])){SelectTab(i);tab=true;break;}if(tab)continue;
         for(unsigned i=0;i<rows_.size();++i)if(e.control=="Previous"+rows_[i]||e.control=="Next"+rows_[i]){selected_=i+1;Change(rows_[i],e.control.starts_with("Next")?1:-1);break;}
     }}
 public:
-    Settings(Rml::Context& c,std::string root,DisplaySettingsOwnership display_owner)
-        :context_(c),session_(c,root),root_(std::move(root)),display_owner_(display_owner){if(root_.empty())throw std::invalid_argument("settings asset root missing");if(root_.back()!='/')root_+='/';}
+    Settings(Rml::Context& c,std::string root,DisplaySettingsOwnership display_owner,std::function<void()> onClick)
+        :context_(c),session_(c,root),root_(std::move(root)),display_owner_(display_owner),onClick_(std::move(onClick)){if(root_.empty())throw std::invalid_argument("settings asset root missing");if(root_.back()!='/')root_+='/';}
     ~Settings()override{try{Hide();}catch(...) {}}
     void Configure(std::vector<PlayerMonitor> monitors,std::vector<PlayerSettingOption> options)override{
         for(const auto& o:options)if(o.id.empty()||o.choices.empty()||o.value<0||std::size_t(o.value)>=o.choices.size())throw std::invalid_argument("invalid player setting option");monitors_=std::move(monitors);options_=std::move(options);
@@ -137,7 +140,13 @@ public:
     bool Visible()const noexcept override{return open_;}
     std::optional<PlayerDisplaySettings> TakeApplyRequest()override{return std::exchange(apply_,{});}
     bool TakeClose()override{return std::exchange(close_,false);}
-    void SetApplyResult(bool ok,std::string_view text)override{awaiting_=false;if(open_){Update();Status(text.empty()?(ok?"设置已应用":"设置应用失败"):text,ok);}}
+    void SetApplyResult(bool ok,std::string_view text)override{
+        awaiting_=false;
+        if(open_){
+            Update();Status(text.empty()?(ok?"设置已应用":"设置应用失败"):text,ok);
+            if(ok)Click(); // Use the newly applied sound volume.
+        }
+    }
     void Draw(float dt)override{if(!open_)return;if(!std::isfinite(dt)||dt<0)throw std::invalid_argument("invalid settings time");const auto s=context_.GetDimensions();session_.Resize(s.x,s.y);session_.AdvanceTime(dt);context_.Update();context_.Render();}
     void PointerMove(float x,float y)override{if(!open_)return;if(!std::isfinite(x)||!std::isfinite(y))throw std::invalid_argument("invalid settings pointer");const auto s=context_.GetDimensions();session_.Resize(s.x,s.y);context_.Update();const auto p=UiViewport(s.x,s.y).ToPixels(x,y);context_.ProcessMouseMove(int(p[0]),int(p[1]),0);Events();}
     void PointerDown()override{if(open_&&!down_){down_=true;context_.ProcessMouseButtonDown(0,0);Events();}}
@@ -157,7 +166,7 @@ public:
 };
 }
 std::unique_ptr<portable::PlayerSettingsView> CreatePlayerSettingsView(
-    Rml::Context& c,std::string root,DisplaySettingsOwnership display_owner){
-    return std::make_unique<Settings>(c,std::move(root),display_owner);
+    Rml::Context& c,std::string root,DisplaySettingsOwnership display_owner,std::function<void()> onClick){
+    return std::make_unique<Settings>(c,std::move(root),display_owner,std::move(onClick));
 }
 }

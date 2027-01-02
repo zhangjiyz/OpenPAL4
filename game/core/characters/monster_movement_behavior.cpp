@@ -60,6 +60,10 @@ struct MonsterMovementBehavior::Impl final:IMonsterBehaviorActionFactory {
     }
     void Error(std::exception_ptr error) noexcept {if(!failure)failure=std::move(error);++stats.failures;}
     void Check() const {Require(!closed,"movement behavior is closed");if(failure)std::rethrow_exception(failure);}
+    void CancelTasks(){
+        try{queue->Cancel();}catch(...){Error(std::current_exception());throw;}
+        Check(); // Also report failures recorded by noexcept action callbacks.
+    }
     float RadiusValue(){const auto value=radius();Require(std::isfinite(value) && value>=0,"invalid movement behavior manager radius");return value;}
     MonsterTransformRows Transform(){
         const auto matrix=actors.InstanceTransform(actor);MonsterTransformRows rows{};
@@ -165,12 +169,21 @@ MonsterMovementBehavior::~MonsterMovementBehavior()=default;
 bool MonsterMovementBehavior::IsBusy() const noexcept{return impl_->busy;}
 void MonsterMovementBehavior::Close(){
     auto& s=*impl_;if(s.closed)return;Require(!s.busy && !s.world.InGridFrame(),"movement behavior cleanup during an active frame");std::exception_ptr error;
+    Busy scope(s.busy);
+    // Run already delivered its failure to the scene. Keep it for diagnostics,
+    // but only propagate NEW failures from cancelling tasks / releasing helpers.
+    // Replaying the original exception here terminates the chapter destructor.
+    struct RestoreFailure {
+        Impl& owner;
+        std::exception_ptr previous;
+        ~RestoreFailure(){if(previous)owner.failure=std::move(previous);}
+    } restore{s,std::exchange(s.failure,{})};
     if(s.object_members){
         s.object_members->Close();s.queue=nullptr;s.scheduler=nullptr;s.manager_image=nullptr;s.manager_token=0;s.closed=true;
         if(s.failure){std::rethrow_exception(s.failure);}
         return;
     }
-    try{Cancel();}catch(...){error=std::current_exception();}
+    try{s.CancelTasks();}catch(...){error=std::current_exception();}
     try{s.scheduler->Close();}catch(...){if(!error)error=std::current_exception();s.Error(std::current_exception());}
     if(s.queue->OwnsContainerImage(s.container_binding)){s.queue->UnbindContainerImage(s.container_binding);}
     s.manager_image=nullptr;s.manager_token=0;s.container_binding=0;
@@ -257,7 +270,7 @@ void MonsterMovementBehavior::ValidateActor(SceneMonsterInstances& actors,SceneM
 void MonsterMovementBehavior::Cancel(){
     if(impl_->closed)return;
     Require(!impl_->world.InGridFrame(),"actor behavior cannot cancel during the grid phase");
-    Busy scope(impl_->busy);try{impl_->queue->Cancel();}catch(...){impl_->Error(std::current_exception());throw;}impl_->Check();
+    Busy scope(impl_->busy);impl_->CancelTasks();
 }
 bool MonsterMovementBehavior::Ready() const{return impl_->closed || impl_->queue->Ready();}
 bool MonsterMovementBehavior::Failed() const{return bool(impl_->failure);}

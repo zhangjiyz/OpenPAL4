@@ -138,11 +138,21 @@ ScriptState ScriptStack::Tick(double elapsed,std::uint32_t budget,ScriptRunMode 
 }
 bool ScriptStack::Complete(ScriptToken token,std::string_view error) {
     auto& self=*impl_;self.Inactive();
-    for(auto& frame:self.frames)
-        if(frame->wait==ScriptWaitKind::external && frame->pending==token && Active(frame->session->State())) {
-            if(!error.empty())frame->session->Fail(std::string(error));
-            frame->wait=ScriptWaitKind::none;frame->pending.reset();return true;
+    for(auto& frame:self.frames) {
+        if(frame->id!=token.context || !Active(frame->session->State()))continue;
+        // giNpcEndAction inside IMM is joined at giIMMEnd. It may finish
+        // while another service (M19's camera 003) still owns the wait.
+        if(frame->immediate_end_wait==token) {
+            frame->immediate_end_wait.reset();
+        } else if(frame->wait==ScriptWaitKind::external && frame->pending==token) {
+            frame->wait=ScriptWaitKind::none;
+            frame->pending.reset();
+        } else {
+            return false;
         }
+        if(!error.empty())frame->session->Fail(std::string(error));
+        return true;
+    }
     return false;
 }
 bool ScriptStack::ContainsActive(std::string_view module,std::string_view declaration) const {

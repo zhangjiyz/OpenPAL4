@@ -118,6 +118,14 @@ int main(int argc,char** argv){try{
     auto blank_item=data;blank_item.at(data.find("test",data.find("PA_NAME")))='\0';
     Check(rejectsRecord(parse,blank_item,"table=Property row=1 id=7 field=PA_NAME"));
     Check(rejectsRecord(gameplay,blank_item,"table=Property row=1 id=7 field=PA_NAME"));
+    std::string property_row;Word(property_row,20060223);Word(property_row,7);Word(property_row,4);Text(property_row,"test");
+    const auto row=data.find(property_row,data.find("PA_NAME"));Check(row!=data.npos);
+    auto zero_id=data;zero_id.at(row+4)='\0';
+    auto invalid_type=data;invalid_type.at(row+8)=5;
+    Check(rejectsRecord(parse,zero_id,"table=Property row=1 id=0 field=ID"));
+    Check(rejectsRecord(gameplay,zero_id,"table=Property row=1 id=0 field=ID"));
+    Check(rejectsRecord(parse,invalid_type,"table=Property row=1 id=7 field=TYPE"));
+    Check(rejectsRecord(gameplay,invalid_type,"table=Property row=1 id=7 field=TYPE"));
     auto bad_marker=data;bad_marker.at(data.find("Body",data.find("Introduction"))+4)^=1;
     bool framing_rejected=false;
     try{(void)gameplay(bad_marker);}catch(const std::runtime_error&){framing_rejected=true;}

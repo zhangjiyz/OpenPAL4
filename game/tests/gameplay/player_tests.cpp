@@ -15,6 +15,7 @@
 #include "core/characters/player_action.h"
 #include "core/characters/player_turn.h"
 #include "core/characters/player_walk.h"
+#include "core/characters/player_scene_scripts.h"
 #include "core/characters/player_free_movement.h"
 #include "core/characters/monster_player_view.h"
 #include "core/characters/pal_actor_control.h"
@@ -156,6 +157,88 @@ struct PlacementServices final:IPlayerPlacementServices {
     void UpdateGrid(Point3 position,Point3 rotation) override{Check(position[0]==0 && rotation[1]==expected_yaw);++grids;}
     void SelectAnimation(std::uint32_t index,std::string_view action) override{Check(index==expected_index && action=="C01");++animations;}
 };
+void PlayerSceneShadowFailure(const RoleCatalog& roles,std::span<const UpgradeRecord> upgrades){
+    struct Resource final:SceneObjectResource {
+        Matrix model=InstanceMatrix({0,0,0},0.f);
+        bool fail_entry{},fail_leave{};
+        unsigned disables{};
+        ActorPoseConsumer AnimationConsumer() override{return {};}
+        void SetRoot(Point3,Point3,float,bool) override{}
+        const Matrix& Model()const override{return model;}
+        void EnterWorld() override{}
+        void LeaveWorld() override{}
+        SceneWorldActorHandle WorldHandle()const override{return {};}
+        std::uint32_t SetShadowEnabled(bool enabled) override{
+            if(enabled){
+                if(fail_entry)throw std::runtime_error("injected shadow allocation failure");
+                return 1;
+            }
+            ++disables;
+            if(fail_entry)throw std::logic_error("failed shadow binding or pending root rebind");
+            if(fail_leave)throw std::logic_error("shadow camera retirement during active work");
+            return 0;
+        }
+    };
+    PlayerRoster players;
+    players.Prepare(roles,upgrades,[](auto){return FixtureActor();});
+    auto resource=std::make_shared<Resource>();
+    auto words=std::make_shared<ActorResourceStorage>();
+    (*words)[0]=(*words)[9]=(*words)[6]=1u;
+    (*words)[5]=players.ActorIdentity(0);
+    (*words)[0xdc/4]=std::bit_cast<std::uint32_t>(1.f);
+    players.BindResource(0,{words,resource});
+    ArenaResources arena;
+    arena.description.world="Q01";arena.description.scene="Q01";
+    arena.collision.floor={{{Point3{0,0,100},Point3{-100,0,-100},Point3{100,0,-100}},0,0,0}};
+    PlayerActions actions(players,ActionMessage);
+    PlayerWalks walks(players,actions,arena.collision,arena.world,[](unsigned,Point3,Point3){});
+    bool registered=false;
+    PlayerSceneGeometry geometry{
+        [&](unsigned index,bool enabled){Check(index==0);registered=enabled;},
+        [&](unsigned index){Check(index==0);return registered;}};
+    const auto detached=[&]{
+        const auto& slot=players.Slots()[0];
+        Check(!registered && !walks.ScenePropertiesBound(0) && !slot.active && slot.world.empty() && slot.scene.empty());
+    };
+    players.EnterScene("Q01","Q01");
+    resource->fail_entry=true;
+    bool original=false;
+    try{PlayerSceneScripts scene(players,actions,walks,arena,geometry);}
+    catch(const std::runtime_error& e){original=std::string_view(e.what())=="injected shadow allocation failure";}
+    Check(original && !resource->disables);
+    detached();
+
+    players.EnterScene("Q01","Q01");
+    resource->fail_entry=false;resource->fail_leave=true;
+    original=false;
+    try{
+        PlayerSceneScripts scene(players,actions,walks,arena,geometry);
+        Check(registered && walks.ScenePropertiesBound(0));
+        throw std::runtime_error("injected frame failure");
+    }catch(const std::runtime_error& e){original=std::string_view(e.what())=="injected frame failure";}
+    Check(original && resource->disables==1);
+    detached();
+
+    // An ordinary, explicit close still reports an owner error and can be retried.
+    players.EnterScene("Q01","Q01");
+    PlayerSceneScripts scene(players,actions,walks,arena,geometry);
+    bool rejected=false;
+    try{scene.Close();}catch(const std::logic_error& e){rejected=std::string_view(e.what())=="shadow camera retirement during active work";}
+    resource->fail_leave=false;
+    Check(rejected && registered && walks.ScenePropertiesBound(0));
+    scene.Close();scene.Close();
+    Check(resource->disables==3);
+    detached();
+
+    // The SDL loop catches the primary error before destroying ChapterHost.
+    // Terminal cleanup must work even with no active exception.
+    players.EnterScene("Q01","Q01");
+    resource->fail_leave=true;
+    PlayerSceneScripts terminal(players,actions,walks,arena,geometry);
+    terminal.Abandon();terminal.Abandon();
+    Check(resource->disables==4);
+    detached();
+}
 void LocalFloatCarry(const RoleCatalog& roles,std::span<const UpgradeRecord> upgrades){
     struct Resource final:SceneObjectResource {
         Matrix model=InstanceMatrix({0,0,0},0.f);
@@ -323,6 +406,7 @@ int main(int argc,char** argv) {
         }
         const auto bytes=GrowthFixture();auto growth=Parse(bytes);const auto roles=RolesFixture();
         LocalFloatCarry(roles,growth);
+        PlayerSceneShadowFailure(roles,growth);
         {
             PlayerRoster loading;loading.Prepare(roles,growth,[](auto){return FixtureActor();});loading.EnterScene("Q01","Q01");
             const_cast<PlayerSlot&>(loading.Slots()[1]).inventory_enabled=true;

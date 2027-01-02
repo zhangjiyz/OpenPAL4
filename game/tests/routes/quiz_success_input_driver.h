@@ -15,6 +15,7 @@
 // returned by Step must be queued by the host and processed on a later frame.
 struct QuizInputObservation {
     bool title_visible{}, quiz_visible{}, tutorial_visible{}, result_visible{}, panel_visible{};
+    bool result_ok_only{};
     unsigned category{}, question_index{}, question_count{};
     int selected_answer{-1}; // zero-based; -1 when no answer is selected
     std::string result_text;
@@ -82,6 +83,7 @@ public:
             phase_=Phase::question;return Step(live);
         case Phase::result: {
             Check(live.quiz_visible && live.result_visible && !live.panel_visible,"quiz success result missing");
+            Check(live.result_ok_only,"quiz result must show only the OK button");
             Check(live.result_text==success_text_,"quiz success result text mismatch");
             Check(live.settings.pal_test_results[category_]==1,"quiz live completion flag missing");
             Check(std::filesystem::exists(settings_path_),"quiz settings file missing");

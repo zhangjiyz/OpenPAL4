@@ -29,6 +29,17 @@ Original `0x433EA0` checks controller `+0x2dc` before interaction; the existing
 `MonsterChapterInteraction` reads that actual controller image. Classifier
 reports ownership review required for all three game-side addresses.
 
+Acquiring a target and collecting an existing pursuit have different rules.
+Original `0x434810` calls `0x443F80` on the initiating monster's retained
+Player at `+0x6e4`, not on the currently controlled leader. A leader switch
+can hide that Player without invalidating its model. The collector therefore
+uses `RetainedTargetDoubleHeight` for the peer height check, while fresh
+acquisition still requires an active Player. Before Android 0.1.40 this path
+could throw `invalid combat target` after a switch. Run
+`pal4_portable_chapter_monster_scene_owner_tests <gamedata>` to exercise two
+co-located M01 pursuers after a 0 → 1 switch. The peer must join the encounter;
+a lone pursuer would skip the check.
+
 Tests use both roster identities and explicitly supplied controlled identities,
 cover missing/duplicate/stale identities, controller mismatch, changes in
 controlled player and manager aliasing before and after gameplay binding.

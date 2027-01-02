@@ -1,9 +1,9 @@
 #pragma once
+#include "progress.h"
 #include "session.h"
 #include "launcher/core/import/data_import.h"
 
 namespace pal4::launcher::lan {
-using Progress = std::function<void(const char *, std::uint64_t, std::uint64_t)>;
 void cleanupAudioStages(const std::filesystem::path &) noexcept;
 #ifdef PAL4_LAN_TESTING
 bool audioStageSurvivesConcurrentCleanup(const std::filesystem::path &);

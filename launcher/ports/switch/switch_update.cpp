@@ -113,14 +113,15 @@ void Fetch(std::string url, size_t source, const std::string &tag, const std::st
 }
 } // namespace
 struct Client::Impl {
-    std::string current, target, temporary;
+    std::string current, target, temporary, currentCore;
     mutable std::mutex mutex;
     Snapshot state;
     launcher::UpdateManifest manifest;
     std::atomic<bool> cancelled{};
     std::thread worker;
-    Impl(std::string c, std::string t)
-        : current(std::move(c)), target(std::move(t)), temporary(target + ".download") {}
+    Impl(std::string c, std::string t, std::string core)
+        : current(std::move(c)), target(std::move(t)), temporary(target + ".download"),
+          currentCore(std::move(core)) {}
     void failure(const std::exception &e) {
         std::lock_guard lock(mutex);
         if (cancelled && state.phase == Phase::downloading) {
@@ -162,8 +163,8 @@ struct Client::Impl {
         return true;
     }
 };
-Client::Client(std::string v, std::string t)
-    : impl_(std::make_unique<Impl>(std::move(v), std::move(t))) {
+Client::Client(std::string v, std::string t, std::string core)
+    : impl_(std::make_unique<Impl>(std::move(v), std::move(t), std::move(core))) {
 }
 Client::~Client() {
     cancel();
@@ -188,9 +189,9 @@ Snapshot Client::snapshot() const {
 bool Client::startCheck() {
     auto &p = *impl_;
     return p.launch(Phase::checking, [&p] {
-        const auto routes = launcher::updates::Manifests("switch");
         launcher::UpdateManifest m;
         size_t source = 0;
+        const auto routes = launcher::updates::Manifests("switch-release");
         for (size_t i = 0; i < routes.size(); ++i) {
             try {
                 Transfer t;
@@ -207,9 +208,7 @@ bool Client::startCheck() {
         }
         if (p.cancelled)
             throw std::runtime_error("已取消检查");
-        // versionName is the Switch port version in both legacy and split
-        // manifests. A new core alone never offers an NRO replacement.
-        const bool newer = launcher::NewerVersion(m.version, p.current);
+        const bool newer = launcher::UpdateAvailable(m, p.current, p.currentCore);
         std::lock_guard lock(p.mutex);
         p.manifest = std::move(m);
         p.state.source = source == 0 ? "CNB" : "GitHub";
@@ -302,7 +301,7 @@ std::string Client::installAndRestart() {
         p.state.phase = Phase::installing;
     }
     try {
-        InstallVerifiedPlayer(p.target, p.current, p.temporary, p.manifest);
+        InstallVerifiedPlayer(p.target, p.current, p.temporary, p.manifest, p.currentCore);
         bool scheduled = envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(p.target.c_str(), p.target.c_str()));
         {
             std::lock_guard lock(p.mutex);

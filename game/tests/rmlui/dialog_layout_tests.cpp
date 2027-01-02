@@ -2,6 +2,7 @@
 #include "ui/game/rich_text_layout.h"
 #include "ui/game/source_font_metrics.h"
 #include "ui/rmlui/views/original_image.h"
+#include "ui/rmlui/views/original_atlas_reader.h"
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
@@ -79,6 +80,26 @@ int main(){try{
     const auto panel_mirrored=pal4::rmlui::ReadOriginalImage(reader,pal4::rmlui::DialogueBackgroundUri(panel,true));
     Check(panel_normal.rgba==std::vector<std::uint8_t>({0,0,0,0,0,100,0,128,0,0,0,0}),"dialogue edges or center alpha changed");
     Check(panel_mirrored.rgba==panel_normal.rgba,"dialogue mask must follow both mirror directions");
+    // A complete signature + IHDR passes the save list's size check, but
+    // deferring the rest of decoding until first draw used to abort the menu.
+    std::optional<std::vector<std::uint8_t>> preview=png;
+    preview->resize(33);
+    pal4::rmlui::OriginalAtlasReader atlas([&](std::string_view){return preview;});
+    constexpr auto slot="pal4-ui:save/0.png?0,0,3,1,0";
+    const auto placeholder=atlas.Read(slot);
+    Check(placeholder.width==1 && placeholder.height==1 &&
+          placeholder.rgba==std::vector<std::uint8_t>({0,0,0,0}),"corrupt save preview must be transparent");
+    bool mandatoryRejected=false;
+    try{(void)atlas.Read(pal4::rmlui::OriginalImageUri(panel));}
+    catch(const std::runtime_error& error){
+        const std::string_view why=error.what();
+        mandatoryRejected=why.find("chunk length too large, chunk broken off at end of file")!=why.npos;
+    }
+    Check(mandatoryRejected,"required atlas must still report truncated PNG chunks");
+    preview.reset();
+    Check(atlas.Read(slot).rgba==placeholder.rgba,"missing thumbnail on deferred read");
+    preview=png;
+    Check(atlas.Read(slot).width==3,"valid replacement must not reuse failed thumbnail");
     Reject([&]{(void)pal4::rmlui::ReadOriginalImage(reader,"pal4-ui:imagesets/test.png?2,0,2,1,0");});
     Reject([&]{(void)pal4::rmlui::ReadOriginalImage(reader,"pal4-ui:../test.png?0,0,1,1,0");});
     Reject([&]{(void)pal4::rmlui::ReadOriginalImage(reader,"pal4-ui:imagesets/test.png?0,0,1,1,0,2");});

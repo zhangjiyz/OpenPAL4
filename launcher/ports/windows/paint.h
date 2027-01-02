@@ -51,7 +51,7 @@ struct View {
     Page page{Page::Home};
     std::wstring status, path, report, heading;
     std::array<std::wstring,2> versions;
-    bool ready{}, uploading{}, uploaded{}, checking{};
+    bool ready{}, uploading{}, uploaded{}, checking{}, exporting{};
     int theme{};
     bool systemLight{true};
     const ui::Palette &Colors() const { return ui::palette(theme, systemLight); }

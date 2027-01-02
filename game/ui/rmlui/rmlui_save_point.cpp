@@ -1,5 +1,6 @@
 #include "rmlui_save_point.h"
 #include "rmlui_player_views.h"
+#include "ui/game/save_warning.h"
 #include "core/session/game_session.h"
 #include "ui/game/slot_list_view.h"
 #include "ui/game/prompt_view.h"
@@ -40,7 +41,9 @@ struct RmlSavePoint::Impl {
         prompt=rmlui::CreatePromptView(context,root,reader,PromptKind::common,[this]{return ++order;});
         prompt->SetVisible(PromptControl::ok,false);
         prompt->BindInput([this](bool key,std::uint32_t value){const bool yes=key?value==28:value==std::uint32_t(PromptControl::yes);const bool no=key?value==1:value==std::uint32_t(PromptControl::no);if(!yes&&!no)return;const auto slot=pending;pending.reset();promptId.reset();prompt->SetPresented(false);if(yes&&slot)save(*slot);});
-        promptId=selected?109u:231u;prompt->SetText(host.interaction_text.at(*promptId));
+        const bool abnormal=rows->Problem(row)!=SaveSlotProblem::none;
+        promptId=(selected||abnormal)?109u:231u;
+        prompt->SetText(abnormal?kSaveOverwriteWarning:host.interaction_text.at(*promptId));
         LayoutGamePrompt(*prompt);
         prompt->SetPresented(true);
     }

@@ -25,9 +25,10 @@ inline bool PlayerMatches(const std::string &path, const std::string &version) {
 // Recheck the staged bytes after any UI delay, then publish on the same SD
 // volume. Both stream handles must be closed before libnx can rename a file.
 inline void InstallVerifiedPlayer(const std::string &target, const std::string &current,
-                                  const std::string &temporary, const launcher::UpdateManifest &manifest) {
+                                  const std::string &temporary, const launcher::UpdateManifest &manifest,
+                                  std::string_view currentCore = {}) {
     namespace fs = std::filesystem;
-    if (!launcher::NewerVersion(manifest.version, current) || !PlayerMatches(temporary, manifest.version))
+    if (!launcher::UpdateAvailable(manifest, current, currentCore) || !PlayerMatches(temporary, manifest.version))
         throw std::runtime_error("更新文件不是对应版本的正式主程序");
     if (!PlayerMatches(target, current))
         throw std::runtime_error("原主程序不存在或已变更，未替换");

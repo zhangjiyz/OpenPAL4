@@ -140,7 +140,7 @@ android {
         throw new GradleException("${updateKey} must be true or false")
     }
     defaultConfig.buildConfigField 'boolean', 'ONLINE_UPDATES', onlineUpdates
-    defaultConfig.buildConfigField 'String', 'UPDATE_CHANNEL', dualScreen ? '"android-ds"' : '"android"'
+    defaultConfig.buildConfigField 'String', 'UPDATE_CHANNEL', dualScreen ? '"android-ds"' : '"android-release"'
     defaultConfig.buildConfigField 'boolean', 'MODERN_GAMEPAD', modernGamepad == 'ON' ? 'true' : 'false'
     defaultConfig.buildConfigField 'String', 'BUILD_DATE', '"' + buildDate + '"'
     defaultConfig.buildConfigField 'String', 'GIT_COMMIT', '"' + shortCommit + '"'

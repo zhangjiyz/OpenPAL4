@@ -40,7 +40,11 @@ void RenderNumberedRow(const NumberedRowData& row,const std::array<float,4>& rec
         rect[2] + 7.0f, rect[2] + 21.0f};
     runtime.Number(row.number,number_rect,alpha,adjusted_clip);
 
-    if (detailed) {
+    if (row.unreadable) {
+        const std::array<float,4> warning_rect{
+            rect[0]+37.f,rect[0]+54.f,rect[2]+40.f,rect[2]+480.f};
+        runtime.Text(row.name,0u,warning_rect,alpha,adjusted_clip);
+    } else if (detailed) {
         float icon_x = rect[2] + 27.0f;
         const auto variant = row.alternate
                                  ? 2u : 1u;

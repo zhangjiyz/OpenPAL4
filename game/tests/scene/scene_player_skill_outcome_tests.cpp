@@ -5,9 +5,12 @@
 #include "core/combat/combat_health_state.h"
 #include "core/scene/scene_player_equipment_refresh.h"
 #include "core/scene/scene_player_skill_collection.h"
+#include "core/scene/scene_stunt_recovery.h"
+#include "core/inventory/inventory.h"
 #include "core/combat/original_combat_data.h"
 #include "core/resources/original_database.h"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -82,6 +85,69 @@ void VerifyRecoveries(const OriginalDatabaseCatalogs& database,CombatSkillSystem
            revived.words[145]!=1u || pal4::GameManagerPropertyAccess::Get162(revived)==3u)
             throw std::logic_error("Original revive failed: "+std::to_string(skill));
     }
+}
+
+void VerifyStunt(const OriginalDatabaseCatalogs& database,CombatSkillSystemOwner& system) {
+    const auto data=ReadOriginalPlayerData(database);
+    PlayerRoster roster;
+    roster.Prepare(data.roles,data.upgrades,[](std::string_view){
+        Actor actor;actor.frames.resize(1);actor.mesh.vertices.resize(1);return actor;
+    });
+    PlayerEquipment equipment(roster,data.equipment);
+    if(!equipment.ChangePartyMembership(1,true) || !equipment.ChangePartyMembership(2,true))
+        throw std::logic_error("Cannot add stunt party");
+    const auto& slots=roster.Slots();
+    const auto prepare=[&](unsigned i,int rage,bool learned,bool forbidden){
+        auto progress=slots[i].progress;
+        progress.base.core[0]=progress.effective.core[0]=1000;
+        progress.hp=1;progress.mp=20;progress.rage=rage;
+        auto source=slots[i].combat_source;
+        source.UpdateProgress(progress);
+        auto collections=source.Collections();
+        collections.learned.clear();
+        collections.forbidden.clear();
+        if(learned)collections.learned.push_back(5513);
+        if(i==2)collections.learned.push_back(5514);
+        if(forbidden)collections.forbidden.push_back(5513);
+        source.ApplyCombatState(source.State(),source.Role(),std::move(collections));
+        roster.ApplyCombatResult(i,std::move(source),slots[i].equipment,progress);
+    };
+    prepare(0,30,false,false);prepare(1,30,false,false);prepare(2,10,false,false);
+    const auto inactive=slots[3].combat_source.State().current;
+    const PropertyCatalog catalog{{3098,{3098,0,"Myrrh"}},{3096,{3096,0,"Clove"}}};
+    Inventory items(catalog);items.Add(3098,1);items.Add(3096,1);
+    const auto use=[&](std::optional<unsigned> choice){
+        return UseSceneStunt(system,roster,items,{},5513,2,choice);
+    };
+    using Result=SceneStuntResult;
+    const auto rng=system.Random().Index();
+    if(UseSceneStunt(system,roster,items,{},5514,2,std::nullopt)!=Result::unavailable)
+        throw std::logic_error("battle-only stunt offered in system menu");
+    if(use(1)!=Result::unavailable)throw std::logic_error("unlearned stunt accepted");
+    prepare(2,10,true,true);
+    if(use(1)!=Result::unavailable)throw std::logic_error("forbidden stunt accepted");
+    prepare(2,9,true,false);
+    if(use(1)!=Result::insufficient_rage || items.Count(3098)!=1 || items.Count(3096)!=1)
+        throw std::logic_error("stunt spent ingredients without enough rage");
+    prepare(2,10,true,false);
+    if(use({})!=Result::ready || use(3)!=Result::unavailable)
+        throw std::logic_error("stunt preview or target validation");
+    items.Remove(3096,1);
+    if(use(1)!=Result::unavailable || items.Count(3098)!=1 || slots[2].progress.rage!=10 ||
+       slots[0].progress.hp!=1 || slots[1].progress.hp!=1 || system.Random().Index()!=rng)
+        throw std::logic_error("stunt spent resources after late ingredient removal");
+    items.Add(3096,1);
+    if(use(0)!=Result::applied || items.Count(3096) || items.Count(3098) ||
+       slots[2].progress.rage!=0 || slots[2].combat_source.State().current[59]!=0 ||
+       slots[3].combat_source.State().current!=inactive || use(1)!=Result::insufficient_rage)
+        throw std::logic_error("stunt cost, reserve or repeat-cast failure");
+    const auto fraction=std::get<float>(*system.OriginalData().skills.at(7413).Find("SKILL_PARAM_5"));
+    for(unsigned i=0;i<3;++i){
+        const auto& p=slots[i].progress;
+        if(p.hp!=1+std::lround(1000*fraction) || p.mp!=20 || (i!=2 && p.rage!=30))
+            throw std::logic_error("stunt did not heal the active party exactly once");
+    }
+    std::cout<<"5513 party HP="<<slots[0].progress.hp<<" rage=0 items=0/0; inactive unchanged\n";
 }
 
 void VerifyMagic(const OriginalDatabaseCatalogs& database,CombatSkillSystemOwner& system) {
@@ -188,6 +254,7 @@ int main(int argc, char** argv) try {
     CombatSkillSystemOwner system(data, random, argv[2], [] { return 123u; });
     VerifyRecoveries(database,system);
     VerifyMagic(database,system);
+    VerifyStunt(database,system);
     VerifyCleansing(database,system);
     ValueHost host;
     TestOriginalSceneOutcome7029(system, host);

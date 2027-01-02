@@ -28,12 +28,37 @@ public:
 inline Chunk First(const std::vector<Chunk>& chunks,unsigned id){for(auto c:chunks)if(c.id==id)return c;throw std::runtime_error("required RenderWare chunk missing");}
 inline void Range(std::size_t p,std::size_t n,std::size_t end){Need(p<=end && n<=end-p,"truncated RenderWare structure");}
 struct Material {std::uint32_t texture_sampler{};std::string texture,texture_mask,lightmap;std::array<std::uint8_t,4> color{255,255,255,255};std::array<std::string,8> uv_animations{};std::array<float,3> surface_properties{1,1,1};};
-inline bool NameCharacter(char c){return (c>='A' && c<='Z') || (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_' || c=='-' || c=='.' || c=='/' || c=='\\';}
+// MatFX DUAL stores the second texture as a nested rwID_TEXTURE. Its
+// first STRING is a complete name, not a whitespace-delimited identifier.
+// In Q09/N01 both "luo ban 01LightingMap" and "01LightingMap" exist.
+inline std::string ReadMatFxLightmap(const Input& in,Chunk plugin){
+    constexpr unsigned dual=4,uvTransform=5,dualUvTransform=6;
+    Range(plugin.begin,4,plugin.end);
+    const auto effect=in.U32(plugin.begin);
+    if(effect!=dual && effect!=dualUvTransform)return {};
+    auto p=plugin.begin+4;
+    if(effect==dualUvTransform){
+        Range(p,4,plugin.end);
+        Need(in.U32(p)==uvTransform,"invalid MatFX UV transform pass");
+        p+=4;
+    }
+    // Pass type, source blend, destination blend, texture present.
+    Range(p,16,plugin.end);
+    Need(in.U32(p)==dual,"invalid MatFX dual pass");
+    if(!in.U32(p+12))return {};
+    const auto texture=in.ReadChunk(p+16,plugin.end);
+    Need(texture.id==6,"missing MatFX dual texture");
+    const auto name=First(in.Children(texture),2);
+    auto value=in.Text(name.begin,name.end);
+    if(value.find("LightingMap")==std::string::npos)return {};
+    return value;
+}
 inline Material ReadMaterial(const Input& in,Chunk material){
     const auto parts=in.Children(material);const auto s=First(parts,1);Range(s.begin,28,s.end);Material result;const auto color=in.U32(s.begin+4);for(unsigned i=0;i<4;++i)result.color[i]=static_cast<std::uint8_t>(color>>(i*8));
     for(unsigned i=0;i<3;++i)result.surface_properties[i]=static_cast<float>(in.Float(s.begin+16+i*4));
     for(auto part:parts){if(part.id==6 && in.U32(s.begin+12)){const auto texture_parts=in.Children(part);const auto sampler=First(texture_parts,1);Range(sampler.begin,4,sampler.end);result.texture_sampler=in.U32(sampler.begin);unsigned strings=0;for(auto child:texture_parts)if(child.id==2){if(strings==0)result.texture=in.Text(child.begin,child.end);else if(strings==1)result.texture_mask=in.Text(child.begin,child.end);++strings;}}
-        if(part.id==3)for(auto ext:in.Children(part))if(ext.id==0x120){const auto raw=in.Raw(ext.begin,ext.end);const auto pos=raw.find("LightingMap");if(pos!=raw.npos){auto start=pos;while(start && NameCharacter(raw[start-1]))--start;auto end=pos+11;while(end<raw.size() && NameCharacter(raw[end]))++end;result.lightmap=raw.substr(start,end-start);}}}
+        if(part.id==3)for(auto ext:in.Children(part))if(ext.id==0x120)result.lightmap=ReadMatFxLightmap(in,ext);
+    }
     // RpMaterial UV animation plugin: nested STRUCT, slot mask, then one
     // fixed 32-byte dictionary name for each occupied slot (librw readUVAnim).
     for(auto part:parts)if(part.id==3)for(auto ext:in.Children(part))if(ext.id==0x135){

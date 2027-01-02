@@ -14,7 +14,7 @@ namespace pal4::portable {
 struct CombatSystemManagerEvents::Impl final : ISystemManagerCallbackRuntime,
     ISystemManagerUpdateRuntime,IActorManagerActionProgressRuntime {
     static constexpr std::uint32_t array=0x20000000u,facet=0x40000000u;
-    enum EventIndex : std::size_t { StateChanged=6, StartAction, EndAction, EventCount };
+    enum EventIndex : std::size_t { BecameAlive=2, StateChanged=6, StartAction, EndAction, EventCount };
     struct Actor {float progress{};std::int32_t level_mirror{};CombatActorRegistry::Lease lease;};
     struct Cursor {std::vector<std::uint32_t> actors;std::size_t index{};};
     CombatActorRegistry& registry;pal4::NativeScriptEventRouter& router;ICombatSchedulingContext& context;
@@ -49,6 +49,10 @@ struct CombatSystemManagerEvents::Impl final : ISystemManagerCallbackRuntime,
         return registry.Kind(actor)==CombatActorKind::player?registry.Player(actor).FacetState():registry.Monster(actor).FacetState();
     }
     void RequireStage() const {if(!stage || stage->closed_)throw std::logic_error("Combat SystemManager stage is unbound");}
+    bool OnStage(std::uint32_t actor) const {
+        const auto& group=registry.Kind(actor)==CombatActorKind::player?stage->PlayerStage():stage->Stage();
+        return std::find(group.begin(),group.end(),actor)!=group.end();
+    }
     struct Guard {bool& busy;explicit Guard(bool& value):busy(value){if(busy)throw std::logic_error("Combat SystemManager reentered");busy=true;}~Guard(){busy=false;}};
     void Event(std::size_t index,std::uint32_t actor){
         if(index==3 && router.CurrentTypedPayloadOwner()) {
@@ -60,6 +64,13 @@ struct CombatSystemManagerEvents::Impl final : ISystemManagerCallbackRuntime,
             actor=action_events->Actor(actor);
         }
         Live();RequireStage();Guard guard(busy);
+        // A living reserve still owns stats, but has no motion or turn
+        // receiver until its join-stage event. Do not let a late revive
+        // put a retired actor back on the turn list.
+        if(index==BecameAlive){
+            (void)Get(actor);
+            if(!OnStage(actor))return;
+        }
         if(index<3)SystemManagerCallbacks::AddObject(manager,actor,*this);
         else if(index<StateChanged)SystemManagerCallbacks::ProcessObject(manager,actor,*this);
         else if(index==StateChanged)(void)SystemManagerUpdate::HandleDialogParam(manager,actor,*this);
@@ -157,8 +168,7 @@ void CombatSystemManagerEvents::BindActor(std::uint32_t actor){
 void CombatSystemManagerEvents::RetireActor(std::uint32_t actor){
     auto& p=*impl_;p.Live();Impl::Guard guard(p.busy);
     if(std::find(p.objects.begin(),p.objects.end(),actor)!=p.objects.end())throw std::logic_error("Combat action facet still scheduled");
-    if(p.stage && (std::find(p.stage->Stage().begin(),p.stage->Stage().end(),actor)!=p.stage->Stage().end() ||
-       std::find(p.stage->PlayerStage().begin(),p.stage->PlayerStage().end(),actor)!=p.stage->PlayerStage().end()))throw std::logic_error("Combat action facet still staged");
+    if(p.stage && p.OnStage(actor))throw std::logic_error("Combat action facet still staged");
     if(p.actors.erase(actor)!=1)throw std::out_of_range("unknown Combat action facet");
 }
 void CombatSystemManagerEvents::BindActorActionEvents(ICombatActorStateEventRecords& owner){auto& p=*impl_;p.Live();Impl::Guard guard(p.busy);if(p.action_events)throw std::logic_error("Combat action event owner already bound");p.action_events=&owner;}

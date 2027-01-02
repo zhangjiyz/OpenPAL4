@@ -82,7 +82,7 @@ StorePresentationCallbacks MakeStorePresentationCallbacks(portable::ChapterHost&
         else frame.columns={{"",.45f,{}},{"",.25f,{}},{"",.20f,{}}};
         for(const auto& item:source.rows){portable::ControlListRow row;row.key=item.sequence?item.sequence:item.id;
             row.cells.push_back({item.id,source.category==0u && !source.buying?
-                rmlui::EquipmentDisplayText(item.name):item.name});
+                rmlui::EquipmentDisplayText(host.equipment_catalog,item.id,"EA_NAME",item.name):item.name});
             if(foundry)rmlui::AppendRecipeProductCells(row,host.equipment_catalog,item.product_id);
             else if(source.category==2u)row.cells.push_back({item.id,std::to_string(item.requirement)});
             else if(source.category==0u){

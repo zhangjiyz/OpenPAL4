@@ -1,4 +1,5 @@
 #include "core/combat/combat_actor_start_factory.h"
+#include "core/combat/combat_actor_effect_owner.h"
 #include "core/combat/combat_actor_start_motion.h"
 #include "core/combat/combat_player_source_preparation.h"
 #include "core/combat/combat_monster_alive_events.h"
@@ -108,6 +109,11 @@ struct CombatActorStartFactory::Impl {
             Entry entry(owner,manager,stage,actor,slot,false);pal4::ActorManagerEffectSetup::Initialize(entry.image,slot,entry);
         }
         void ApplyMonsterEntrySkill(std::uint32_t actor,std::uint32_t skill) override {
+            // 0x5334A0 still applies 17020 after me_new_added when all six slots
+            // are occupied. The reserve owns +892 and its skill-effect tree
+            // (0x52C5C0) even though it has no stage motion or model child.
+            if(owner.skill_effects && !owner.actors.at(actor).motion)
+                (void)owner.skill_effects->Setup(actor,owner.motion->RegisteredImage(actor));
             owner.skills->ApplySelfStatus(actor,skill);
         }
         void InitializePlayer(CombatPlayerModel&,std::uint32_t actor,std::uint32_t slot,CombatStageEntry& stage) override {

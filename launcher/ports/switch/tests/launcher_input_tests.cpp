@@ -112,6 +112,10 @@ int main() {
     assert(LanPeerIndex(network,"2")==0);
     static_assert(LanPercent(0,0)==-1 && LanPercent(5,20)==25 && LanPercent(21,20)==100);
     static_assert(LanPercent(UINT64_MAX,UINT64_MAX)==100);
+    static_assert(LanWaitingSegment(0).x == LanTrack.x && LanWaitingSegment(3600).x == LanTrack.x);
+    static_assert(LanWaitingSegment(1800).x + LanWaitingSegment(1800).w == LanTrack.x + LanTrack.w);
+    static_assert(LanWaitingSegment(900).x == LanWaitingSegment(2700).x);
+    static_assert(LanWaitingSegment(33).x > LanTrack.x && LanTrack.y + LanTrack.h < Back.y);
     static_assert(LanDigit(0).x + LanDigit(5).x + LanDigit(5).w == touchWidth);
     static_assert(LanDigit(3).x - LanDigit(2).x > LanDigit(2).x - LanDigit(1).x);
     for (int i=0;i<9;++i) {

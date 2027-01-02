@@ -33,8 +33,33 @@ coordinates already transformed into OpenAL space and must deliver commands on
 the backend's owning thread. `AL_SOFT_callback_buffer` streams finite repeats
 from one immutable PCM allocation without mixer-thread allocation or
 poll-triggered restarts. Polling retires completed sources and reports the
-generation and handle. A command exception must be reported as a failed voice by its host.
+generation and handle.
 The distance model and output have not been established as Miles-equivalent.
+
+## Source pressure in the shared backend
+
+`ChapterCombatAudio::Pump` drains queued commands before polling. A burst can
+therefore find the source pool full even if some sounds already finished.
+OpenAL Soft reports this as `alGenSources AL_OUT_OF_MEMORY` (0xA005; 256
+voices in the incident). The capacity is not a gameplay constant.
+
+The reconstructed Miles path `Audio3DSample::PlayWithDistances` (0x65C320)
+returns 2 for a null sample handle. It does not abort the session. In the
+asynchronous backend, only a source allocation reporting that error triggers
+an early poll. Retry once if any completed sources were reclaimed. Otherwise,
+or if the retry also runs out of sources, report `failed` for the new
+generation/handle and continue draining the queue. Do not evict active or
+paused voices. No PCM buffer is allocated for the rejected voice. Invalid
+WAV data and unrelated OpenAL errors still raise exceptions.
+
+`pal4_openal_sound_3d_contract` exercises this with a real loopback pool:
+fill the advertised mono + stereo capacity, keep one source paused, reject
+the excess play, advance the mixer without polling, and verify that the next
+play reuses the finished sample's slot. After stopping all loops the entire
+pool must be available again. The separate default-device portion can run
+headlessly with `ALSOFT_DRIVERS=null`.
+
+## Historical backend bring-up (wave16)
 
 OpenAL Soft 1.24.3 commit `dc7d7054a5b4f3bec1dc23a42fd616a0847af948`
 provides CMake target `OpenAL::OpenAL`. Android arm64 Release builds with NDK

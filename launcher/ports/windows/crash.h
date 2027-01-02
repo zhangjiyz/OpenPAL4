@@ -12,7 +12,7 @@ class CrashCapture {
     ~CrashCapture();
     CrashCapture(const CrashCapture &) = delete;
     CrashCapture &operator=(const CrashCapture &) = delete;
-    void RuntimeFailure() const noexcept;
+    void RuntimeFailure(const char *error = nullptr, bool presented = false, int code = 4) const noexcept;
 
   private:
     bool active_{};

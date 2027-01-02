@@ -46,19 +46,29 @@ OriginalImagePixels OriginalAtlasReader::Read(std::string_view uri){
         atlases_.splice(atlases_.begin(),atlases_,it);
         src=&atlases_.front().pixels;
     }else{
+        // SlotListView inspected the header when the row was built. RmlUi
+        // reads the PNG again on first draw, when it can be truncated or
+        // replaced. The row owns its layout; a transparent texel is enough.
+        const bool preview=member.starts_with("save/");
+        const auto unavailable=[&](const char* reason)->OriginalImagePixels{
+            if(preview)return {1,1,{0,0,0,0}};
+            throw std::runtime_error(member+": "+reason);
+        };
         auto bytes=reader_(member);
-        if(!bytes || bytes->empty() || bytes->size()>32u*1024*1024)throw std::runtime_error("missing original image: "+member);
+        if(!bytes || bytes->empty() || bytes->size()>32u*1024*1024)return unavailable("missing original image");
         lodepng::State state;
         if(lodepng_inspect(&decoded.width,&decoded.height,&state,bytes->data(),bytes->size()) ||
            !decoded.width || !decoded.height || decoded.width>4096 || decoded.height>4096)
-            throw std::runtime_error("invalid original PNG dimensions");
+            return unavailable("invalid original PNG dimensions");
+        if(preview && (decoded.width!=unsigned(crop[2]) || decoded.height!=unsigned(crop[3])))
+            return unavailable("save thumbnail dimensions changed");
         validate(decoded);
         const auto error=lodepng::decode(decoded.rgba,decoded.width,decoded.height,state,*bytes);
-        if(error)throw std::runtime_error(lodepng_error_text(error));
+        if(error)return unavailable(lodepng_error_text(error));
         const auto size=decoded.rgba.size();
         // The same slot URI is reused after an overwrite. Unlike packed UI
         // atlases, its pixels must be read again when Rml releases the texture.
-        if(size<=budget_ && !member.starts_with("save/")){
+        if(size<=budget_ && !preview){
             while(used_>budget_-size || atlases_.size()>=16){
                 used_-=atlases_.back().pixels.rgba.size();
                 atlases_.pop_back();

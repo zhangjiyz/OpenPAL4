@@ -24,7 +24,14 @@ each monster's field marker 2 into its own `MonsterAbState=1`. After that
 actor's synchronous `me_new_added`, CombatActorStart dispatches original
 skill 17020 on the same monster via slot 268 (0x5334A0). This puts the
 three-turn confusion status through the ordinary immunity, timed skill and
-retirement paths. Do not apply it to the whole encounter, scripted spawns
+retirement paths. A full six-slot formation does not cancel this dispatch:
+the marked reserve still needs the actor's skill-effect tree and dirty byte
+at +892 (0x52C5C0). Before applying the skill, the start factory obtains
+the attachment entry using the registered actor image, even when no stage
+motion has been bound. This does not create a model child or claim a slot.
+The ordinary attachment owner reuses that image on later placement and
+retires it on cleanup. The skill execution contract checks the offstage
+status and retirement path. Do not apply it to the whole encounter, scripted spawns
 or later summons. The model-only loader has no skill owner; use actor start
 for requests carrying entry skills. Clearing requires monster skills
 already retired by the actual skill owner; Player skill contexts must also be

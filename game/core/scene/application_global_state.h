@@ -3,6 +3,7 @@
 #include "core/effects/dialog_manager_settings.h"
 #include "core/resources/game_config_initializer.h"
 #include <cstdint>
+#include <functional>
 
 namespace pal4::portable {
 // The application supplies its actual render/debug and global settings
@@ -25,7 +26,8 @@ public:
         std::uint8_t constructor_scratch,IGameConfigRuntime&,IDialogManagerLifecycleRuntime&,
         IDialogManagerSettingsReadRuntime&,IDialogManagerCleanupRuntime&,
         DialogManagerPrimaryTreeGlobals& collection_globals,DialogManagerPrimaryTreeGlobals& primary_globals,
-        IChapterGlobalStateBinding&);
+        IChapterGlobalStateBinding&,
+        std::function<void(const SettingsDataError&)> preserve_corrupt_settings = {});
     ~ChapterApplicationGlobalState();
     ChapterApplicationGlobalState(const ChapterApplicationGlobalState&)=delete;
     ChapterApplicationGlobalState& operator=(const ChapterApplicationGlobalState&)=delete;

@@ -2,9 +2,17 @@
 #include "core/scene/world.h"
 #include <functional>
 #include <memory>
+#include <string_view>
 
 namespace pal4::portable {
 struct ChapterHost;
+
+// Native animation listeners dispatch by case-insensitive name. The shared
+// fallback receives other animation messages as well; they are not JO events.
+inline bool IsJumpDisplayResetMessage(std::string_view name) noexcept {
+    return name.size() == 2 && (name[0] == 'J' || name[0] == 'j') &&
+           (name[1] == 'O' || name[1] == 'o');
+}
 
 struct ChapterJumpAudio {
     // Shared field audio lease. Coordinates supplied to the backend are already Z-flipped.

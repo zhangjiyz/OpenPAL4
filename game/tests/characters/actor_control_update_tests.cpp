@@ -1,4 +1,5 @@
 #include "core/characters/actor_control_update.h"
+#include "core/session/jump.h"
 
 #include <bit>
 #include <cmath>
@@ -582,6 +583,17 @@ void TestDangerScript() {
                   has("script error") ==
                       (scenario == 2 || scenario == 3),
               "cached, successful, missing and failed scripts diverge");
+        if (scenario == 3) {
+            // A missing function leaves the original flight in its completed
+            // state; a host without the danger script must explicitly reset it.
+            Check(state.words[30] == 1u && state.words[31] == 1u,
+                  "missing danger script did not leave flight pending");
+            SetStatePosition(state, 14u, {10.0f, 20.0f, 30.0f});
+            pal4::ActorControlDatabase::ResetPlayer(state, &player, 0u, runtime);
+            Check(state.words[30] == 0u && state.words[31] == 1u &&
+                      runtime.snapped_position == Vector{10.0f, 20.0f, 30.0f},
+                  "missing danger recovery did not restore takeoff state");
+        }
     }
 }
 
@@ -620,6 +632,13 @@ void TestResetPlayer() {
 }  // namespace
 
 int main() {
+    Check(pal4::portable::IsJumpDisplayResetMessage("JO") &&
+              pal4::portable::IsJumpDisplayResetMessage("jo") &&
+              pal4::portable::IsJumpDisplayResetMessage("jO") &&
+              !pal4::portable::IsJumpDisplayResetMessage("JL") &&
+              !pal4::portable::IsJumpDisplayResetMessage("footstep") &&
+              !pal4::portable::IsJumpDisplayResetMessage("JO-extra"),
+          "jump reset listener only handles case-insensitive JO");
     TestIdleAndProgressThresholds();
     TestHeldInput();
     TestRelease();

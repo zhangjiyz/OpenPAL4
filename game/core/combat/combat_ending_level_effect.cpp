@@ -30,7 +30,7 @@ std::uint32_t CombatEndingLevelEffect::Spawn(std::uint32_t actor,std::string_vie
         // A reserve can level up without an on-stage motion binding. The original
         // attachment returns an invalid handle when that actor has no model child.
         const auto image=p.actors.Player(actor).HasModelChild()
-            ?p.motion.ActorImage(actor):p.motion.RetirementImage(actor);
+            ?p.motion.ActorImage(actor):p.motion.RegisteredImage(actor);
         const auto handle=p.effects.CreateNamed(actor,image,resource,hook);
         it->second={handle.id,handle.owner};
         // Effect IDs start at zero. An empty handle is also valid here:

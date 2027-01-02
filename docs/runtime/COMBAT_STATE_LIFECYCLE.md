@@ -47,7 +47,18 @@ cold translator 由 `CombatSystemColdRuntimeAdapter` 持有，并在共享 5754C
 
 portable runtime 现提供 `portable::CombatSystemService`，把宿主绑定的 `ICombatSystemColdRuntime` 与 `ICombatSystemStartServices` 组合起来：它在原 Start 算法请求冷启动时调用 `CombatSystemSession::Initialize`，其余操作继续经宿主服务执行 `CombatSystemStart::StartWithServices`。这复用 5754C0 冷初始化和 5756D0 Start 的共享原顺序，不创建占位角色、怪物、世界或结果。传入的 system owner 是逻辑句柄；Android 宿主必须由真实服务映射它，不能把 64 位宿主指针截断成句柄。`Start` 的 `true` 仅表示原 ready tail 完成输入回调、state 1、prepare 事件和音频原点复位；`false` 仍是原 Start 拒绝，异常仍向上传播，均不能解释为胜利或已进入可玩战斗。
 
-Android 还提供 `portable::CombatTranslationCatalog`：`ReadFromGameData(<game root>/gamedata)` 由原 `PackageReader` 从 `database.cpk` 读取 `combatDb.db`，再调用共享 `GameDataFileLoader::Load`、`GameDbArchiveReader::ReadPropertyRecord` 与 `ReadTable` 解析链。只接受精确 `CombatTranslation` 表及 `English`/`Translation` 两个字符串字段，复制各行原始字节并维持原行序，`Find` 保持大小写敏感且不伪造 fallback。它不使用 NativeGameDatabase 的 32 位地址模型，也不保留包文件或流；返回的 `string_view` 在 catalog 销毁后失效。原安装包校验为 229 行，`EASI_NONE` 对应原 GBK 字节 `CE DE D2 EC B3 A3 20`。
+共享 `portable::CombatTranslationCatalog`：`ReadFromGameData(<game root>/gamedata)` 由原 `PackageReader` 从 `database.cpk` 读取 `combatDb.db`，再调用共享 `GameDataFileLoader::Load`、`GameDbArchiveReader::ReadPropertyRecord` 与 `ReadTable` 解析链。只接受精确 `CombatTranslation` 表及 `English`/`Translation` 两个字符串字段，复制各行原始字节并维持原行序，`Find` 保持大小写敏感且不伪造 fallback。它不使用 NativeGameDatabase 的 32 位地址模型，也不保留包文件或流；返回的 `string_view` 在 catalog 销毁后失效。原安装包校验为 229 行，`EASI_NONE` 对应原 GBK 字节 `CE DE D2 EC B3 A3 20`。
+
+`Pal4db.db`、`shopdb.db`、`combatDb.db` 均通过 `database_package.h` 解析磁盘文件名。
+在大小写敏感的设备上，复用已有的 `DataBase.CPK` 不需要改名。启动器确认非空不代表
+运行时仍可打开它；包缺失、打开失败、成员读取或格式错误通过 `DatabaseRecordError`
+报告，不据此判断存档损坏。系统菜单首次打开仙术、存读档或使用存档道具时，如果
+读库失败，留在原菜单并允许重试；不消耗道具，不让异常越过状态切换边界。
+
+回归：`pal4_portable_combat_translation_catalog_tests` 在临时目录中模拟缺包、截断、
+缺成员、无效数据库和恢复后的混合大小写文件。另可用独立数据副本进入场景，
+临时移走 `database.cpk`，首次尝试打开上述子页，确认出现资源提示、关闭后能回场景；
+还原文件后重试。不要修改玩家目录或存档。
 
 `portable::CombatSystemColdRuntimeAdapter` 现把 catalog 接入真实共享 `CombatSystemSession::Initialize`：它验证原 translator 子对象 `owner+380` 与 `combatDb.db` 路径，在 `LoadTranslator` 中加载并持有 catalog；SkillSystem、console、MatFX、日志和冷标记写入仍由平台 owner 执行。适配器只在 catalog 已成功加载后允许 `owner+517=1` 冷提交；加载失败时共享冷初始化会抛错，且不会写 cold 标记。平台 Combat UI 可通过该 adapter 的 `FindTranslation` 使用同一份原表。`ResetTranslator` 只能在 Combat session 已结束且消费者都停止后调用；它释放表并使已返回的视图失效。
 

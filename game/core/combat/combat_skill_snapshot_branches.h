@@ -2,6 +2,7 @@
 
 #include "core/characters/actor_manager_skill_action.h"
 #include "core/combat/combat_float_comparison_event.h"
+#include "core/combat/combat_conditional_event_dispatch.h"
 #include "core/combat/combat_probability_calculator.h"
 #include "core/combat/combat_probability_outcome.h"
 #include "core/combat/native_skill_numeric.h"
@@ -14,6 +15,7 @@ namespace pal4 {
 // publishing immunity events, attaching skills or damaging the live actors.
 template<class Host>
 class CombatSnapshotBranches final : public ICombatFloatComparisonEventRuntime,
+    public ICombatConditionalEventDispatchRuntime,
     public ICombatProbabilityOutcomeRuntime, public IActorManagerSkillActionRuntime {
     Host& host;
     // Give the calculator a zero-based current-state view. In the native port
@@ -35,6 +37,9 @@ class CombatSnapshotBranches final : public ICombatFloatComparisonEventRuntime,
     }
     std::uint32_t FindSkill(std::uint32_t id) override { return host.LookupSkill(id); }
     std::uint32_t LookupEvent(std::int32_t id) override { return host.LookupEvent(id); }
+    bool ElementExists(std::uint32_t actor,std::int32_t id) override {
+        return host.Resolve(actor).HasMutex(id);
+    }
     double ReadEventValue(std::uint32_t event,std::uint32_t state) override {
         return host.SnapshotEventValue(event,state-340u);
     }
@@ -72,6 +77,7 @@ public:
     explicit CombatSnapshotBranches(Host& owner):host(owner){}
     void Process(std::uint32_t callback,std::uint32_t skill,std::uint32_t source,std::uint32_t target) {
         if(callback==0x581430u)CombatFloatComparisonEvent::Process(skill,source,target,*this);
+        else if(callback==0x581380u)CombatConditionalEventDispatch::Process(skill,source,target,*this);
         else if(callback==0x57fd80u)(void)CombatProbabilityOutcome::Process(skill,0u,source,target,*this);
         else throw std::invalid_argument("unknown snapshot branch");
     }

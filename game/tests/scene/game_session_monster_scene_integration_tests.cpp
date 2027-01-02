@@ -1,4 +1,5 @@
 #include "core/session/game_session.h"
+#include "core/effects/frame_deferred.h"
 #include "core/session/controller_frame.h"
 #include "core/characters/pal_actor_control.h"
 #include "core/characters/original_player_data.h"
@@ -341,7 +342,8 @@ void NewGameBuildsScriptBorrowersAfterTheStack(const std::string& data) {
 }
 
 void LoadingPresentationClosesOnLoadOrPresenterFailure() {
-    for(const bool presenter_fails:{false,true}) {
+    enum class Display { ready, failed, deferred };
+    for(const auto display:{Display::ready,Display::failed,Display::deferred}) {
         ChapterHost host;PassThrough next;
         host.arena_source=std::make_shared<ArenaSource>("unread-loading-test-data");
         host.game_arena=std::make_unique<ArenaServices>(next);
@@ -357,16 +359,21 @@ void LoadingPresentationClosesOnLoadOrPresenterFailure() {
         host.present_loading=[&](std::optional<float> progress){
             presentations.push_back(progress);
             Check(host.game_globals[0]==7 && host.game->Pending()==wait,"presentation advanced or replaced the script wait");
-            if(progress && presenter_fails)throw std::runtime_error("injected loading presenter failure");
+            if(progress && display==Display::failed)throw std::runtime_error("injected loading presenter failure");
+            if(progress && display==Display::deferred)throw FrameDeferred{};
         };
         AdvanceArenaLoad(host);
         Check(presentations.size()==2 && presentations.front()==0.f && !presentations.back(),
               "loading presents before resource work and closes on every failure path without fake completion");
-        Check(!host.loading_visible && host.loading_progress==0.f && host.loading_presentations==(presenter_fails?0u:1u),
+        Check(!host.loading_visible && host.loading_progress==0.f && host.loading_presentations==(display==Display::ready?1u:0u),
               "loading diagnostics count only successful presentations");
         Check(!host.arena && !host.game_arena->Waiting(),"loading failure does not commit a scene or leave its command pending");
         Check(host.game->State()==ScriptState::failed && host.game_globals[0]==7,
               "loading failure completes the existing wait with an error without running the next statement");
+        if(host.game->Error().find("display frame deferred")!=std::string::npos)
+            throw std::runtime_error(host.game->Error());
+        Check((host.game->Error().find("injected loading presenter failure")!=std::string::npos)==(display==Display::failed),
+              "only a real presenter failure can replace the fixture's missing resource error");
     }
 }
 

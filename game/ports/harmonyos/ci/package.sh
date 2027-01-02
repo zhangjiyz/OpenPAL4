@@ -4,6 +4,9 @@ set -euo pipefail
 app="$RUNNER_TEMP/pal4-hap"
 out="$RUNNER_TEMP/package"
 cp -R game/ports/harmonyos/ohos-app "$app"
+jq --arg v "$(cat launcher/versions/harmonyos.txt)" --argjson n "$(cat launcher/versions/harmonyos-code.txt)" \
+  '.app.versionName=$v | .app.versionCode=$n' "$app/AppScope/app.json5" > "$app/AppScope/version.tmp"
+mv "$app/AppScope/version.tmp" "$app/AppScope/app.json5"
 mkdir -p "$app/entry/libs/arm64-v8a" "$out"
 cp "$RUNNER_TEMP"/hap-libs/* "$app/entry/libs/arm64-v8a/"
 # Native targets were built explicitly with a bounded Ninja job count. Avoid a second build.

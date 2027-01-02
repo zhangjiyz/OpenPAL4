@@ -209,6 +209,27 @@ void OriginalScene(const std::filesystem::path& data,bool permute_records,Chapte
     roster_gameplay.Bind();
     Check(roster_gameplay.ControlledActor().address==players.ActorIdentity(0),"gameplay did not use roster player identity");
     Check(roster_gameplay.Target(players.ActorIdentity(0)).active,"roster gameplay target is not live");
+    // 434810 reads the initiator's retained +0x6e4 target even after a
+    // leader switch. A second pursuing monster must pass the height gate;
+    // a solo encounter never reaches the old "invalid combat target" check.
+    auto& initiator=runtime.Actor(1);
+    auto& peer=runtime.Actor(2);
+    encounter.State().words[0x1f0/4]=0;
+    for(auto* actor:{&initiator,&peer}){
+        auto& words=actor->State().words;
+        words[0x1f0/4]=1;
+        words[0x6e0/4]=1;
+        words[0x6e4/4]=players.ActorIdentity(0);
+    }
+    for(auto offset:{0xacu,0xe0u})
+        std::copy_n(initiator.State().words.begin()+offset/4,3,peer.State().words.begin()+offset/4);
+    players.EnterScene("M01","1",1);
+    controller.SelectActor(1,1);
+    Check(roster_gameplay.ControlledActor().address==players.ActorIdentity(1) &&
+          !roster_gameplay.Target(players.ActorIdentity(0)).active,"old leader is still an acquisition target");
+    roster_gameplay.DispatchCombatPositions(initiator.ManagerToken(),.01f);
+    Check(initiator.Encounter().Names()==std::vector<std::string>{initiator.Label(),peer.Label()},
+          "group encounter lost its pursuing peer after a leader switch");
     roster_gameplay.Unbind();
     const auto retired_clump=runtime.Actor(0).State().words[5];
     owner.Close();

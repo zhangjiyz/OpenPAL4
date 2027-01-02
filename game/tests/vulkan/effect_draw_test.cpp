@@ -1,6 +1,7 @@
 #include "gpu_test_readback.h"
 #include "../../render/vulkan/sdl_vulkan_host.h"
 #include "../../render/vulkan/vulkan_backend.h"
+#include "../../render/vulkan/particle_instance_policy.h"
 
 #include <array>
 #include <cmath>
@@ -23,6 +24,20 @@ std::array<Vertex, 3> Triangle(float x, float y, float z) {
 }
 
 int main(int argc, char** argv) try {
+    Check(!AllowParticleInstances(true,"HBP-AL00","Maleoon 910") &&
+          !AllowParticleInstances(true,"HUAWEI HBP-AL00","Maleoon 910") &&
+          !AllowParticleInstances(true,"ALN-AL00","Maleoon 910") &&
+          !AllowParticleInstances(true,"HUAWEI ALN-AL00","Maleoon 910") &&
+          AllowParticleInstances(true,"ALN-AL00","Maleoon 920") &&
+          AllowParticleInstances(true,"ALN-AL00A","Maleoon 910") &&
+          AllowParticleInstances(false,"ALN-AL00","Maleoon 910") &&
+          AllowParticleInstances(true,"HBP-AL00","maleoon 910") &&
+          AllowParticleInstances(true,"HBP-AL00","Maleoon 910 Plus") &&
+          AllowParticleInstances(true,"other","Maleoon 910") &&
+          AllowParticleInstances(true,"HBP-AL00","other") &&
+          AllowParticleInstances(false,"HBP-AL00","Maleoon 910") &&
+          AllowParticleInstances(true,"", "Maleoon 910"),
+          "particle instance device policy is too broad");
     Check(argc == 3, "usage: pal4-vulkan-effect-draw-test VERT_SPV FRAG_SPV");
     SDL_SetMainReady();
     Check(SDL_Init(SDL_INIT_VIDEO) == 0, SDL_GetError());

@@ -9,6 +9,7 @@
 #include "landscape/renderer.h"
 #endif
 #include "vulkan_dff_merge_stats.h"
+#include "atomic_ambient.h"
 #include "atomic_submission.h"
 #include "bsp_sector_visibility.h"
 #include "environment_shells.h"
@@ -139,6 +140,7 @@ struct NativeAtomic {
     std::vector<std::unique_ptr<CacheKey>> cacheKeys;
 #endif
     bool maskedDetail{};
+    bool ambientOnly{};
     rw::Geometry* boundedGeometry{};
     DffBounds bounds;
     mutable DffMatrix boundsMatrix{};
@@ -249,10 +251,20 @@ void BuildNativeDff(SceneResources& resources, const Scene& scene) {
 #endif
         node.maskedDetail=std::any_of(node.drawIndices.begin(),node.drawIndices.end(),
             [&](std::size_t i){return resources.blendSources[i];});
+        // Q09/N02's rug and wall hangings have a zero additive prelight
+        // term. Like rigid PALObject parts, they rely on RW LIGHT. Classify
+        // once; never brighten painted gradients, masks or lightmapped BSP.
+        constexpr auto lit=rw::Geometry::PRELIT|rw::Geometry::LIGHT|rw::Geometry::NORMALS;
+        if(original.alpha_queue && original.original_member.ends_with("_clipNA.dff") &&
+           node.drawIndices.size()==1 && !resources.lightmaps[node.drawIndices.front()] &&
+           (geometry->flags&lit)==lit && geometry->colors && geometry->numVertices>0 &&
+           !rw::Skin::get(geometry) && meshes[0].material && meshes[0].material->texture &&
+           rw::MatFX::getEffects(meshes[0].material)==rw::MatFX::NOTHING)
+            node.ambientOnly=NeedsObjectAmbient(std::span<const rw::RGBA>(geometry->colors,geometry->numVertices));
 #ifdef __SWITCH__
         // Only immutable, original single-material environment cutouts.
         // Use the same prepend ordinal as RenderSelected, not stream order.
-        if(original.alpha_queue && !scene.uv_dictionary && node.maskedDetail && node.bounds.valid &&
+        if(!node.ambientOnly && original.alpha_queue && !scene.uv_dictionary && node.maskedDetail && node.bounds.valid &&
            node.identityUvSafe && node.drawIndices.size()==1 && foliage_detail::StaticPipeline(*atomic)){
             const auto id=node.drawIndices.front();
             const auto& draw=scene.draws[id];
@@ -379,7 +391,7 @@ void RenderNativeMesh(const NativeAtomic& node, std::size_t meshIndex, const Dra
         throw std::logic_error("Vulkan lightmapped DFF lacks its second UV set");
     bool skipUv0=false,skipUv1=false;
 #ifdef PAL4_VULKAN_STATIC_CACHE
-    const bool cacheable=!appearance.preserve_native_uv && appearance.uv[0]==kIdentityUv &&
+    const bool cacheable=!node.ambientOnly && !appearance.preserve_native_uv && appearance.uv[0]==kIdentityUv &&
         appearance.uv[1]==kIdentityUv && !rw::Skin::get(&geometry) &&
         rw::MatFX::getEffects(mesh.material)==rw::MatFX::NOTHING;
     if(cacheable){
@@ -476,7 +488,12 @@ void RenderNativeMesh(const NativeAtomic& node, std::size_t meshIndex, const Dra
 #ifdef __SWITCH__
     StaticSceneRun callback(false);
 #endif
-    node.atomic->render();
+    // Ambient belongs to this frame (including deferred alpha draws), not
+    // to the immutable scene cache or the underlying shared DFF.
+    if(node.ambientOnly && !sky){
+        ScopedAtomicAmbient ambient;
+        node.atomic->render();
+    }else node.atomic->render();
 }
 
 Batch BuildBatch(const Scene& scene, const Draw& draw, std::uint32_t offset, std::uint32_t count,
@@ -1252,7 +1269,7 @@ public:
         if(!submission_ || !resources_->nativeClump || !rw::engine || !rw::engine->driver[rw::PLATFORM_VULKAN])return;
         for(auto& node:resources_->native){
             auto* atomic=node.atomic;
-            if(!atomic || !atomic->geometry || atomic->geometry!=node.boundedGeometry || !node.bounds.valid ||
+            if(node.ambientOnly || !atomic || !atomic->geometry || atomic->geometry!=node.boundedGeometry || !node.bounds.valid ||
                !node.identityUvSafe || !node.identityLightUvSafe || !atomic->geometry->meshHeader ||
                atomic->renderCB!=rw::Atomic::defaultRenderCB || rw::Skin::get(atomic->geometry) ||
                atomic->getPipeline()!=rw::engine->driver[rw::PLATFORM_VULKAN]->defaultPipeline)continue;

@@ -36,7 +36,8 @@ void Click(Rml::Context& c,PlayerSettingsView& v,const char* name){
  const auto size=c.GetDimensions();const auto source=pal4::rmlui::UiViewport(size.x,size.y).ToSource(p.x+s.x/2,p.y+s.y/2);v.PointerMove(source[0],source[1]);v.PointerDown();v.PointerUp();
 }
 void Run(Rml::Context& c,const std::string& assets){
- auto view=pal4::rmlui::CreatePlayerSettingsView(c,assets);
+ unsigned clicks=0;
+ auto view=pal4::rmlui::CreatePlayerSettingsView(c,assets,pal4::rmlui::DisplaySettingsOwnership::app,[&]{++clicks;});
  const PlayerSettingOption quality{"GraphicsQuality","Display","画质档",{"完整远景","流畅远景"},0};
  view->Configure({{"first","Display 1"},{"second","Display 2"}},{{"MusicVolume","Audio","Music",{"0%","50%","100%"},1},{"Tutorial","Game","Tutorial",{"Off","On"},1},{"ControllerEnabled","Controller","Controller",{"Off","On"},0,false},quality});
  const PlayerDisplaySettings current{};const std::vector<PlayerDisplayMode> modes{{800,600},{1280,720},{1280,720}};
@@ -44,13 +45,19 @@ void Run(Rml::Context& c,const std::string& assets){
  Click(c,*view,"NextGraphicsQuality");
  Check(view->Options().back().value==1 && !view->TakeApplyRequest(),"desktop quality pointer draft");
  Click(c,*view,"TabAudio");Click(c,*view,"NextMusicVolume");Check(view->Options()[0].value==2,"audio draft did not change");
+ Check(clicks==3,"title settings button feedback missing or duplicated");
  Click(c,*view,"TabGame");Click(c,*view,"NextTutorial");Click(c,*view,"TabController");Click(c,*view,"NextControllerEnabled");Check(view->Options()[2].value==0,"disabled comparison controller setting changed");
+ Check(clicks==6,"disabled settings button produced sound");
  Click(c,*view,"TabDisplay");Click(c,*view,"NextMonitor");Click(c,*view,"NextResolution");Click(c,*view,"NextWindowMode");Click(c,*view,"NextVSync");
  Check(!view->TakeApplyRequest(),"editing applied before confirmation");Click(c,*view,"ApplySettings");
+ const auto beforeApply=clicks;
  const PlayerDisplaySettings expected{1280,720,PlayerWindowMode::fullscreen,false,"second"};Check(view->TakeApplyRequest()==expected,"apply did not transfer exact display draft");
  Click(c,*view,"ApplySettings");view->Key(PlayerSettingsKey::close);Check(!view->TakeApplyRequest()&&!view->TakeClose()&&view->Visible(),"pending apply accepted overlap");
- view->SetApplyResult(false,"Unsupported test mode");Click(c,*view,"TabAudio");Check(view->Options()[0].value==2&&view->Options()[1].value==0,"tab switch or failure lost draft");
+ view->SetApplyResult(false,"Unsupported test mode");Check(clicks==beforeApply,"pending or failed apply produced sound");
+ Click(c,*view,"TabAudio");Check(view->Options()[0].value==2&&view->Options()[1].value==0,"tab switch or failure lost draft");
+ Check(clicks==beforeApply+1,"retry tab selection feedback");
  Click(c,*view,"ApplySettings");Check(view->TakeApplyRequest()==expected,"retry lost display draft");view->SetApplyResult(true,"");Click(c,*view,"CloseSettings");Check(!view->Visible()&&view->TakeClose()&&!view->TakeClose(),"close not consumed once");
+ Check(clicks==beforeApply+3,"apply result or close feedback count");
  view->Show(current,modes);c.SetDimensions({1600,900});view->Draw(0);auto& e=Find(c,"NextResolution");const auto p=e.GetAbsoluteOffset(Rml::BoxArea::Border),s=e.GetBox().GetSize(Rml::BoxArea::Border);const auto source=pal4::rmlui::UiViewport(1600,900).ToSource(p.x+s.x/2,p.y+s.y/2);
  view->PointerMove(source[0],source[1]);view->PointerDown();view->PointerCancel();view->PointerUp();Click(c,*view,"ApplySettings");Check(view->TakeApplyRequest()==current,"cancelled press changed resolution");view->SetApplyResult(true,"");
  Click(c,*view,"NextResolution");Click(c,*view,"ApplySettings");const PlayerDisplaySettings resized{1280,720,PlayerWindowMode::windowed,true};Check(view->TakeApplyRequest()==resized,"resized pointer missed resolution");view->SetApplyResult(true,"");view->Hide();c.Update();Check(c.GetNumDocuments()==0,"settings page leaked");

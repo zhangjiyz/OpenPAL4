@@ -42,6 +42,13 @@ class Menu final : public portable::MainMenuView {
     void RequireOpen() const {
         if(!open_ || abandoned_)throw std::logic_error("RmlUi menu is suspended or abandoned");
     }
+    // A page switch may leave the tail of an input sequence in the queue.
+    // Only a suspended document tolerates that. Drawing it or using an
+    // abandoned graphics owner is still a lifecycle error.
+    bool AcceptInput() const {
+        if(abandoned_)RequireOpen();
+        return open_;
+    }
     void Events() {
         // Called after dispatch returns, never from an RmlUi event listener.
         for(const auto& event:session_.DrainEvents()) {
@@ -60,7 +67,7 @@ public:
     }
     void SuspendUi() override {
         if(!open_)return;
-        PointerCancel();session_.Close("menu");open_=false;alternate_=false;
+        PointerCancel();session_.Close("menu");open_=false;alternate_=false;action_.reset();
     }
     void ResumeUi() override {
         if(open_ || abandoned_)throw std::logic_error("RmlUi menu cannot be reopened in current state");
@@ -72,7 +79,7 @@ public:
         MoveSelection(0);
     }
     void PointerMove(float x,float y) override {
-        RequireOpen();
+        if(!AcceptInput())return;
         if(!std::isfinite(x) || !std::isfinite(y))throw std::invalid_argument("invalid menu pointer");
         const auto size=context_.GetDimensions();
         session_.Resize(size.x,size.y);context_.Update();
@@ -81,10 +88,10 @@ public:
         Events();
     }
     void PointerDown() override {
-        RequireOpen();if(down_)return;down_=true;context_.ProcessMouseButtonDown(0,0);Events();
+        if(!AcceptInput() || down_)return;down_=true;context_.ProcessMouseButtonDown(0,0);Events();
     }
     void PointerUp() override {
-        RequireOpen();if(!down_)return;down_=false;context_.ProcessMouseButtonUp(0,0);Events();
+        if(!AcceptInput() || !down_)return;down_=false;context_.ProcessMouseButtonUp(0,0);Events();
     }
     void PointerCancel() override {
         if(!open_ || !down_ || abandoned_)return;
@@ -95,7 +102,8 @@ public:
         session_.SetPageVisible("menu",true);session_.DrainEvents();
     }
     void MoveSelection(int delta) override {
-        RequireOpen();const auto viewport=context_.GetDimensions();session_.Resize(viewport.x,viewport.y);
+        if(!AcceptInput())return;
+        const auto viewport=context_.GetDimensions();session_.Resize(viewport.x,viewport.y);
         std::vector<unsigned> choices;
         for(unsigned i=0;i<names_.size();++i)if(i!=7||SharedEntryEnabled())choices.push_back(i);
         const auto found=std::find(choices.begin(),choices.end(),selected_);

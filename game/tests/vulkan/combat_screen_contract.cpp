@@ -74,6 +74,13 @@ int main(int argc,char** argv)try{
     }
     auto catalogOwner=graphics->CreateScreenCatalog(system,manager);
     auto* actual=dynamic_cast<VulkanCombatScreenCatalog*>(catalogOwner.get());Check(actual!=nullptr,"Vulkan provider returned foreign catalog");
+    // Installed FX fallback must not relax explicit configuration or leave
+    // the catalog partially configured when a profile is rejected.
+    const std::array<std::uint8_t,519> unknown{};
+    bool profileRejected=false;
+    try{actual->ConfigureOldTv(unknown,argv[1],argv[3]);}
+    catch(const std::invalid_argument&){profileRejected=true;}
+    Check(profileRejected,"unexpected explicit OldTV profile accepted");
     auto& catalog=*catalogOwner;catalog.Initialize();
     Check(catalog.Initialized() && catalog.HandlerCount()==15,"catalog initialization");
     constexpr std::array<std::uint32_t,15> vtables{0x842540u,0x842500u,0x8424c0u,0x842480u,0x842440u,0x8423c0u,0x842380u,0x842340u,0x842300u,0x8422c0u,0x842280u,0x842240u,0x842200u,0x8421c0u,0x842180u};

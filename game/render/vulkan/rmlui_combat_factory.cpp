@@ -486,6 +486,13 @@ bool RmlCombatFactory::ApplySceneMagic(std::int32_t magic,unsigned caster,unsign
     return SupportsSceneMagic(magic) && portable::ApplySceneMagic(p.skillContext->skills,
         p.host.players,magic,caster,selected,p.host.player_equipment->Instances());
 }
+portable::SceneStuntResult RmlCombatFactory::SceneStunt(std::uint32_t key,unsigned caster,std::optional<unsigned> target) {
+    auto& p=*impl_;
+    if(!p.host.application_states || p.host.application_states->CurrentStateId()!=2u ||
+       !p.host.inventory || !p.host.player_equipment)return portable::SceneStuntResult::unavailable;
+    return portable::UseSceneStunt(p.skillContext->skills,p.host.players,*p.host.inventory,
+        p.host.player_equipment->Instances(),key,caster,target);
+}
 
 std::unique_ptr<portable::IChapterCombatApplication> RmlCombatFactory::Create(){
     auto& owner=*impl_;

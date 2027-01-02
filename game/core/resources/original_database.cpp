@@ -1,13 +1,11 @@
-#include "core/resources/game_path.h"
+#include "core/resources/database_package.h"
 #include "core/resources/gameplay_database.h"
 #include <array>
 #include "core/base/gbk.h"
-#include "core/resources/package.h"
 #include "core/scene/floor_sound_lookup.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <fstream>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -158,18 +156,13 @@ std::unordered_map<std::string,OriginalTable> ReadOriginalShopDatabase(std::span
     return std::move(result.shop_tables);
 }
 std::unordered_map<std::string,OriginalTable> ReadOriginalShopDatabasePackage(const std::filesystem::path& game_data){
-    std::ifstream input(ResolveOriginalPath(game_data/"database.cpk"),std::ios::binary);
-    Require(bool(input),"cannot open original database.cpk");PackageReader package(input);
-    return ReadOriginalShopDatabase(package.Read("shopdb.db"));
-}
-static std::vector<std::uint8_t> ReadMainDatabaseBytes(const std::filesystem::path& game_data){
-    std::ifstream input(ResolveOriginalPath(game_data/"database.cpk"),std::ios::binary);Require(bool(input),"cannot open original database.cpk");PackageReader package(input);return package.Read("Pal4db.db");
+    return detail::ReadDatabaseMember(game_data,"shopdb.db",ReadOriginalShopDatabase);
 }
 OriginalDatabaseCatalogs ReadOriginalDatabasePackage(const std::filesystem::path& game_data){
-    return ReadOriginalDatabase(ReadMainDatabaseBytes(game_data));
+    return detail::ReadDatabaseMember(game_data,"Pal4db.db",ReadOriginalDatabase);
 }
 OriginalDatabaseCatalogs ReadGameplayDatabasePackage(const std::filesystem::path& game_data){
-    return ReadGameplayDatabase(ReadMainDatabaseBytes(game_data));
+    return detail::ReadDatabaseMember(game_data,"Pal4db.db",ReadGameplayDatabase);
 }
 std::string ResolveCombatArea(const std::vector<OriginalCombatArea>& areas,std::string_view world,std::int32_t current,std::int32_t fallback){
     auto equal=[](std::string_view a,std::string_view b){if(a.size()!=b.size())return false;for(std::size_t i=0;i<a.size();++i){auto lower=[](unsigned char c){return c>='A' && c<='Z'?c+('a'-'A'):c;};if(lower(a[i])!=lower(b[i]))return false;}return true;};

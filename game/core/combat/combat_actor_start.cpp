@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
+#include <string>
 
 namespace pal4::portable {
 struct CombatActorStart::Impl final : ICombatDialogPropertyRuntime {
@@ -97,10 +98,24 @@ void CombatActorStart::CreateMonsters(std::uint32_t config,std::int32_t count){
     struct Guard{bool& busy;~Guard(){busy=false;}} guard{p.busy};p.busy=true;p.RequireDependencies();p.services.ValidateReady();
     p.monsters_started=true;
     p.roster.CreateMonsters(p.config,config,count,[&](std::uint32_t actor,std::int32_t state){
-        p.Notify(actor,false);
-        // 0x5334A0: only this CbMonster was marked by the field fragrance.
-        // Apply after me_new_added, otherwise stage entry resets the timed list.
-        if(state==1)p.services.ApplyMonsterEntrySkill(actor,17020u);
+        bool applying_skill=false;
+        try {
+            p.Notify(actor,false);
+            // 0x5334A0: only this CbMonster was marked by the field fragrance.
+            // Apply after me_new_added, otherwise stage entry resets the timed list.
+            if(state==1){
+                applying_skill=true;
+                p.services.ApplyMonsterEntrySkill(actor,17020u);
+            }
+        } catch(const std::out_of_range& error) {
+            // The roster appends before notifying. Avoid another registry lookup
+            // in a failed lookup's unwind path.
+            if(p.roster.Monsters().empty())throw;
+            const auto& monster=*p.roster.Monsters().back();
+            throw std::out_of_range("monster="+std::to_string(monster.Id())+
+                " slot="+std::to_string(monster.Slot())+" state="+std::to_string(state)+
+                (applying_skill?" skill=17020: ":" notify: ")+error.what());
+        }
     });
     p.monsters_done=true;
 }

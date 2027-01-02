@@ -3,7 +3,7 @@
 这是桌面 Linux 的原生 SDL2 + Vulkan 版本，不是旧 GL3/GLES 版，也不是 R36S 固件包。
 使用 ArkOS 掌机及其 Vulkan 1.0 驱动时，见 [R36S 独立测试入口](r36s/README.md)。
 需要支持 Vulkan 1.1、图形和计算队列及窗口呈现的驱动，不要求硬件光追。
-测试包面向 Ubuntu 24.04 x86-64。程序包不含原版数据、高清界面或存档。
+桌面包提供 Ubuntu 24.04 x86_64 与 ARM64 两种原生构建。程序包不含原版数据、高清界面或存档。
 
 ## 高清界面与游戏内面板
 
@@ -65,16 +65,24 @@ Linux 的配对密钥与选项保存在 `~/.local/state/pal4/lan/`，不放入�
 
 ## 桌面自动更新
 
-从官方 Linux x86_64 发布包解压到当前用户可写的目录。无参数运行 `./OpenPAL4` 时，
-图形启动器会在后台检查 Linux 渠道，优先读取 CNB（OpenPAL4/OpenPAL4），
+从与本机架构匹配的官方 Linux 发布包解压到当前用户可写的目录。无参数运行 `./OpenPAL4` 时，
+图形启动器会在后台按本机 ELF 架构检查更新：x86_64 读取 `linux.json`，ARM64 读取
+`linux-arm64.json`。两者都优先读取 CNB（OpenPAL4/OpenPAL4），
 清单不可用或校验失败时回退到 GitHub（betesla/OpenPAL4）。有效清单显示已是最新版时不重试。
 安装包也按相同顺序下载；下载失败、大小或 SHA-256 不符时清空临时文件，按同一清单重新校验备用源。
 取消不重试。重定向仅允许各自的 HTTPS 附件域名，下载验证完成后才解包。
 右上角显示「更新至」时点击并确认，即可下载、校验、安装和重启；也可点击「检查更新」手动重试。
 先关闭正在运行的游戏。更新仅替换发布包内指定的程序文件，不移动游戏数据、高清界面、存档或个人设置。
 下载大小、SHA-256、包内路径或版本不符时不安装。替换或启动失败会尝试回滚，
-若回滚未完成，错误提示会列出保留的备份目录。无需 sudo。
+若回滚未完成，错误提示会列出保留的备份目录。解包前验证游戏 ELF 架构，拒绝交叉架构包；
+无需 sudo。
 命令行直接启动、无图形界面、源码目录与 R36S 不运行自动更新。
+
+x86_64 更新清单/文件名保持 `linux.json` 与 `OpenPAL4-Linux-x86_64.tar.gz`。
+ARM64 使用 `linux-arm64.json`、`OpenPAL4-Linux-arm64.tar.gz` 和
+`linux-arm64-v<version>` release tag；两个通道互不覆盖。通用 ARM64 包以 Ubuntu 24.04
+ARM64 原生 runner 构建，不复用 R36S 的 ArkOS/Mali GBM sysroot 或 DRM 启动方式；安装包仍
+依赖目标发行版提供 ABI 兼容的 Vulkan 驱动/loader、SDL2、MPV、OpenSSL 和 libcurl。
 
 ## 从公开源码构建
 

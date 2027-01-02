@@ -9,6 +9,7 @@
 #include "../../ui/rmlui/rmlui_combat_pages.h"
 #include "../../ui/rmlui/rmlui_combat_session.h"
 #include "../../ui/rmlui/rmlui_combat_ending_input.h"
+#include "../../ui/rmlui/rmlui_combat_ending_layout.h"
 #include "../../ui/rmlui/rmlui_combat_choice.h"
 #include "../../ui/rmlui/rmlui_combat_sequence.h"
 #include "../../ui/rmlui/rmlui_player_views.h"
@@ -310,6 +311,26 @@ int main(int argc,char** argv) try {
         (void)pal4::CombatSystemUi::Close(system.Token(),session);
         Check(!pages.View(RmlCombatPages::Page::main).Presented(),"Combat Close left main page visible");
         auto& endingView=pages.View(RmlCombatPages::Page::ending);
+        // End the first encounter while the third card is still entering.
+        // A new ending owner reads its targets from the very same page.
+        {
+            pal4::NativeControlPageBinding binding("CombatEndingWindow/",
+                pages.RetainView(RmlCombatPages::Page::ending),reader);
+            binding.RegisterWindow(1u,"PanelRole2");
+            binding.RegisterWindow(2u,"ImgHp2");
+            RmlCombatEndingLayout first(binding);
+            const float y=first.PanelY(1u),width=first.BarWidth(2u);
+            pages.SetVisible(RmlCombatPages::Page::ending,true);
+            binding.RelativeY(1u,-binding.Height(1u)*.5f);
+            binding.RelativeWidth(2u,width*.5f);
+            Check(binding.RelativeY(1u)<0 && binding.RelativeWidth(2u)<width,
+                  "Ending did not enter the interrupted layout");
+            pages.SetVisible(RmlCombatPages::Page::ending,false);
+            first.Restore();
+            RmlCombatEndingLayout second(binding);
+            Check(std::abs(second.PanelY(1u)-y)<.0001f && std::abs(second.BarWidth(2u)-width)<.0001f,
+                  "Ending reused an interrupted card position or depleted bar");
+        }
         unsigned endingStep{},endingResult=1u;
         RmlCombatEndingInput ending(endingView,system,{
             [&]{return endingStep;},[&]{endingStep=1u;},[&]{endingStep=2u;},

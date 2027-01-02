@@ -27,6 +27,88 @@ using namespace pal4::portable;
 namespace {void Check(bool ok,const std::string& msg){if(!ok)throw std::runtime_error(msg);}}
 
 namespace {
+void CheckInnFloor(Host& host,RenderDevice& device,ArenaSource& source) {
+    const auto scene=source.ReadOriginalWorld("Q09","N01");
+    auto world=CreateVulkanSceneRenderer();
+    world->Build(scene);
+    std::vector<DrawAppearance> floor(scene.draws.size());
+    unsigned panels=0;
+    for(std::size_t i=0;i<scene.draws.size();++i){
+        const auto& draw=scene.draws[i];
+        if(draw.diffuse<0 || draw.lightmap<0)continue;
+        const auto& name=scene.bsp_source->texture_names.at(draw.diffuse);
+        if(name!="luo ban 01" && name!="luo ban 02")continue;
+        floor[i].visible=true;
+        floor[i].color={1,1,1,1};
+        ++panels;
+    }
+    Check(panels>0,"Q09 N01 floor fixtures missing");
+    std::string error;
+    auto target=CreateVulkanRenderTexture(host,device,{128,128,RenderTextureFormat::rgba8},error);
+    Check(bool(target),error);
+    RenderCamera camera;
+    camera.eye={-170,230,-110};camera.at={0,-1,0};camera.right={1,0,0};camera.up={0,0,1};
+    camera.viewWindow={.95f,.5f};camera.nearPlane=1;camera.farPlane=120;
+    Check(device.setCamera(camera,error),error);
+    Check(device.setRenderTarget(target.get(),error),error);
+    Check(device.beginFrame({253,1,222,255},error),error);
+    SceneRenderOptions options;options.alpha_cutoff=0;options.culling=SceneCulling::clockwise;
+    world->Render(floor,options);
+    Check(device.endFrame(error),error);Check(device.present(error),error);
+    Check(device.setRenderTarget(nullptr,error),error);
+    const auto pixels=target->CapturePixels().rgba;
+    unsigned holes=0;
+    for(std::size_t i=0;i<pixels.size();i+=4)
+        if(pixels[i]==253 && pixels[i+1]==1 && pixels[i+2]==222)++holes;
+    std::cout<<"Q09 N01 floor holes="<<holes<<'\n';
+    Check(!holes,"Q09 N01 floor sampled an unrelated lightmap");
+}
+
+void CheckInnAmbient(Host& host,RenderDevice& device,ArenaSource& source) {
+    // Q09 N02: raw prelight is opaque black on every vertex, but these
+    // textured, lit panels also receive the world's white ambient light.
+    auto clump=CreateVulkanSceneRenderer();
+    clump->Build(source.ReadOriginalEnvironment("Q09","N02","clipNA"));
+    std::string error;
+    auto target=CreateVulkanRenderTexture(host,device,{128,128,RenderTextureFormat::rgba8},error);
+    Check(bool(target),error);
+    SetAmbientCallback(device,[](const auto&){});
+    const auto sample=[&](RenderCamera camera,float ambient){
+        Check(device.setAmbientLight({ambient,ambient,ambient,1},error),error);
+        Check(device.setCamera(camera,error),error);
+        Check(device.setRenderTarget(target.get(),error),error);
+        Check(device.beginFrame({253,1,222,255},error),error);
+        SceneRenderQueue alpha;
+        SceneRenderOptions options;options.culling=EnvironmentLayerCulling("Q09","N02","clipNA");
+        options.alpha_queue=&alpha;options.world_alpha_sort_eye=camera.eye;
+        clump->Render({},options);
+        alpha.Flush();
+        Check(device.endFrame(error),error);Check(device.present(error),error);
+        Check(device.setRenderTarget(nullptr,error),error);
+        const auto pixels=target->CapturePixels().rgba;
+        unsigned lit=0,covered=0;
+        for(std::size_t i=0;i<pixels.size();i+=4){
+            if(pixels[i]==253 && pixels[i+1]==1 && pixels[i+2]==222)continue;
+            ++covered;
+            // Clear colour leaks through alpha edges, but contributes at
+            // most one green level even when the material is completely black.
+            if(pixels[i+1]>8)++lit;
+        }
+        Check(covered>500,"Q09 N02 fixture missed the object");
+        std::cout<<"Q09 N02 ambient="<<ambient<<" lit="<<lit<<" covered="<<covered<<'\n';
+        return lit;
+    };
+    RenderCamera camera;
+    camera.eye={-40,65,-32};camera.at={0,-1,0};camera.right={1,0,0};camera.up={0,0,1};
+    camera.viewWindow={.45f,.45f};camera.nearPlane=1;camera.farPlane=150;
+    Check(sample(camera,1)>500,"Q09 N02 rug lost ambient light");
+    Check(!sample(camera,0),"Q09 N02 ambient baked into shared geometry");
+    camera.eye={-48,72,74};camera.at={-1,0,0};camera.right={0,0,1};camera.up={0,1,0};
+    Check(sample(camera,1)>500,"Q09 N02 wall hangings lost ambient light");
+    Check(device.clearAmbientLight(error),error);
+    SetAmbientCallback(device,{});
+}
+
 void CheckQ03RockWinding(Host& host,RenderDevice& device,const char* data,const char* output) {
     ArenaSource source(data);
     auto scene=source.ReadOriginalEnvironment("Q03","Q03X","clip");
@@ -373,6 +455,8 @@ int main(int argc,char** argv)try{
     static_assert(EnvironmentLayerCulling("Q11","Q11W","water")==SceneCulling::none);
     if(argc>=4){
         ArenaSource source(argv[3]);
+        CheckInnFloor(*host,*device,source);
+        CheckInnAmbient(*host,*device,source);
         std::string error;
         auto target=CreateVulkanRenderTexture(*host,*device,{320,180,RenderTextureFormat::rgba8},error);
         Check(bool(target),error);

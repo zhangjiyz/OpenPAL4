@@ -1,6 +1,7 @@
 #include "rmlui_equipment_page.h"
 #include "item_details.h"
 #include "equipment_level.h"
+#include "equipment_display_text.h"
 #include "core/session/game_session.h"
 #include "core/base/game_text_format.h"
 #include "media/audio/sound.h"
@@ -53,7 +54,7 @@ struct RmlEquipmentPage::Impl {
             if(*index==1u){
                 const auto* item=Find(sequence);
                 if(!item || host.player_equipment->IsEquipped(sequence))return;
-                const auto text=pal4::FormatGameTextArgument(host.interaction_text.at(0x6au),EquipmentText(item->snapshot,"EA_NAME"));
+                const auto text=pal4::FormatGameTextArgument(host.interaction_text.at(0x6au),rmlui::EquipmentDisplayText(host.equipment_catalog,item->snapshot,"EA_NAME"));
                 const auto request_generation=generation;
                 confirm(text,[this,sequence,request_generation](bool yes){
                     if(!yes || !open || generation!=request_generation)return;
@@ -122,7 +123,7 @@ struct RmlEquipmentPage::Impl {
         unsigned count{};for(const auto& p:host.players.Slots())if(p.inventory_enabled)++count;
         view->SetVisible("BtnLeftArrow",count>1);view->SetVisible("BtnRightArrow",count>1);
         for(unsigned i=0;i<6;++i){const auto* item=Find(player.equipment[slot_order[i]]);const auto control="ImageRoleEquip"+std::to_string(i+1);
-            view->SetText(control,item?EquipmentText(item->snapshot,"EA_NAME"):"");view->SetEnabled(control,item && i!=0);}
+            view->SetText(control,item?rmlui::EquipmentDisplayText(host.equipment_catalog,item->snapshot,"EA_NAME"):"");view->SetEnabled(control,item && i!=0);}
     }
     void Populate(unsigned next){
         if(next>=6)throw std::out_of_range("Equipment category");category=next;
@@ -134,7 +135,7 @@ struct RmlEquipmentPage::Impl {
             const auto self=std::find(host.players.Slots()[role].equipment.begin(),host.players.Slots()[role].equipment.end(),item.sequence)!=host.players.Slots()[role].equipment.end();
             const auto selection=host.player_equipment->EvaluateEquip(role,item.sequence);
             const auto group=required<=0?3u:self?0u:required>host.players.Slots()[role].progress.level?2u:1u;
-            rows.push_back({{item.sequence,EquipmentText(item.snapshot,"EA_NAME"),required>0?std::to_string(required):"--",selection.status!=EquipmentSelectionStatus::allowed,equipped},group,required});
+            rows.push_back({{item.sequence,rmlui::EquipmentDisplayText(host.equipment_catalog,item.snapshot,"EA_NAME"),required>0?std::to_string(required):"--",selection.status!=EquipmentSelectionStatus::allowed,equipped},group,required});
         };
         if(category==5){for(auto sequence:stock.Recent())if(const auto* item=Find(sequence))add(*item);}
         else for(const auto& item:instances){if(item.snapshot.type<stock.Catalog().classes.size() && stock.Catalog().classes[item.snapshot.type]==category)add(item);}

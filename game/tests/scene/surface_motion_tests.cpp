@@ -17,6 +17,16 @@ void Json(std::ostream& out,Point3 p){out<<'['<<p[0]<<','<<p[1]<<','<<p[2]<<']';
 }
 int main(int argc,char** argv){try{
     {
+        // The path leaves through the shared diagonal, then crosses the
+        // extension (not the segment) of the first edge. M07/3 stair turns
+        // used to pick that exterior edge and send pursuing actors home.
+        const auto triangles=Fixture();
+        CollisionSurface surface(triangles);
+        unsigned neighbor{};
+        Check(surface.Trace(1,{4,0,4},{20,0,-1},neighbor)==2 && neighbor==2,
+              "path traced an edge extension instead of the adjacent face");
+    }
+    {
         const auto triangles=Fixture();CollisionSurface surface(triangles);
         pal4::BaseObjectState base{};base.Write(0xdc,std::bit_cast<std::uint32_t>(7.f));
         std::array<std::uint32_t,92> prefix{};prefix[0xdc/4]=base.Read(0xdc);const auto original=prefix;

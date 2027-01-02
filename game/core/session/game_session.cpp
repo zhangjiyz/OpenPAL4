@@ -1,5 +1,6 @@
 #include "ui/game/minimap.h"
 #include "core/base/frame_profile.h"
+#include "core/effects/frame_deferred.h"
 #include "core/scripting/script_world_effects.h"
 #include "core/base/diagnostic_snapshots.h"
 #include "core/base/game_text_format.h"
@@ -1945,7 +1946,13 @@ void LoadChapterArenaCommand(ChapterHost& session,ArenaLoadCommand load,
     const auto present_loading=[&](std::optional<float> progress){
         session.loading_visible=progress.has_value();
         if(progress)session.loading_progress=*progress;
-        if(session.present_loading){session.present_loading(progress);if(progress)++session.loading_presentations;}
+        if(!session.present_loading)return;
+        if(!progress){session.present_loading(std::nullopt);return;}
+        // A window can disappear between pumping events and acquiring the
+        // progress frame. Skip that image, not the pending giArenaLoad.
+        try{session.present_loading(progress);}
+        catch(const FrameDeferred&){return;}
+        ++session.loading_presentations;
     };
     try {
         present_loading(0.f);

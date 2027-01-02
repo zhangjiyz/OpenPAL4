@@ -1,4 +1,5 @@
 #include "core/combat/combat_reaction_owner.h"
+#include "core/combat/combat_actor_start_motion.h"
 #include "core/combat/combat_result_child_tasks.h"
 #include "core/combat/combat_miss_actions.h"
 
@@ -539,19 +540,34 @@ int main(int argc, char** argv) {
         }
         {
             unsigned motion_calls{}, playback_calls{};
+            CombatActorStartMotion motion(registry,execution,scheduling);
             CombatReactionOwner reaction(registry,execution,actions,dispatcher,
                 [&](std::uint32_t)->ActorPlayback& { ++playback_calls; return player_playback; },
                 [&](std::uint32_t id,std::uint32_t flags) {
                     Check(id==player_id && flags==1u,"prepare did not dispatch actor slot 396");
                     ++motion_calls;
+                    motion.Update(id,flags);
                 });
+            motion.Bind(player_id,0u,stage);
+            motion.Retire(player_id);
             player.Cache().DeactivateCurrent();
             const auto prior_state=player.FacetState();
             reaction.PrepareAction(player_id);
             Check(motion_calls==1u && playback_calls==0u && player.FacetState()==prior_state,
                   "retired actor prepare bypassed motion or touched playback/state");
+            bool missing_image=false;
+            try { (void)motion.ActorImage(player_id); } catch(const std::out_of_range&) { missing_image=true; }
+            Check(missing_image,"late prepare recreated a retired actor image");
             player.Cache().Activate();
-            reaction.PrepareAction(player_id);
+            for(auto id:{player_id,0u}){
+                bool rejected=false;
+                try { motion.Update(id,1u); } catch(const std::out_of_range&) { rejected=true; }
+                Check(rejected,"missing motion binding accepted for live or unknown actor");
+            }
+            motion.Bind(player_id,0u,stage);
+            try { reaction.PrepareAction(player_id); }
+            catch(...) { motion.Retire(player_id); throw; }
+            motion.Retire(player_id);
             Check(motion_calls==2u && playback_calls==0u,
                   "active actor prepare did not dispatch original motion");
             reaction.Close();

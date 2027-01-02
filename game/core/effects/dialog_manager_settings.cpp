@@ -30,7 +30,7 @@ void RestoreFlags(DialogManagerState& state, const std::string& flags) {
             const auto offset = 84 + (bit / 32) * 4;
             state.SetWord(offset, state.Word(offset) | (1u << (bit % 32)));
         } else if (digit != '0') {
-            throw std::invalid_argument("invalid dialog flag bitset");
+            throw SettingsDataError("invalid dialog flag bitset");
         }
     }
 }
@@ -137,6 +137,8 @@ void DialogManagerSettings::Load(
     try {
         const auto header_count = static_cast<std::int32_t>(
             ReadWord(runtime, archive));
+        if (header_count < 0 || header_count > 1'000'000)
+            throw SettingsDataError("invalid PAL4 settings header count");
         for (std::int32_t index = 0; index < header_count; ++index) {
             const auto value = ReadWord(runtime, archive);
             if (index < 5) state.SetWord(28 + 4 * index, value);
@@ -147,6 +149,8 @@ void DialogManagerSettings::Load(
 
         const auto extra_count = static_cast<std::int32_t>(
             ReadWord(runtime, archive));
+        if (extra_count < 0 || extra_count > 1'000'000)
+            throw SettingsDataError("invalid PAL4 settings extra count");
         for (std::int32_t index = 0; index < extra_count; ++index) {
             const auto value = ReadWord(runtime, archive);
             if (index == 0) state.SetWord(48, value);
@@ -167,6 +171,8 @@ void DialogManagerSettings::Load(
             runtime.ClearTree(state, offset);
             const auto count = static_cast<std::int32_t>(
                 ReadWord(runtime, archive));
+            if (count < 0 || count > 1'000'000)
+                throw SettingsDataError("invalid PAL4 settings tree count");
             for (std::int32_t index = 0; index < count; ++index)
                 runtime.InsertTreeValue(state, offset,
                                         ReadWord(runtime, archive));

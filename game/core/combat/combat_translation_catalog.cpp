@@ -4,11 +4,10 @@
 #include "core/resources/archive_text_reader.h"
 #include "core/session/game_data_file_loader.h"
 #include "core/resources/game_db_archive_reader.h"
-#include "core/resources/package.h"
+#include "core/resources/database_package.h"
 
 #include <algorithm>
 #include <cstring>
-#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <unordered_map>
@@ -334,11 +333,7 @@ private:
 
 CombatTranslationCatalog CombatTranslationCatalog::ReadFromGameData(
     const std::filesystem::path& game_data) {
-    std::ifstream input(game_data / "database.cpk", std::ios::binary);
-    if (!input) throw std::runtime_error("cannot open original database.cpk");
-    PackageReader package(input);
-    const auto bytes = package.Read("combatDb.db", 32u * 1024u * 1024u);
-    return ReadDatabase(bytes);
+    return detail::ReadDatabaseMember(game_data, "combatDb.db", ReadDatabase, 32u * 1024u * 1024u);
 }
 
 CombatTranslationCatalog CombatTranslationCatalog::ReadDatabase(

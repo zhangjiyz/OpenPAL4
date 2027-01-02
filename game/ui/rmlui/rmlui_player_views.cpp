@@ -12,7 +12,8 @@
 #include "core/scripting/tutorial.h"
 #include "ui/game/tutorial_assets.h"
 #include "core/base/frame_profile.h"
-#include "core/base/gbk.h"
+#include "ui/game/save_row_title.h"
+#include "ui/game/save_warning.h"
 #include "core/resources/gameplay_database.h"
 #include "core/saves/save_catalog.h"
 #include "ui/rmlui/views/dialogue_view.h"
@@ -251,18 +252,22 @@ void SetSavePageLabels(SlotListView& slots,const OriginalDatabaseCatalogs& datab
         slots.SetPageLabel(static_cast<int>(page), database.game_strings.at(firstPageLabel + page));
 }
 
-void SetSaveRows(SlotListView& slots,int page,int row,
-                 const std::array<SaveSlotSummary,SaveCatalog::slots_per_page>& summaries) {
+void SetSaveRows(SlotListView& slots,const OriginalDatabaseCatalogs& database,int page,int row,
+                 std::array<SaveSlotSummary,SaveCatalog::slots_per_page>& summaries) {
     std::vector<NumberedRowData> rows;
-    for (const auto& entry : summaries) {
+    for (auto& entry : summaries) {
         std::array<std::uint32_t, 13> words{};
         std::string marker;
         const bool available = entry.header && entry.error.empty();
         if (available) {
             words = std::bit_cast<decltype(words)>(entry.header->header);
-            marker = DecodeGbk(entry.header->marker);
+            marker = SaveRowTitle(entry, database.scenes);
         }
         auto row = NumberedRowFromSaveData(entry.slot, words, marker);
+        if (entry.problem == SaveSlotProblem::unreadable) {
+            row.unreadable = true;
+            row.name = "存档无法读取";
+        }
         row.detail_image = slots.ImageKey("kuang20","kuang21");
         row.empty_image = slots.ImageKey("kuang0","kuang21");
         row.selected_image = slots.ImageKey("gy0","xuanzhekuang2");
@@ -327,7 +332,7 @@ struct RmlPlayerViews::Impl {
     void Populate(int page) {
         auto next = pageSource ? pageSource(static_cast<unsigned>(page))
                                : SaveCatalog(saveRoot).ReadPage(static_cast<unsigned>(page));
-        SetSaveRows(*slots,page,0,next);
+        SetSaveRows(*slots,*database,page,0,next);
         summaries = std::move(next);
     }
 
@@ -372,8 +377,13 @@ struct RmlPlayerViews::Impl {
     void SelectRow(int row) {
         if (LoadPromptVisible() || row < 0 || row >= int(summaries.size())) return;
         const auto& entry = summaries[static_cast<std::size_t>(row)];
+        if (entry.problem == SaveSlotProblem::unreadable) {
+            PresentLoadPrompt(std::nullopt,kSaveUnreadable);
+            return;
+        }
         if (!entry.header || !entry.error.empty()) return;
-        PresentLoadPrompt(entry.slot,database->game_strings.at(229));
+        PresentLoadPrompt(entry.slot,entry.problem == SaveSlotProblem::invalid_title
+            ? kSaveInvalidTitle : database->game_strings.at(229));
     }
 };
 
@@ -407,7 +417,7 @@ void RmlSaveRows::SetPage(int page,int row) {
     if(page<0 || page>=int(SaveCatalog::pages) || row<0 || row>=int(SaveCatalog::slots_per_page))
         throw std::out_of_range("System save page or row");
     auto next=impl_->catalog.ReadPage(static_cast<unsigned>(page));
-    SetSaveRows(*impl_->slots,page,row,next);
+    SetSaveRows(*impl_->slots,impl_->database,page,row,next);
     impl_->summaries=std::move(next);
 }
 void RmlSaveRows::MovePage(int delta) {
@@ -418,6 +428,10 @@ void RmlSaveRows::MovePage(int delta) {
 void RmlSaveRows::MoveRow(int delta) {
     const auto state=impl_->slots->Snapshot();
     impl_->slots->SetHover(std::clamp(state.hover+delta,0,int(SaveCatalog::slots_per_page)-1),true);
+}
+SaveSlotProblem RmlSaveRows::Problem(int row) const {
+    if(row<0 || row>=int(impl_->summaries.size()))return SaveSlotProblem::none;
+    return impl_->summaries[static_cast<unsigned>(row)].problem;
 }
 std::optional<std::int32_t> RmlSaveRows::Selected(int row) const {
     if(row<0 || row>=int(impl_->summaries.size()))return {};

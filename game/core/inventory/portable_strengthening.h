@@ -16,7 +16,7 @@ enum class StrengthenStatus { ready, success, failed, unknown_recipe, not_learne
 struct StrengthenResult { StrengthenStatus status; std::uint32_t potential{}; };
 struct StrengthenRecipe {
     std::uint32_t id{};
-    std::string name,description;
+    std::string name,description,property;
     std::int32_t required_potential{};
     std::array<std::int32_t,7> eligible_categories{};
     std::vector<ForgeMaterial> materials;

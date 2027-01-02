@@ -5,11 +5,11 @@
 
 ## 音频资源归档
 
-Steam 下载、PC DataMaker、Android 离线包和局域网共享使用同一套音频布局：
+Steam 下载、Windows VK 内置导出、独立 DataMaker、Android 离线包和局域网共享使用同一套音频布局：
 `gamedata/PALSound.cpk` 收纳 7,101 个 MP3/WAV，`gamedata/Music.cpk` 收纳 73 个 SMP。
 保留原始数据，不转码；目标是减少文件数和安装开销，不是缩小音频体积。
 85 个发行版 CPK 的清单保持不变。两个派生包另有固定 SHA-256，不能互换或替代原版 CPK。
-PC 工具仍生成可选含存档的 `.pal4data`，存档不放进音频包。
+Windows VK 和独立工具都可生成可选含存档的 `.pal4data`，存档不放进音频包。
 
 - 已安装的散文件、旧版数据包及仅打包音效的旧布局仍可使用，无需先转换。新的游戏数据包需用支持 Music.cpk 的版本导入。
 - 每类音频在单份包中只能出现一种形式。旧设备升级后，原目录可与已验证归档并存；打包或共享时优先选择归档，不删除历史文件。请勿把旧散文件当作新归档内资源的覆盖层。
@@ -132,7 +132,8 @@ Windows VK、桌面 Linux 和 macOS 启动器启动时检查本端版本。玩�
 旧版若仅能下载或根本没有更新入口，第一次仍须手动安装新包。
 桌面包使用本地游戏数据，不要求连接 Steam。三个桌面端在游戏内共用 F10 面板。点击整行即可切换选项，金色圆角方框中的对勾表示已开启，空框表示关闭。
 
-Linux 清单为 updates/linux.json，固定文件名 OpenPAL4-Linux-x86_64.tar.gz，按端版本比较。
+Windows 与 Linux 按各自端版本比较。x64 保留 windows.json 和 linux.json，Linux x64 包名保持 OpenPAL4-Linux-x86_64.tar.gz。
+原生 ARM64 使用 windows-arm64.json、linux-arm64.json。更新器校验清单、文件名及包内 PE/ELF，不能用改名方式跨架构安装。
 发布时将同一构建的包及清单上传两站，运行 python tools/ci/promote_update.py linux linux.json
 以校验并推进该渠道；不影响其他端的清单。桌面 Linux 和 R36S 不能交叉安装。
 
@@ -148,8 +149,8 @@ C++ 共享层不创建窗口、不发起 HTTP 请求，也不启动游戏。界�
 | [Android](../game/ports/android/README.md) | 系统文件选择器，content URI 顺序读取 | android.json，APK 比较 versionCode；系统安装器、受限时通知返回 |
 | [iOS 和 macOS](../game/ports/apple/README.md) | 系统文件选择器，可导入数据、导入和导出存档 | 主仓自动构建按 ios、macos-arm64、macos-x86_64 检查；iOS 自签工具或分享，Mac 校验并自动安装重启 |
 | [Switch](../game/ports/switch/README.md) | 本地数据包和存档包，沿用分离路径 | [HOME NSP](../tools/switch_home/README.md) 首次部署；switch.json 提供主 NRO 自动更新，支持关闭及手动检查 |
-| [Windows VK](../game/ports/windows_vulkan/README.md) | 选本机 gamedata，没有完整游戏包导入 | windows.json，点击“下载并安装”后校验 ZIP、替换程序并重启启动器；带参数启动绕过窗口 |
-| [桌面 Linux](../game/ports/linux/README.md) | 选本机 gamedata，支持单独导入存档，命令行兼容包导入 | linux.json，图形启动器校验后自动安装重启；带参数启动保留原 CLI |
+| [Windows VK](../game/ports/windows_vulkan/README.md) | 直接使用本机 gamedata，可从「数据与存档」导出 .pal4data，无需导入或另装制作器 | windows.json / windows-arm64.json，点击“下载并安装”后校验 ZIP、替换程序并重启启动器；带参数启动绕过窗口 |
+| [桌面 Linux](../game/ports/linux/README.md) | 选本机 gamedata，支持单独导入存档，命令行兼容包导入 | linux.json / linux-arm64.json，图形启动器校验后自动安装重启；带参数启动保留原 CLI |
 
 - `launcher_flow.h`：检查、详情、下载、安装和导入的状态转换及进度。Apple、Windows 和
   Switch 直接使用；Android 的 LauncherFlow 转发到同一实现。生命周期、文件选择、
@@ -196,6 +197,12 @@ pal4_update_manifest_contract、pal4_data_import_contract、pal4_windows_launche
 Windows 还可构建 pal4_windows_install_driver，运行 CTest 的 pal4_windows_update_install。
 也可直接用 launcher 独立构建这些测试。测试使用合成内容和临时目录，不需要服务器、
 原版存档或电视输出。更新测试重启的是测试程序，不是玩家的游戏。
+
+Windows 的可选实装回归（仅测试程序，非游戏命令行）：用
+`pal4_windows_launcher_contract --export-data <原版gamedata目录> <官方高清UI目录> <新文件.pal4data> [--with-saves]`
+调用启动器的后台导出任务，再用
+`pal4_windows_launcher_contract --verify-data <文件.pal4data> <不存在的测试目录>`
+通过共享导入器回读并检查数据是否就绪。不要用玩家目录作为回读目标。
 
 Android 另运行 `launcher/ports/android/tests/test-android-update-source.ps1 -AndroidJar <android.jar>`。
 可选参数 `-NativeLibraryDir` 指向按主机平台编译的 pal4_launcher 动态库目录

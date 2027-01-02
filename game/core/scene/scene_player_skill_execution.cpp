@@ -470,11 +470,12 @@ std::optional<MagicRecovery> ResolveMagicRecovery(CombatSkillSystemOwner& system
 
 bool CommitRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::int32_t skill,
                     unsigned selected,bool whole_party,std::span<const EquipmentInstance> inventory,
-                    std::optional<unsigned> caster,std::int32_t cost){
+                    std::optional<unsigned> caster,std::int32_t mana,std::int32_t rage){
     if(!players.Prepared() || players.GraphicsSuspended() || selected>=players.Slots().size() ||
        !players.Slots()[selected].inventory_enabled)return false;
     if(caster && (*caster>=players.Slots().size() || !players.Slots()[*caster].inventory_enabled ||
-                  players.Slots()[*caster].progress.mp<cost))return false;
+                  mana<0 || rage<0 || (mana && players.Slots()[*caster].progress.mp<mana) ||
+                  (rage && players.Slots()[*caster].progress.rage<rage)))return false;
     struct Staged {std::uint32_t index;ScenePlayerCombatSource source;PlayerProgress progress;
                    std::array<std::uint32_t,6> equipment;};
     std::vector<Staged> staged;
@@ -504,8 +505,14 @@ bool CommitRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::in
             // A single-target caster can be a different player. Include that
             // player in the same transaction, without healing them as well.
             if(caster==item.index){
-                item.progress.mp-=cost;
-                state.current[60]=static_cast<std::uint32_t>(item.progress.mp);
+                if(mana){
+                    item.progress.mp-=mana;
+                    state.current[60]=static_cast<std::uint32_t>(item.progress.mp);
+                }
+                if(rage){
+                    item.progress.rage-=rage;
+                    state.current[59]=static_cast<std::uint32_t>(item.progress.rage);
+                }
                 if(!whole_party && item.index!=selected){
                     item.source.ApplyCombatState(std::move(state),item.source.Role(),item.source.Collections());
                     continue;
@@ -544,9 +551,11 @@ bool CommitRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::in
 }
 
 bool ApplySceneRecovery(CombatSkillSystemOwner& system,PlayerRoster& players,std::int32_t skill,
-                        unsigned selected,bool whole_party,std::span<const EquipmentInstance> inventory){
+                        unsigned selected,bool whole_party,std::span<const EquipmentInstance> inventory,
+                        std::optional<SceneRageCost> rage){
     return CanUseSceneRecovery(system,skill) &&
-           CommitRecovery(system,players,skill,selected,whole_party,inventory,std::nullopt,0);
+           CommitRecovery(system,players,skill,selected,whole_party,inventory,
+                          rage?std::optional{rage->caster}:std::nullopt,0,rage?rage->amount:0);
 }
 bool CanUseSceneMagic(CombatSkillSystemOwner& system,std::int32_t magic){
     return ResolveMagicRecovery(system,magic).has_value();
@@ -555,6 +564,6 @@ bool ApplySceneMagic(CombatSkillSystemOwner& system,PlayerRoster& players,std::i
                      unsigned caster,unsigned selected,std::span<const EquipmentInstance> inventory){
     const auto action=ResolveMagicRecovery(system,magic);
     return action && CommitRecovery(system,players,action->skill,selected,action->whole_party,
-                                    inventory,caster,action->cost);
+                                    inventory,caster,action->cost,0);
 }
 }

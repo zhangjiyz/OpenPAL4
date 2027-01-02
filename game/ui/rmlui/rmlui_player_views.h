@@ -79,6 +79,7 @@ public:
     void SetPage(int page,int row=0);
     void MovePage(int delta);
     void MoveRow(int delta);
+    portable::SaveSlotProblem Problem(int row) const;
     std::optional<std::int32_t> Selected(int row) const;
 private:
     struct Impl;

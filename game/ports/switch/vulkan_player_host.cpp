@@ -3,6 +3,7 @@
 #include "frame_workers.h"
 #include "vulkan_shader_paths.h"
 #include "error_recovery.h"
+#include "launcher/ports/switch/application_mode.h"
 #include "launcher/ports/switch/launcher.h"
 #include "launcher/ports/switch/launch_policy.h"
 
@@ -92,6 +93,8 @@ private:
 } // namespace
 
 int RunPlayerHost(int argc, char** argv, RunPlayer run) {
+    const bool showLauncher = switch_game::ShowLauncher(argc, argv);
+    if (showLauncher && !switch_game::CheckLauncherMode()) return 0;
     (void)fsdevMountSdmc();
     struct ExitGuard {
         bool locked = R_SUCCEEDED(appletLockExit());
@@ -123,7 +126,7 @@ int RunPlayerHost(int argc, char** argv, RunPlayer run) {
     bool launcherShown=false;
     try {
         bool performanceMode=true;
-        if(switch_game::ShowLauncher(argc, argv)){
+        if(showLauncher){
             std::ofstream("sdmc:/switch/pal4-vulkan/boot.log", std::ios::app) << "opening launcher\n";
             const auto choice=pal4::switch_game::RunLauncher(network,performanceMode,argc?argv[0]:nullptr,romfs.mounted);
             if(choice!=0) return 0;

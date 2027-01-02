@@ -1,3 +1,13 @@
+# 全平台发布
+
+[CNB 下载](https://cnb.cool/OpenPAL4/OpenPAL4/-/releases/latest) · [GitHub 下载](https://github.com/betesla/OpenPAL4/releases/latest) · [发布流程](CNB_RELEASE.md)
+
+R1 起，每期均提供七个系统的完整下载表。页面编号与 Core 和 Port 版本独立。发布包不包含原版游戏数据。
+
+---
+
+以下是首次源码预览时的审计记录，仅反映当时的状态。
+
 # Source release preparation — 2026-11-03
 
 Status: host source preview published at https://github.com/betesla/OpenPAL4

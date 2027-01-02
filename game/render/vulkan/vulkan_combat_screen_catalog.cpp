@@ -1,4 +1,5 @@
 #include "vulkan_combat_screen_catalog.h"
+#include "oldtv_profile.h"
 #include "vulkan_backend.h"
 #include "vulkan_render_texture.h"
 #include "vulkan_render_device.h"
@@ -57,12 +58,10 @@ struct VulkanCombatScreenCatalog::Impl {
         },
         [&system](std::uint32_t handler){system.Memory().WriteByte(handler+5u,1u);},
         [&system](std::uint32_t handler){system.Memory().WriteByte(handler+5u,0u);system.Memory().WriteByte(handler+4u,0u);}}) {}
-    void LoadOldTv(std::span<const std::uint8_t> bytes,const std::filesystem::path& vertex,const std::filesystem::path& fragment){
+    void LoadOldTv(std::span<const std::uint8_t> bytes,OldTvSource source,
+                   const std::filesystem::path& vertex,const std::filesystem::path& fragment){
         if(oldTv || !device.resourceChangesAllowed())throw std::logic_error("OldTV configuration requires an idle, unconfigured catalog");
-        std::uint64_t fingerprint=14695981039346656037ull;
-        for(auto byte:bytes)fingerprint=(fingerprint^byte)*1099511628211ull;
-        if(bytes.size()!=519u || fingerprint!=0x71f719386e03242cull)
-            throw std::invalid_argument("unsupported original OldTV FX source profile");
+        CheckOldTvSource(bytes,source);
         auto renderer=std::make_unique<AtomicRaster>(host,device,vertex,fragment,true);
         renderer->PrepareShaders();oldTv=std::move(renderer);
     }
@@ -72,7 +71,7 @@ struct VulkanCombatScreenCatalog::Impl {
         if(!file)throw std::runtime_error("cannot open original OldTV 2d.cpk");
         portable::PackageReader package(file);
         auto source=package.Read("ScreenEffect\\OldTVScreen\\OldTV.fx",1024u*1024u);
-        LoadOldTv(source,oldTvVertex,oldTvFragment);
+        LoadOldTv(source,OldTvSource::installedArchive,oldTvVertex,oldTvFragment);
     }
 };
 VulkanCombatScreenCatalog::VulkanCombatScreenCatalog(Host& h,portable::RenderBackend& b,portable::ChapterCombatSystemOwner& s,portable::CombatActorManagerIdentity& m):impl_(std::make_unique<Impl>(h,b,s,m)){}
@@ -93,7 +92,7 @@ void VulkanCombatScreenCatalog::SetOldTvResourceRoot(const std::filesystem::path
 }
 void VulkanCombatScreenCatalog::ConfigureOldTv(std::span<const std::uint8_t> bytes,
         const std::filesystem::path& vertex,const std::filesystem::path& fragment){
-    impl_->LoadOldTv(bytes,vertex,fragment);
+    impl_->LoadOldTv(bytes,OldTvSource::explicitProfile,vertex,fragment);
 }
 void VulkanCombatScreenCatalog::DrawActiveEffect(){
     auto& p=*impl_;auto* target=dynamic_cast<VulkanRenderTexture*>(p.target.get());

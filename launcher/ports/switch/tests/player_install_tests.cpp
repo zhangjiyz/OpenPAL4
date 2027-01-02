@@ -74,5 +74,19 @@ int main(int argc, char **argv) {
     assert(PlayerMatches(target, manifest.version) && !fs::exists(temp));
     assert(PlayerMatches(target + ".previous.0", "0.1.4"));
     assert(PlayerMatches(target + ".previous.1", "0.1.5"));
+    if (argc == 1) {
+    // The port identity may stay fixed when only the core increases.
+    Fixture(temp, manifest.version.c_str());
+    auto samePort = manifest;
+    samePort.tag = "R1";
+    samePort.coreVersion = "0.1.6";
+    bool downgradeRejected = false;
+    try { InstallVerifiedPlayer(target, manifest.version, temp, samePort, "0.1.7"); }
+    catch (const std::runtime_error &) { downgradeRejected = true; }
+    assert(downgradeRejected && fs::exists(temp));
+    InstallVerifiedPlayer(target, manifest.version, temp, samePort, "0.1.5");
+    assert(PlayerMatches(target, manifest.version) && !fs::exists(temp));
+    assert(PlayerMatches(target + ".previous.2", manifest.version));
+    }
     fs::remove_all(dir);
 }

@@ -1,4 +1,6 @@
 #include "launcher.h"
+#include "data_export.h"
+#include "hd_ui.h"
 #include "jobs.h"
 #include "lan_page.h"
 #include "crash.h"
@@ -14,6 +16,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <thread>
+#include <wrl/client.h>
 
 namespace pal4::sdl_game {
 namespace {
@@ -62,7 +65,10 @@ struct Window {
     std::optional<PendingCrash> report;
     std::shared_ptr<std::atomic<int>> upload;
     std::optional<LauncherChoice> choice;
-    fs::path directory;
+    fs::path directory, uiAssets;
+    fs::path exportTarget;
+    std::optional<Action> afterUiInstall;
+    int uiPercent{-1};
     bool silent{};
     bool Importing() const { return flow.State().phase == Phase::Importing; }
     bool Downloading() const { return flow.State().phase == Phase::Downloading; }
@@ -82,9 +88,12 @@ struct Window {
         const auto missing = MissingWindowsData(directory);
         view.ready = missing.empty();
         view.path = directory.wstring();
-        view.status = view.ready
-                          ? L"游戏数据已就绪"
-                          : L"缺少 " + missing + L" · 请选择原版 gamedata 目录，或验证游戏文件完整性。";
+        uiAssets = view.ready ? hd_ui::Find(directory.parent_path(), hd_ui::ProgramDirectory(), hd_ui::Cache())
+                              : fs::path{};
+        if (!view.ready)
+            view.status = L"缺少 " + missing + L" · 请选择原版 gamedata 目录，或验证游戏文件完整性。";
+        else
+            view.status = uiAssets.empty() ? L"缺少高清界面包 · 点击开始游戏可下载安装" : L"游戏数据已就绪";
         InvalidateRect(hwnd, nullptr, FALSE);
     }
     void Refresh() {
@@ -110,7 +119,8 @@ struct Window {
                 visible = view.page == Page::Update && !Downloading();
             const auto button = Button(id);
             SetWindowTextW(button, Label(id, view).c_str());
-            EnableWindow(button, !Importing() && !Downloading() && !(id == Crash && upload));
+            EnableWindow(button, (id == Exit && view.exporting) ||
+                                     (!Importing() && !Downloading() && !(id == Crash && upload)));
             ShowWindow(button, visible ? SW_SHOWNA : SW_HIDE);
             InvalidateRect(button, nullptr, FALSE);
         }
@@ -280,6 +290,59 @@ void ImportSaves(Window &w) {
     w.Refresh();
 }
 
+void ExportData(Window &w) {
+    w.RefreshData();
+    if (!w.view.ready) {
+        BrowseFolder(w);
+        if (!w.view.ready) return;
+    }
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IFileSaveDialog> picker;
+    ComPtr<IFileDialogCustomize> options;
+    constexpr DWORD includeSaves = 1;
+    const COMDLG_FILTERSPEC types[] = {{L"开源仙剑四数据包", L"*.pal4data"}};
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&picker))) ||
+        FAILED(picker.As(&options)) ||
+        FAILED(picker->SetOptions(FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_STRICTFILETYPES)) ||
+        FAILED(picker->SetFileTypes(1, types)) || FAILED(picker->SetDefaultExtension(L"pal4data")) ||
+        FAILED(picker->SetFileName(L"OpenPAL4.pal4data")) ||
+        FAILED(picker->SetTitle(L"导出游戏数据包 · 仅支持正版 Steam / 方块游戏原始资源")) ||
+        FAILED(picker->SetOkButtonLabel(L"开始导出")) ||
+        FAILED(options->AddText(2, L"包含官方高清界面包，缺少时自动下载。请预留约 4 GB 空间。")) ||
+        FAILED(options->AddCheckButton(includeSaves, L"同时打包当前游戏的存档和预览图", FALSE)))
+        throw std::runtime_error("无法打开导出窗口。");
+    const auto result = picker->Show(w.hwnd);
+    if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED) || !IsWindow(w.hwnd)) return;
+    ComPtr<IShellItem> item;
+    BOOL saves{};
+    PWSTR path{};
+    if (FAILED(result) || FAILED(picker->GetResult(&item)) ||
+        FAILED(options->GetCheckButtonState(includeSaves, &saves)) ||
+        FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+        throw std::runtime_error("无法读取导出位置。");
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owned(path, CoTaskMemFree);
+    const fs::path target(path);
+    if (fs::exists(target)) throw std::runtime_error("文件已经存在，请换一个文件名，避免覆盖已有数据。");
+    if (w.sharing.service && w.sharing.service->state().busy)
+        throw std::runtime_error("请等待局域网传输完成后再导出。");
+    if (!w.flow.BeginImport(saves != FALSE)) return;
+    if (w.work) w.work->cancelled = true;
+    try {
+        if (w.sharing.service) w.sharing.service->pause();
+        w.exportTarget = target;
+        w.work = ExportAsync({w.directory, w.uiAssets, target, saves != FALSE});
+    } catch (...) {
+        w.flow.FinishImport("worker unavailable");
+        w.work.reset();
+        if (w.sharing.service) w.sharing.service->resume();
+        throw;
+    }
+    w.view.exporting = true;
+    w.view.status = L"正在准备游戏数据包…";
+    w.view.path = target.wstring();
+    w.Refresh();
+}
+
 void ManageData(Window &w) {
     // One native popup for pointer and keyboard activation. The button's
     // screen rectangle already includes DPI scaling and monitor placement.
@@ -287,7 +350,7 @@ void ManageData(Window &w) {
         HMENU handle = CreatePopupMenu();
         ~Popup() { if (handle) DestroyMenu(handle); }
     } menu;
-    constexpr int browse = 1, saves = 2, network = 3;
+    constexpr int browse = 1, saves = 2, network = 3, package = 4;
     RECT box{};
     if (!menu.handle || !GetWindowRect(w.Button(Data), &box))
         throw std::runtime_error("无法打开数据与存档菜单");
@@ -295,8 +358,9 @@ void ManageData(Window &w) {
         if (!AppendMenuW(menu.handle, MF_STRING, entry.saves ? saves : browse,
                          Wide(entry.saves ? entry.title : ui::chooseData).c_str()))
             throw std::runtime_error("无法添加数据与存档选项");
-    if (!AppendMenuW(menu.handle, MF_STRING, network, L"局域网共享与存档同步"))
-        throw std::runtime_error("无法添加局域网共享选项");
+    if (!AppendMenuW(menu.handle, MF_STRING, package, L"导出游戏数据包（.pal4data）") ||
+        !AppendMenuW(menu.handle, MF_STRING, network, L"局域网共享与存档同步"))
+        throw std::runtime_error("无法添加数据与存档选项");
     TPMPARAMS params{sizeof(TPMPARAMS), box};
     const auto choice = TrackPopupMenuEx(menu.handle, TPM_RETURNCMD | TPM_NONOTIFY | TPM_CENTERALIGN,
                                          box.left + (box.right-box.left)/2, box.bottom, w.hwnd, &params);
@@ -310,6 +374,8 @@ void ManageData(Window &w) {
         BrowseFolder(w);
     else if (choice == saves)
         ImportSaves(w);
+    else if (choice == package)
+        ExportData(w);
 }
 
 void CopyGroup(HWND hwnd) {
@@ -334,13 +400,54 @@ void CopyGroup(HWND hwnd) {
     GlobalFree(memory);
 }
 void Close(Window &w) {
-    if (w.Importing())
+    if (w.view.exporting) {
+        w.work->cancelled = true;
+        w.view.status = L"正在取消导出，清理暂存文件…";
+        EnableWindow(w.Button(Exit), FALSE);
+        InvalidateRect(w.hwnd, nullptr, FALSE);
+        return;
+    }
+    if (w.Importing() && !w.afterUiInstall)
         return;
     if (w.work)
         w.work->cancelled = true;
     DestroyWindow(w.hwnd);
 }
+void LaunchGame(Window &w, bool settings) {
+    if (w.sharing.service) w.sharing.service->pause();
+    SavePath(w.directory.wstring());
+    w.choice = LauncherChoice{w.directory, settings, w.uiAssets};
+    Close(w);
+}
+
+void OfferHdUi(Window &w, Action action) {
+    const auto prompt = L"运行游戏需要独立的高清界面包。现在下载并安装（约 " +
+                        std::to_wstring((hd_ui::pin.size + 1048575) / 1048576) +
+                        L" MB）？安装后会自动继续。\n\n也可将界面包解压到程序旁的 ui\\rmlui 目录。";
+    if (MessageBoxW(w.hwnd, prompt.c_str(), L"缺少高清界面包", MB_YESNO | MB_ICONQUESTION) != IDYES ||
+        !IsWindow(w.hwnd) || w.view.page != Page::Home || !w.flow.BeginImport(false))
+        return;
+    if (w.work) w.work->cancelled = true;
+    try {
+        if (w.sharing.service) w.sharing.service->pause();
+        w.work = InstallHdUiAsync(hd_ui::Cache());
+        w.afterUiInstall = action;
+        w.uiPercent = -1;
+    } catch (...) {
+        w.flow.FinishImport("worker unavailable");
+        w.work.reset();
+        if (w.sharing.service) w.sharing.service->resume();
+        throw;
+    }
+    w.view.status = L"正在下载高清界面包…";
+    w.Refresh();
+}
+
 void Command(Window &w, int id) {
+    if (w.view.exporting && (id == Exit || id == IDCANCEL)) {
+        Close(w);
+        return;
+    }
     if (w.Importing() || w.Downloading())
         return;
     if (w.view.page == Page::Lan && !w.sharing.shownCode.empty() && id != Theme) {
@@ -360,10 +467,10 @@ void Command(Window &w, int id) {
                         MB_OK | MB_ICONWARNING);
             break;
         }
-        if (w.sharing.service) w.sharing.service->pause();
-        SavePath(w.directory.wstring());
-        w.choice = LauncherChoice{w.directory, id == Settings};
-        Close(w);
+        if (w.uiAssets.empty())
+            OfferHdUi(w, static_cast<Action>(id));
+        else
+            LaunchGame(w, id == Settings);
         break;
     case Data:
         ManageData(w);
@@ -455,6 +562,25 @@ void Tick(Window &w) {
         InvalidateRect(w.Button(Crash), nullptr, FALSE);
     if (!w.work)
         return;
+    if (w.view.exporting && !w.work->cancelled) {
+        std::lock_guard lock(w.work->statusMutex);
+        if (!w.work->status.empty()) {
+            auto status = Wide(w.work->status);
+            if (status != w.view.status) {
+                w.view.status = std::move(status);
+                InvalidateRect(w.hwnd, nullptr, FALSE);
+            }
+        }
+    }
+    if (w.afterUiInstall) {
+        const int percent = int(w.work->done.load() * 100 / hd_ui::pin.size);
+        if (percent != w.uiPercent) {
+            w.uiPercent = percent;
+            w.view.status = percent < 100 ? L"正在下载高清界面包 " + std::to_wstring(percent) + L"%"
+                                           : L"正在校验并安装高清界面包…";
+            InvalidateRect(w.hwnd, nullptr, FALSE);
+        }
+    }
     if (w.Downloading() && w.manifest.size) {
         w.flow.ReportProgress(w.work->done.load(), w.manifest.size);
         const auto percent = int(w.flow.State().done * 100 / w.manifest.size);
@@ -469,7 +595,33 @@ void Tick(Window &w) {
     auto job = std::move(w.work);
     std::wstring notice;
     const bool failed = !job->error.empty();
-    if (w.Importing()) {
+    if (w.view.exporting) {
+        w.view.exporting = false;
+        w.flow.FinishImport(job->error);
+        if (w.sharing.service) w.sharing.service->resume();
+        w.RefreshData();
+        if (!failed)
+            notice = L"游戏数据包已导出：\n" + w.exportTarget.wstring();
+        else if (!job->cancelled) {
+            notice = L"导出失败：" + Wide(job->error);
+            if (job->error.find("CPK") != std::string::npos || job->error.find("音频") != std::string::npos)
+                notice += L"\n仅支持正版 Steam / 方块游戏原始资源，请先验证或修复游戏文件再重试。";
+        }
+        w.exportTarget.clear();
+    } else if (w.afterUiInstall) {
+        const auto action = *w.afterUiInstall;
+        w.afterUiInstall.reset();
+        w.flow.FinishImport(job->error);
+        w.RefreshData();
+        if (w.view.ready && !w.uiAssets.empty()) {
+            LaunchGame(w, action == Settings);
+            return;
+        }
+        if (w.sharing.service) w.sharing.service->resume();
+        w.Refresh();
+        notice = L"未能完成高清界面安装。请重试，或将官方高清界面包解压到程序旁的 ui\\rmlui 目录。";
+        if (failed) notice += L"\n" + Wide(job->error);
+    } else if (w.Importing()) {
         w.flow.FinishImport(job->error);
         if (w.sharing.service) w.sharing.service->resume();
         w.RefreshData();

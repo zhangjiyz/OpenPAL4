@@ -73,7 +73,7 @@ inline constexpr char disclaimer[] = "开源免费，玩家共创，请使用正
 inline constexpr char qq[] = "722274897";
 inline constexpr char github[] = "https://github.com/betesla/OpenPAL4";
 inline constexpr char cnb[] = "https://cnb.cool/OpenPAL4/OpenPAL4";
-inline constexpr char portInvite[] = "正在招募鸿蒙等平台的移植开发者。想让 OpenPAL4 跑在更多设备上？欢迎加入 QQ 群！";
+inline constexpr char portInvite[] = "想让 OpenPAL4 跑在更多设备上？欢迎移植开发者加入 QQ 群！";
 inline constexpr char licenseNote[] = "第三方许可：RmlUi、librw（MIT），miniLZO（GPL-2.0-or-later）等。";
 inline constexpr char upload[] = "上传崩溃记录";
 inline constexpr char aboutLabel[] = "关于";
@@ -104,11 +104,12 @@ inline constexpr char resumeGame[] = "继续游戏";
 inline constexpr char resumeHint[] = "恢复最近一次切到后台时保存的进度";
 inline constexpr char themeAuto[] = "Auto";
 inline constexpr char thanks[] = "杨东：跑通游戏全流程，并提交了大量 Bug 修复\n我的意中人是个盖世英雄：完成全流程测试，并反馈了大量 Bug\n测试与反馈：北风、止血草、慕容、OpenPAL4-QA、aither、rick、qingshang8、匿名反馈\n感谢开源社区及所有参与测试的玩家。";
-inline constexpr char about[] = "开源仙剑4 · OpenPAL4\n非官方开源项目 · GPL-3.0-or-later\n程序免费，不含原版游戏资源，请勿购买倒卖版本。\nGitHub  https://github.com/betesla/OpenPAL4\nCNB  https://cnb.cool/OpenPAL4/OpenPAL4\n支持 QQ 群：722274897\n正在招募鸿蒙等平台的移植开发者。想让 OpenPAL4 跑在更多设备上？欢迎加入 QQ 群！\n\n主要贡献者\n主要作者：北风7P  https://space.bilibili.com/109801988\niOS / macOS 移植作者：掌机宇宙  https://space.bilibili.com/269524810\n主要测试人员：CV慕容承羿  https://space.bilibili.com/7875127\n\n特别鸣谢\n杨东：跑通游戏全流程，并提交了大量 Bug 修复\n我的意中人是个盖世英雄：完成全流程测试，并反馈了大量 Bug\n测试与反馈：北风、止血草、慕容、OpenPAL4-QA、aither、rick、qingshang8、匿名反馈\n感谢开源社区及所有参与测试的玩家。\n第三方许可：RmlUi、librw（MIT），miniLZO（GPL-2.0-or-later）等。\n完整清单见项目仓库 docs/THIRD_PARTY_NOTICES.md。";
+inline constexpr char about[] = "开源仙剑4 · OpenPAL4\n非官方开源项目 · GPL-3.0-or-later\n程序免费，不含原版游戏资源，请勿购买倒卖版本。\nGitHub  https://github.com/betesla/OpenPAL4\nCNB  https://cnb.cool/OpenPAL4/OpenPAL4\n支持 QQ 群：722274897\n想让 OpenPAL4 跑在更多设备上？欢迎移植开发者加入 QQ 群！\n\n主要贡献者\n主要作者：北风7P  https://space.bilibili.com/109801988\niOS / macOS 移植作者：掌机宇宙  https://space.bilibili.com/269524810\n鸿蒙原生移植作者：朝闻朝先森  https://space.bilibili.com/38493460\n主要测试人员：CV慕容承羿  https://space.bilibili.com/7875127\n\n特别鸣谢\n杨东：跑通游戏全流程，并提交了大量 Bug 修复\n我的意中人是个盖世英雄：完成全流程测试，并反馈了大量 Bug\n测试与反馈：北风、止血草、慕容、OpenPAL4-QA、aither、rick、qingshang8、匿名反馈\n感谢开源社区及所有参与测试的玩家。\n第三方许可：RmlUi、librw（MIT），miniLZO（GPL-2.0-or-later）等。\n完整清单见项目仓库 docs/THIRD_PARTY_NOTICES.md。";
 struct Contributor { const char *role, *name, *url; };
-inline constexpr std::array<Contributor, 3> contributors{{
+inline constexpr std::array<Contributor, 4> contributors{{
     {"主要作者", "北风7P", "https://space.bilibili.com/109801988"},
     {"iOS / macOS 移植作者", "掌机宇宙", "https://space.bilibili.com/269524810"},
+    {"鸿蒙原生移植作者", "朝闻朝先森", "https://space.bilibili.com/38493460"},
     {"主要测试人员", "CV慕容承羿", "https://space.bilibili.com/7875127"},
 }};
 struct DataChoice { bool saves; const char *title, *hint; };

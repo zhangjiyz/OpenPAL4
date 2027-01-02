@@ -5,6 +5,7 @@
 #include <string_view>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace pal4::portable {
 // Validate original CP936 package names before preserving their bytes for package lookup.
@@ -50,14 +51,28 @@ inline std::filesystem::path AbsoluteGamePath(const std::filesystem::path& path)
 
 // Original Windows data contains mixed-case paths. Resolve filesystem spelling
 // without renaming assets; package-member lookup remains PackageReader's job.
-inline std::filesystem::path ResolveOriginalPath(const std::filesystem::path& path){
+inline std::filesystem::path ResolveOriginalPath(const std::filesystem::path& path) try {
     namespace fs=std::filesystem;
     if(fs::exists(path))return path;
     const auto lower=[](std::string text){for(auto& c:text)if(c>='A' && c<='Z')c=static_cast<char>(c-'A'+'a');return text;};
     const auto device=GameDeviceRoot(path);
     auto result=device.empty()?(path.is_absolute()?path.root_path():fs::current_path()):device;
     const auto relative=device.empty()?path.relative_path():fs::path(path.generic_string().substr(device.generic_string().size()));
-    for(const auto& component:relative){
+    // Android may allow the full app directory but not stat/list its ancestors
+    // (e.g. /storage/emulated). Only repair the suffix below a known directory.
+    auto first=relative.end();
+    auto prefix=relative;
+    while(first!=relative.begin()){
+        --first;
+        prefix=prefix.parent_path();
+        if(prefix.empty())break;
+        if(fs::is_directory(result/prefix)){
+            result/=prefix;
+            break;
+        }
+    }
+    for(auto it=first;it!=relative.end();++it){
+        const auto& component=*it;
         const auto direct=result/component;
         if(fs::exists(direct)){result=direct;continue;}
         if(!fs::is_directory(result))return path;
@@ -70,5 +85,10 @@ inline std::filesystem::path ResolveOriginalPath(const std::filesystem::path& pa
         result=std::move(matched);
     }
     return result;
+} catch(const std::filesystem::filesystem_error& error) {
+    // Case recovery is optional. Leave the actual read (and its diagnostics)
+    // to the caller when a parent is traverse-only. Never guess a match.
+    if(error.code()==std::errc::permission_denied)return path;
+    throw;
 }
 }

@@ -11,6 +11,15 @@
 
 namespace pal4::portable {
 namespace {
+PlayerActorState CombatEntryState(const ScenePlayerCombatSource& source) {
+    auto state=CopyPlayerActorState(source);
+    // Player CopyFromSource (0x53883f, 0x538846) resets AI_TYPE after
+    // copying the Scene records. Slot 16 writes actor+672; actor+336 is
+    // the base word used on stat rebuild. Neither write targets the Scene.
+    state.current[83]=0u;
+    state.base[83]=0u;
+    return state;
+}
 PlayerPropertyState Properties(const std::array<std::uint32_t,84>& words) {
     PlayerPropertyState result{};
     std::copy_n(words.begin(),result.words.size(),result.words.begin());
@@ -43,7 +52,7 @@ struct CombatPlayerModel::Impl {
     Impl(const PlayerSlot& player,std::span<const EquipmentInstance> inventory,std::string name,ICombatLiveStatEvents& events)
         :role_id(player.role.Number("ROLE_ID")),progress(player.progress),equipment(player.equipment),role(CopyPlayerRoleData(player.combat_source)),collections(CopyPlayerCollections(player.combat_source)),
          requested(std::move(name)),
-         copied(CopyPlayerActorState(player.combat_source)),
+         copied(CombatEntryState(player.combat_source)),
          stats(Properties(copied.current),events,std::bit_cast<std::int32_t>(copied.current[77])) {
         if(role_id<1001 || role_id>1004 || requested.empty() || !player.actor)
             throw std::invalid_argument("invalid Combat Player source or model");
@@ -213,11 +222,11 @@ void CombatPlayerModel::SetDebugHealthFloor(std::int32_t value) {
     impl_->stats.SetDebugHealthFloor(value);
 }
 std::int32_t CombatPlayerModel::SetCurrentStat(std::uint32_t index,std::int32_t value) {
-    if(index!=3 && index!=4 && index!=5 && index!=7 && index!=8 && index!=9)throw std::out_of_range("unsupported Combat Player current-stat update");
+    // Player +0x44 (0x56D560) accepts slots 0..9. CombatLiveStats owns
+    // validation, synchronous events and the out-of-range index return.
     return impl_->stats.SetCurrentStat(index,value);
 }
 std::int32_t CombatPlayerModel::AddCurrentStat(std::uint32_t index,std::int32_t value) {
-    if(index!=3 && index!=4 && index!=5 && index!=7 && index!=8 && index!=9)throw std::out_of_range("unsupported Combat Player current-stat update");
     return impl_->stats.AddCurrentStat(index,value);
 }
 std::int32_t CombatPlayerModel::RebuildStats() {

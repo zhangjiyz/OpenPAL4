@@ -105,6 +105,11 @@ int main() {
     assert(std::string_view(cnb) == "https://cnb.cool/OpenPAL4/OpenPAL4");
     for (auto field : {qq, github, cnb, "杨东", "我的意中人是个盖世英雄"})
         assert(std::string_view(about).find(field) != std::string_view::npos);
+    const auto team = std::string_view(about);
+    const auto ios = team.find("iOS / macOS 移植作者");
+    const auto harmony = team.find("鸿蒙原生移植作者：朝闻朝先森  https://space.bilibili.com/38493460");
+    assert(ios < harmony && harmony < team.find("主要测试人员"));
+    assert(team.find("招募鸿蒙") == std::string_view::npos);
     assert(pulse(0) == 0 && pulse(1250) == 255 && pulse(2500) == 0);
     for (unsigned n = 0; n <= 1250; ++n)
         assert(pulse(n) == pulse(2500 - n) && pulse(n) <= 255);

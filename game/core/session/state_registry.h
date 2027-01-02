@@ -80,6 +80,7 @@ public:
     void Bind(CombatStateOwnerGeneration,CombatRuntimeOwner&);
     // Call after registry shutdown and owner retirement, before destroying it.
     void Unbind();
+    [[nodiscard]] bool NeedsFaultCleanup() const noexcept { return needs_fault_cleanup_; }
     void AcknowledgeFaultCleanup();
     std::uint32_t Id() const noexcept override{return 3;}
     bool Enter(std::uint32_t previous,std::uint32_t argument) override;

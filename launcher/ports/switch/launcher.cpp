@@ -129,7 +129,7 @@ int RunLauncher(bool network, bool &performanceMode, const char *executable, boo
     const std::string actual = executable ? executable : "";
     launcher::Flow flow;
     switch_update::Client updater(PAL4_SWITCH_VERSION,
-                                  actual == playerPath ? actual : std::string{});
+                                  actual == playerPath ? actual : std::string{}, PAL4_CORE_VERSION);
     Worker worker;
     LanPage sharing(network, storage.Locations());
     bool checking = false, downloading = false;

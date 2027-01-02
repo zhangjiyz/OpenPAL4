@@ -36,6 +36,8 @@ public:
     void ValidateDraw(std::uint32_t player)const;
     void WriteReport(std::ostream&)const;
     void Close();
+    // Terminal host teardown only. Scene changes must use checked Close().
+    void Abandon() noexcept;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };

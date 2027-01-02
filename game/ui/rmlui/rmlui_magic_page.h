@@ -6,7 +6,7 @@
 #include <string>
 #include "ui/game/dialog_assets.h"
 
-namespace pal4::portable { struct ChapterHost; class ControlPageView; }
+namespace pal4::portable { struct ChapterHost; class ControlPageView; class PopupMenuView; }
 
 namespace pal4::sdl_game {
 struct SceneRecoveryActions;
@@ -21,7 +21,8 @@ struct RmlMagicObservation {
 class RmlMagicPage final {
 public:
     RmlMagicPage(portable::ChapterHost&, std::shared_ptr<portable::ControlPageView>, portable::UiReader,
-                 const SceneRecoveryActions&,RmlPropertyTargets&,std::function<void(std::string_view)>);
+                 const SceneRecoveryActions&,RmlPropertyTargets&,portable::PopupMenuView&,
+                 std::function<void(std::string_view)>);
     ~RmlMagicPage();
     void Open();
     void Close();

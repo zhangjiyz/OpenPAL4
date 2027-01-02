@@ -21,7 +21,7 @@ function(pal4_add_lan target)
     endif()
     target_sources(${target} PRIVATE "${dir}/service.cpp" "${dir}/transport.cpp"
         "${dir}/session.cpp" "${dir}/resources.cpp" "${dir}/saves.cpp" "${mono}"
-        "${dir}/../import/save_export.cpp")
+        "${dir}/../import/save_export.cpp" "${dir}/../import/data_sources.cpp")
     target_include_directories(${target} PRIVATE "${dir}/../../..")
     if(WIN32)
         target_link_libraries(${target} PRIVATE ws2_32 bcrypt)

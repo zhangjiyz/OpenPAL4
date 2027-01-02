@@ -194,11 +194,66 @@ void Full() {
     Reject([&] { Pull(one, b, two); });
     Check(Read(left / "8.dat") == Dat('A') && Read(right / "8.dat") == Dat('B'), "full slot overwrite");
 }
+void ProgressAndOffers() {
+    Temp temp;
+    const auto left = temp.root / "left", right = temp.root / "right";
+    Save(left, 1, 'A');
+    Save(right, 2, 'B');
+    Save(right, 3, 'C');
+    const auto bytes = Dat('A').size() + Png('A').size();
+    std::uint64_t received{}, sent{}, scanned{};
+    bool partial{}, packaged{}, verified{}, installing{}, cancel = true;
+    Saves one({{}, left}, temp.root / "one", a, [&](std::string_view phase, auto n, auto total) {
+        Check(n <= total, "progress overflow");
+        if (phase == "正在接收存档") {
+            if (cancel && n)
+                throw std::runtime_error("cancel before publication");
+            Check(n >= received && total == bytes * 2, "receive progress must cover the whole plan");
+            partial |= n && n < total;
+            received = n;
+        } else if (phase == "正在整理存档")
+            packaged |= n == total && total != 0;
+        else if (phase == "正在校验并备份存档")
+            verified |= n == total && total != 0;
+        else if (phase == "正在写入存档")
+            installing = total == 0;
+    });
+    Saves two({{}, right}, temp.root / "two", b, [&](std::string_view phase, auto n, auto total) {
+        Check(n <= total, "send progress overflow");
+        if (phase == "正在检查本机存档")
+            scanned = n;
+        if (phase == "正在发送存档文件" && n == total)
+            sent += n;
+    });
+    Reject([&] { Pull(one, b, two); });
+    Check(!fs::exists(left / "2.dat") && Read(left / "1.dat") == Dat('A'), "cancelled save was published");
+    cancel = false;
+    Check(Pull(one, b, two) == 2 && scanned == bytes * 2 && received == scanned && sent == received &&
+              partial && packaged && verified && installing,
+          "missing save transfer progress");
+    // A file with the same size and name changed after the offer. Do not send even its first byte.
+    const auto index = two.manifest();
+    const auto digest = index.substr(index.find(':', index.find(".dat:") + 5) + 1, 64);
+    const auto key = "2.dat:" + digest;
+    bool wrote{};
+    auto write = [&](auto, auto) { wrote = true; };
+    two.send(key, write);
+    Check(wrote, "missing advertised file");
+    wrote = false;
+    Save(right, 2, 'D');
+    Reject([&] { two.send(key, write); });
+    Check(!wrote, "stale offer leaked bytes");
+    two.manifest();
+    Save(right, 2, 'B');
+    Reject([&] { two.send(key, write); });
+    Check(!wrote, "previous manifest still authorized");
+}
 } // namespace
 int main() try {
     Connected();
     RejectionAndRollback();
     Full();
+    ProgressAndOffers();
     std::cout << "LAN save reconciliation and transaction checks passed\n";
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

@@ -20,6 +20,9 @@ ChapterHost::ChapterHost(GameplayCrtRandom::TimeSource clock):effect_system_regi
 ChapterHost::~ChapterHost(){
     if(scene_cg)scene_cg->AbandonGraphics();
     player_gob_attachment.reset();
+    // The player loop may already have caught the first failure. In that
+    // case no exception is in flight, but StopGame did not close the scene.
+    if(player_scene)player_scene->Abandon();
     player_scene.reset();
     monster_gameplay.reset();
     scene_uv.reset();if(graphics_)graphics_->Abandon();

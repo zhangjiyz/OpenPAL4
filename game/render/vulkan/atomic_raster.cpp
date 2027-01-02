@@ -2,6 +2,7 @@
 #include "scene_sampling.h"
 #include "bsp_mip_tail.h"
 #include "scene_texture_budget.h"
+#include "sampled_image_retry.h"
 #include "scene_lod.h"
 #include "texture_upload_pool.h"
 #include "../../core/base/low_memory.h"
@@ -530,6 +531,35 @@ struct AtomicRaster::Impl {
         return set;
     }
 #ifdef __SWITCH__
+    void ReleaseUnusedBuffers() noexcept {
+        auto& frame=Frame();
+        while(frame.buffers.size()>frame.bufferCursor){
+            frame.bufferPoolBytes-=frame.buffers.back().allocationBytes;
+            DestroyBuffer(frame.buffers.back());
+            frame.buffers.pop_back();
+        }
+    }
+    void ReclaimSampledImageMemory() {
+        // Drain queued mask/transfer dependencies AND async presentation.
+        // The command buffer being recorded is not covered by device idle.
+        host.WaitIdle();
+        uploads.Clear(host.device());
+        for(auto& frame:frameResources)
+            for(auto& texture:frame.textures)RetireTextureUpload(texture,true);
+        for(auto it=cachedTextures.begin();it!=cachedTextures.end();){
+            auto& entry=it->second;
+            // Staging can retire independently of a still-referenced image.
+            RetireTextureUpload(entry.texture,true);
+            if(CanReclaimSampledImage(textureFrame,entry.lastFrame,host.frameSlotCount(),entry.descriptorPending))
+                EvictTexture(it);
+            else ++it;
+        }
+        pendingCacheUpload=false;
+        sceneTrimNext.reset();
+        DestroyTexture(retiredUi); // Eviction can refill the UI reuse slot.
+        ReleaseUnusedBuffers();
+        CollectEmptyStaticPages();
+    }
     // Loading has no active descriptor pool. Cache only the image and its
     // revision; the first sampling draw will bind it through the normal path.
     void PrimeTexture(rw::Texture* source,bool worldDiffuse) {
@@ -550,7 +580,7 @@ struct AtomicRaster::Impl {
         try {
             entry.stamp=GetRasterTextureStamp(*r);
             entry.lastFrame=textureFrame;
-            CreateTexture(source,entry.texture,true,worldDiffuse);
+            CreateTexture(source,entry.texture,true,worldDiffuse,SampledImageUse::prewarm);
             RetireTextureUpload(entry.texture,true);
             if(SceneTextureBudget::Admit(count,cachedTextureBytes,entry.texture.allocationBytes)){
                 entry.descriptorPending=true;
@@ -605,7 +635,7 @@ struct AtomicRaster::Impl {
             texture=&Frame().textures.back();
         }
         try {
-            CreateTexture(source,*texture,cacheable,worldDiffuse);
+            CreateTexture(source,*texture,cacheable,worldDiffuse,SampledImageUse::draw);
 #ifdef __SWITCH__
             if(cacheable && texture->upload.fence)pendingCacheUpload=true;
 #endif
@@ -628,11 +658,12 @@ struct AtomicRaster::Impl {
     }
     // Upload sampled images through a transfer buffer. Switching the image
     // layout does not change the source texels or sampler addressing.
-    void CreateOptimalSampledImage(Texture& t,const std::uint8_t* pixels,std::uint32_t width,std::uint32_t height,std::uint32_t stride,const BspMipTail& tail){
+    void CreateOptimalSampledImage(Texture& t,const std::uint8_t* pixels,std::uint32_t width,std::uint32_t height,std::uint32_t stride,const BspMipTail& tail,[[maybe_unused]] SampledImageUse use){
         const VkDeviceSize rowBytes=VkDeviceSize(width)*4,baseBytes=rowBytes*height,bytes=baseBytes+tail.data.size();
         if(!width || !height || baseBytes/height!=rowBytes || bytes<baseBytes || stride<rowBytes)throw std::invalid_argument("invalid sampled texture dimensions");
         TextureUpload upload{};
         void* mapped{};
+        bool recoveryWait=false;
         try{
             VkMemoryRequirements req{};
             VkPhysicalDeviceMemoryProperties props{};
@@ -653,7 +684,29 @@ struct AtomicRaster::Impl {
                 if(imageType==props.memoryTypeCount)for(std::uint32_t i=0;i<props.memoryTypeCount;++i)if(req.memoryTypeBits&(1u<<i)){imageType=i;break;}
                 if(imageType==props.memoryTypeCount)throw std::runtime_error("no optimal sampled image memory");
                 alloc.allocationSize=req.size;alloc.memoryTypeIndex=imageType;
-                Check(vkAllocateMemory(host.device(),&alloc,nullptr,&t.memory),"allocate optimal sampled image");Check(vkBindImageMemory(host.device(),t.image,t.memory,0),"bind optimal sampled image");t.allocationBytes=req.size;
+#ifdef __SWITCH__
+                const auto allocate=[&]{
+                    VkDeviceMemory memory{};
+                    const auto result=vkAllocateMemory(host.device(),&alloc,nullptr,&memory);
+                    if(result==VK_SUCCESS)t.memory=memory;
+                    return result;
+                };
+                const auto before=cachedTextureBytes;
+                const auto result=AllocateSampledImage(use,allocate,[&]{
+                    recoveryWait=true;
+                    ReclaimSampledImageMemory();
+                });
+                if(recoveryWait)std::fprintf(stderr,
+                    "Switch sampled image OOM: %ux%u levels=%u bytes=%llu type=%u cache=%llu->%llu retry=%d\n",
+                    width,height,tail.count+1u,static_cast<unsigned long long>(req.size),imageType,
+                    static_cast<unsigned long long>(before),static_cast<unsigned long long>(cachedTextureBytes),static_cast<int>(result));
+                Check(result,"allocate optimal sampled image");
+                // A later staging/queue failure still needs its own drain.
+                recoveryWait=false;
+#else
+                Check(vkAllocateMemory(host.device(),&alloc,nullptr,&t.memory),"allocate optimal sampled image");
+#endif
+                Check(vkBindImageMemory(host.device(),t.image,t.memory,0),"bind optimal sampled image");t.allocationBytes=req.size;
 #ifdef __SWITCH__
                 if(ui && !tail.count){t.uiWidth=width;t.uiHeight=height;}
 #endif
@@ -714,13 +767,13 @@ struct AtomicRaster::Impl {
             // can sample this image before the earlier same-queue upload.
             t.upload=std::exchange(upload,{});
         }catch(...){
-            try{host.WaitIdle();}catch(...){}
+            if(!recoveryWait){try{host.WaitIdle();}catch(...){}}
             if(mapped)vkUnmapMemory(host.device(),upload.memory);
             upload.Release(host.device());
             throw;
         }
     }
-    void CreateTexture(rw::Texture* source,Texture& t,[[maybe_unused]] bool cacheable,[[maybe_unused]] bool worldDiffuse) {
+    void CreateTexture(rw::Texture* source,Texture& t,[[maybe_unused]] bool cacheable,[[maybe_unused]] bool worldDiffuse,SampledImageUse use) {
         const std::uint8_t white[]={255,255,255,255}; const std::uint8_t* pixels=white;
         std::uint32_t width=1,height=1,stride=4;
         if(source) {
@@ -758,7 +811,7 @@ struct AtomicRaster::Impl {
                source->getAddressU()==rw::Texture::WRAP && source->getAddressV()==rw::Texture::WRAP)
                 tail.Build(pixels,width,height,stride);
 #endif
-            CreateOptimalSampledImage(t,pixels,width,height,stride,tail);
+            CreateOptimalSampledImage(t,pixels,width,height,stride,tail,use);
 #ifdef __SWITCH__
             // UI always uses RGBA8, one mip level, linear clamp and no
             // scene anisotropy. The upload overwrote all texels.
@@ -896,10 +949,7 @@ struct AtomicRaster::Impl {
                 // Only the suffix has not been referenced by this recording;
                 // other slots and the already-used prefix may still be in flight.
                 DestroyBuffer(candidate);
-                while(buffers.size()>slot){
-                    bufferPoolBytes-=buffers.back().allocationBytes;
-                    DestroyBuffer(buffers.back());buffers.pop_back();
-                }
+                ReleaseUnusedBuffers();
                 // Capacity growth is optional. Retry only the actual payload.
                 info.size=bytes;
                 allocationResult=allocate();

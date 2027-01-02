@@ -748,6 +748,18 @@ struct CombatSkillExecution::Impl final {
             const auto state=p.State(ref.id);ActorSkillActionSnapshot result;
             std::memcpy(result.primary.data(),state.base.data(),result.primary.size());
             result.conditions=state.current;
+            const auto& skills=p.registry.Kind(ref.id)==CombatActorKind::player?
+                p.registry.Player(ref.id).Skills():p.registry.Monster(ref.id).Skills();
+            result.active_skills.reserve(skills.Permanent().size()+skills.Timed().size());
+            const auto capture=[&](const auto& entries){
+                for(const auto& item:entries){
+                    if(item.tombstone){result.active_skills.emplace_back();continue;}
+                    const auto record=p.owner.FindSkill(item.id);
+                    const auto mutex=record?std::bit_cast<std::int32_t>(p.owner.ReadSkillWord(record+60u)):-1;
+                    result.active_skills.push_back({static_cast<std::uint32_t>(item.id),mutex});
+                }
+            };
+            capture(skills.Permanent());capture(skills.Timed());
             return result;
         }
         void ProcessSkillChain(std::uint32_t skill,ActorSkillActionSnapshot& target,
@@ -1359,6 +1371,11 @@ struct CombatSkillExecution::Impl final {
         std::uint32_t ReadWord(std::uint32_t address) override {return owner.ReadWord(address);}
         std::int32_t FloatToInt(float value) override {return Truncate32(value);}
         std::int32_t DispatchId(std::uint32_t target,std::int32_t id) override {
+            if(owner.snapshots.contains(target)){
+                // Native snapshot +0x110 removes matching entries; +0x114 is empty.
+                owner.Snapshot(target).RemoveSkill(static_cast<std::uint32_t>(id));
+                return 1;
+            }
             const auto ref=owner.ResolveActorAddress(target);
             if(!ref.id || ref.offset)throw std::invalid_argument("Combat skill removal list actor");
             auto lease=owner.registry.Retain(ref.id);
@@ -1570,16 +1587,22 @@ struct CombatSkillExecution::Impl final {
         std::uint32_t RandomNumber()override{return owner.RandomNumber();}
         std::uint32_t ReadWord(std::uint32_t a)override{return owner.ReadWord(a);}
         bool CheckCondition(std::uint32_t a,std::uint32_t mode)override{
-            const auto ref=owner.ResolveActorAddress(a);if(!ref.id || ref.offset!=340u)throw std::invalid_argument("foreign Combat9127 condition owner");
+            if(!owner.snapshots.contains(a&~(kAddressStride-1u))){
+                const auto ref=owner.ResolveActorAddress(a);if(!ref.id || ref.offset!=340u)throw std::invalid_argument("foreign Combat9127 condition owner");
+            }
             return CombatProbabilityCalculator::CheckTertiaryRandomCondition(a,mode,probability);
         }
         std::int32_t ApplyEvent(std::uint32_t target,std::uint32_t context,std::uint32_t action,std::uint32_t mode)override{
+            // Snapshot vtable +0x14c is native nullsub_96 (0x4b0330).
+            if(owner.snapshots.contains(target))return 0;
             PropertyRuntime events(owner);return static_cast<std::int32_t>(ActorManagerPropertyEvents::ImmunitySkill(target,context,action,mode,events));
         }
         std::int32_t ActorStat(std::uint32_t actor,std::uint32_t slot)override{
+            if(owner.snapshots.contains(actor)){StatTransfer transfer(owner);return transfer.GetStat(actor,slot);}
             const auto ref=owner.ResolveActorAddress(actor);if(!ref.id || ref.offset)throw std::invalid_argument("foreign Combat9127 target");return owner.CurrentStat(ref.id,slot);
         }
         std::int32_t AdjustStat(std::uint32_t actor,std::uint32_t slot,std::int32_t delta)override{
+            if(owner.snapshots.contains(actor)){StatTransfer transfer(owner);return transfer.AddStat(actor,slot,delta);}
             const auto ref=owner.ResolveActorAddress(actor);if(!ref.id || ref.offset)throw std::invalid_argument("foreign Combat9127 target");
             const auto sum=std::bit_cast<std::uint32_t>(owner.CurrentStat(ref.id,slot))+std::bit_cast<std::uint32_t>(delta);
             return owner.SetCurrentStat(ref.id,slot,std::bit_cast<std::int32_t>(sum));
@@ -1631,15 +1654,17 @@ struct CombatSkillExecution::Impl final {
             (void)CombatRandomConditionResponse::Trigger(skill,actor,runtime);
             return;
         }
-        if(callback==0x5813f0u){
+        if(callback==0x581210u || callback==0x5813f0u){
             // FUNCTION 9135 removes the listed skills from the caster, not the
             // recipient (which may be an AI preview snapshot). 9131 uses the recipient.
             SkillListCleanup runtime(*this);
-            (void)CombatEventListDispatch::ProcessSecond(skill,actor,runtime);
+            if(callback==0x581210u)(void)CombatEventListDispatch::Process(skill,target,runtime);
+            else (void)CombatEventListDispatch::ProcessSecond(skill,actor,runtime);
             return;
         }
         if(snapshots.contains(target&~(kAddressStride-1u))) {
-            if(callback==0x581430u || callback==0x57fd80u){
+            if(callback==0x5810b0u){RandomConditionResponse runtime(*this);(void)CombatRandomConditionResponse::Process(skill,context,target,runtime);return;}
+            if(callback==0x581430u || callback==0x581380u || callback==0x57fd80u){
                 CopiedSkills copy{*this};
                 CombatSnapshotBranches(copy).Process(callback,skill,actor,target);
                 return;
@@ -1674,7 +1699,6 @@ struct CombatSkillExecution::Impl final {
         if(callback==0x57fea0u){EventOutcome runtime(*this);(void)CombatEventOutcome::Process(skill,0u,0u,target,runtime);return;}
         if(callback==0x580590u){MultiEffect runtime(*this);(void)CombatEventOutcome::ProcessMultiEffect(0u,skill,actor,target,runtime);return;}
         if(callback==0x5810b0u){RandomConditionResponse runtime(*this);(void)CombatRandomConditionResponse::Process(skill,context,target,runtime);return;}
-        if(callback==0x581210u){SkillListCleanup runtime(*this);(void)CombatEventListDispatch::Process(skill,target,runtime);return;}
         if(callback==0x581250u){TargetEffect runtime(*this,skill,target,false);pal4::CombatEffectHandleAction::Process(skill,target,runtime);return;}
         if(callback==0x580550u){
             struct Indexed final:ICombatIndexedEffectsRuntime {

@@ -31,5 +31,5 @@ jobs:
     uses: ./.github/workflows/apple.yml
     with:
       port: macos
-      release_notes: "新增局域网游戏数据互传和存档自动同步，支持双音频 CPK 和旧版散文件。新增场景渲染缩放，界面保持原生分辨率；修复缩放截图裁切及异常中断后的音频暂存回收。请按本机芯片类型选择对应的安装包。"
+      release_notes: "修复战斗动作与模型回收、场景特技恢复、装备与锻冶属性显示、部分场景物件过暗及音效问题。改善菜单操作、显示缩放和存档同步。请按本机芯片类型选择安装包。"
       update_repo: ${{ github.repository == 'betesla/OpenPAL4' && 'betesla/OpenPAL4' || '' }}

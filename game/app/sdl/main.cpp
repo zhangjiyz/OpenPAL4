@@ -1,4 +1,5 @@
 #include "ui/game/dialog.h"
+#include "ui/game/save_warning.h"
 #include "core/effects/frame_deferred.h"
 #include "launch_options.h"
 #include "async_player_log.h"
@@ -39,7 +40,6 @@
 #include "ui/rmlui/rmlui_forge.h"
 #include "core/session/foundry_state.h"
 #include "../../ui/rmlui/rmlui_chapter_poetry.h"
-#include <SDL_mixer.h>
 #include "../../ui/rmlui/rmlui_save_point.h"
 #include "test_gob_pickup.h"
 #include "core/scene/scene_interaction.h"
@@ -95,8 +95,10 @@
 #include "sdl_global_state.h"
 #include "core/session/story_synchronizer.h"
 #include "media/audio/audio.h"
+#include "media/audio/mixer_levels.h"
 #include "media/audio/music_asset.h"
 #include "audio_bindings.h"
+#include "title_audio.h"
 #include "frame_platform.h"
 #include "graphics_context.h"
 #include "ui_frame_service.h"
@@ -118,6 +120,7 @@
 #include <RmlUi/Core.h>
 #include "../combat/combat_pointer_dispatch.h"
 #include "sdl_gamepad.h"
+#include "status_input.h"
 #ifdef __ANDROID__
 #include "android_gamepads.h"
 #endif
@@ -183,7 +186,7 @@
 #define PAL4_GAME_PANEL 1
 #include "core/session/android_party_debug.h"
 #endif
-#if defined(__ANDROID__) || defined(__APPLE__) || defined(PAL4_OHOS)
+#if defined(PAL4_GAME_PANEL) || defined(PAL4_OHOS)
 #include "story_auto_advance.h"
 #ifdef PAL4_ANDROID_DUAL_SCREEN
 #include "ports/android-ds/cpp/secondary_screen.h"
@@ -197,7 +200,7 @@ bool HarmonyStoryFastForward() noexcept;
 #endif
 }
 #endif
-#if defined(__ANDROID__) || defined(__APPLE__)
+#ifdef PAL4_GAME_PANEL
 namespace pal4::sdl_game {
 pal4::portable::PartyDebugActions TakePartyDebugActions() noexcept;
 bool TakeReturnToTitleRequest() noexcept;
@@ -477,9 +480,28 @@ int Run(const LaunchOptions& o,PlayerHost& host){
         BufferedPlayerDiagnostics diagnostics(h.snapshots,h.directory,h.trace,
             !host.LiveStatus() && !o.profile_frames && o.load_slot!=90);
 #endif
+        bool failureReported=false;
+        const auto reportFailure=[&](const char* message){
+            if(!failureReported)host.ReportRuntimeFailure(message);
+            failureReported=true;
+        };
+        struct SettingsUnavailable {};
+        const auto warnPlayer=[&](const char* message){
+            if(!o.hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"PAL4",message,window);
+        };
         try{
             host.PrepareSaveRoot(o.save_root,o.data.parent_path());
-            global=std::make_unique<ChapterSdlGlobalState>(o.save_root,h.trace);
+            try {
+                global=std::make_unique<ChapterSdlGlobalState>(o.save_root,h.trace);
+            } catch(const fs::filesystem_error& error) {
+                h.trace<<"settings read or backup failed code="<<error.code().value()<<std::endl;
+                throw SettingsUnavailable{};
+            }
+            if(const auto& backup=global->SettingsRecoveryBackup()){
+                const auto message="设置文件 pal4.set 已损坏，已备份为 "+backup->filename().string()+
+                    "，本次使用默认设置。游戏存档未改动。";
+                warnPlayer(message.c_str());
+            }
             global->BindHost(h);
             ChapterStorySynchronizer story_sync(global->Snapshot(),[&h]()->std::span<const std::int32_t>{
                 return h.game?std::span<const std::int32_t>(h.game_globals):std::span<const std::int32_t>{};
@@ -498,7 +520,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             bool settingsMenuOpen{};
             const auto displayOwner=settingsPlatform->SystemOwnsDisplay()
                 ?pal4::rmlui::DisplaySettingsOwnership::system:pal4::rmlui::DisplaySettingsOwnership::app;
-            auto playerSettings=pal4::rmlui::CreatePlayerSettingsView(vulkanPlatform->UiContext(),uiAssets,displayOwner);
+            std::unique_ptr<TitleAudio> menu_audio;
+            const auto titleClick=[&]{if(menu_audio)menu_audio->Click(o.data,h.trace);};
+            auto playerSettings=pal4::rmlui::CreatePlayerSettingsView(vulkanPlatform->UiContext(),uiAssets,displayOwner,titleClick);
             rmlViews.SetPictureUnlocked(std::bit_cast<std::int32_t>(h.global_settings->Word(0x28u))>0);
             RmlChapterUi ui(h,rmlViews);
             bool shopFoundryRequested{};
@@ -664,14 +688,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             std::string testQuizResultText;
             unsigned testTitleAfterQuizMoves{};
 #endif
-            std::unique_ptr<Mix_Chunk,decltype(&Mix_FreeChunk)> quizSound(nullptr,&Mix_FreeChunk);
-            int quizSoundChannel=-1;
-            std::unique_ptr<Media> media;std::unique_ptr<Audio> menu_audio;
-            const auto applyPlayerAudio=[](float music,float sound){
-                Mix_VolumeMusic(int(std::lround(music*MIX_MAX_VOLUME)));
-                Mix_Volume(-1,int(std::lround(sound*MIX_MAX_VOLUME)));
-            };
-            VulkanPlayerOptions playerOptions(h,applyPlayerAudio,settingsPlatform->ControllerDescription());
+            std::unique_ptr<Media> media;
+            VulkanPlayerOptions playerOptions(h,ApplyActiveMixerLevels,settingsPlatform->ControllerDescription());
             playerOptions.ConfigureRendering(renderPreferences,[&](pal4::vulkan::RenderPreferences requested){
 #ifdef __APPLE__
                 pal4::apple::SaveRendering(o.save_root,requested);
@@ -709,13 +727,14 @@ int Run(const LaunchOptions& o,PlayerHost& host){
 #endif
             bool stopStoryAfterGameOver{};
             const auto playMenuMusic=[&]{
+                try{menu_audio=std::make_unique<TitleAudio>(MakeAudioBindings(h));}
+                catch(const std::exception& e){h.trace<<"menu audio: "<<e.what()<<std::endl;menu_audio.reset();return;}
                 try{
                     MusicPlayback m;m.member="p01-1.mp3";m.loop=true;m.fade_in_seconds=3;
                     auto bytes=MusicLibrary{}.Read(o.data,m.member);
-                    menu_audio=std::make_unique<Audio>(MakeAudioBindings(h));
-                    menu_audio->PlayMusic(std::move(bytes),m);
+                    menu_audio->mixer.PlayMusic(std::move(bytes),m);
                 }
-                catch(const std::exception& e){h.trace<<"menu audio: "<<e.what()<<std::endl;menu_audio.reset();}
+                catch(const std::exception& e){h.trace<<"menu music: "<<e.what()<<std::endl;}
             };
             if(!o.continue_background)playMenuMusic();
             const auto leaveVulkanGameOver=[&]{
@@ -1124,26 +1143,80 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             };
             const auto reportDatabaseError=[&](const DatabaseRecordError& error){
                 h.trace<<"database request rejected: "<<error.what()<<std::endl;
-                if(!o.hidden){
-                    const auto message=std::string("无法读取 database.cpk 中的 Pal4db.db，请检查游戏数据或模组。\n")+error.what();
-                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"PAL4",message.c_str(),window);
+                warnPlayer("无法读取游戏数据库 database.cpk。请检查游戏数据是否完整，或停用相关模组后重试。");
+                if(!menu){
+                    StopGame(h);
+                    menu=createMenu();playMenuMusic();
                 }
-                if(!menu){menu=createMenu();playMenuMusic();}
+            };
+            // Once the old scene has retired, a late failure restoring an actor
+            // or scene must return to a usable slot picker, not exit the player.
+            const auto reopenLoadList=[&](std::int32_t slot,const char* message){
+                started=false;retainedSceneFrame=false;loading.reset();
+                menu=createMenu();menu->MoveSelection(0);playMenuMusic();
+                try{
+                    openTitleLoadList(slot);
+                    rmlViews.ShowLoadFailure(message);
+                }catch(const std::exception&){
+                    h.trace<<"title load warning unavailable slot="<<slot<<std::endl;
+                    if(!o.hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"PAL4",message,window);
+                }
+            };
+            const auto loadSelectedSlot=[&](std::int32_t slot,bool startup=false){
+                bool restored=false;
+                const auto rejectLoad=[&](const std::exception& error,const char* message){
+                    h.trace<<"save load failed slot="<<slot<<" stage="<<(restored?"media":"load")
+                           <<" error="<<error.what()<<std::endl;
+                    // LoadChapterSave retires a partial session itself.
+                    if(restored)StopGame(h);
+                    reopenLoadList(slot,message);
+                };
+                try{
+                    LoadChapterSave(h,o.save_root,slot);
+                    restored=true;
+                    if(startup)seedTestSession();
+                    media=createMedia();
+                    started=true;
+                    return true;
+                }catch(const SaveValidationError& error){
+                    rejectLoad(error,SaveIssueWarning(error.issue));
+                }catch(const DatabaseRecordError& error){
+                    rejectLoad(error,kDatabaseUnavailable);
+                }catch(const std::exception& error){
+                    rejectLoad(error,restored?"游戏媒体初始化失败，请重试。":kSaveInvalidData);
+                }
+                return false;
             };
             try{
                 if(o.continue_background){
                     menu.reset();
+                    const auto rejectResume=[&](const std::exception& error,const char* message){
+                        h.trace<<"background resume failed: "<<error.what()<<std::endl;
+                        StopGame(h);
+                        reopenLoadList(0,message);
+                        if(o.hidden)result=5;
+                    };
                     try {
                         h.recovery->Load(h,o.save_root);
                         media=createMedia();started=true;
+                    } catch(const DatabaseRecordError& error) {
+                        rejectResume(error,kDatabaseUnavailable);
+                    } catch(const SaveValidationError& error) {
+                        rejectResume(error,SaveIssueWarning(error.issue));
                     } catch(const std::exception& error) {
-                        h.trace<<"background resume failed: "<<error.what()<<std::endl;
-                        StopGame(h);menu=createMenu();menu->MoveSelection(0);playMenuMusic();
-                        if(o.hidden)result=5;
+                        rejectResume(error,"后台进度恢复失败。请尝试读取手动存档或恢复备份。");
                     }
                 }
                 else if(o.start){menu_audio.reset();menu.reset();BeginNewGame(h);seedTestSession();media=createMedia();started=true;}
-                else if(o.load_slot>=0){menu_audio.reset();menu.reset();LoadChapterSave(h,o.save_root,o.load_slot);seedTestSession();media=createMedia();started=true;
+                else if(o.load_slot>=0){
+                    menu_audio.reset();menu.reset();
+                    // Unattended fixture failures must still fail the test,
+                    // not wait indefinitely at an interactive warning.
+                    if(o.hidden){
+                        LoadChapterSave(h,o.save_root,o.load_slot);seedTestSession();media=createMedia();started=true;
+                    }else (void)loadSelectedSlot(o.load_slot,true);
+                }
+                if(started && o.load_slot>=0 && !o.start && !o.continue_background){
                     if(o.test_loaded_story>=0 && h.game_globals[0]!=o.test_loaded_story)
                         throw std::logic_error("test checkpoint does not match the required story node");
                     if(o.test_m01_dragon_grass){
@@ -1716,6 +1789,10 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             [&](std::int32_t magic){return rmlCombatFactory && rmlCombatFactory->SupportsSceneMagic(magic);},
                             [&](std::int32_t magic,unsigned caster,unsigned selected){
                                 return rmlCombatFactory && rmlCombatFactory->ApplySceneMagic(magic,caster,selected);
+                            },
+                            [&](std::uint32_t key,unsigned caster,std::optional<unsigned> target){
+                                return rmlCombatFactory?rmlCombatFactory->SceneStunt(key,caster,target):
+                                    pal4::portable::SceneStuntResult::unavailable;
                             }});
                     rmlSystemViews=views.get();
                     rmlSystemViews->SetWorldBackground([&](float elapsed) {
@@ -1723,7 +1800,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     });
                     rmlSystemViews->EnableStorageLoad();
                     rmlSystemViews->EnableStorageSave();
-                    rmlSystemViews->SetOptionsAudio(applyPlayerAudio);
+                    rmlSystemViews->SetOptionsAudio(ApplyActiveMixerLevels);
                     rmlSystem=std::make_unique<ChapterSystemStateOwner>(h,std::move(views),[&]{return presenter.LatestSceneRgba();});
                 }
                 if(started && !rmlHelpState && h.application_states && h.game_services && h.settings_store){
@@ -2426,7 +2503,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 rmlStore.Sync();
                 rmlQuest.Sync();
                 const auto statusVisible=[&]{return h.status_windows &&
-                    (h.status_windows->Visible(1) || h.status_windows->Visible(2));};
+                    (h.status_windows->Visible(1) || h.status_windows->Visible(2) || h.status_windows->Visible(3));};
                 bool statusModalInput=statusVisible();
 #if defined(__ANDROID__) || defined(__APPLE__)
                 bool manualCombatInput=false;
@@ -2662,6 +2739,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     std::optional<TouchControlPoint> assistedButton;
                     if(event.type==SDL_FINGERDOWN){
                         configureTouch();
+                        if(started && statusVisible() && HandleStatusConfirm(*h.status_windows,event)){
+                            statusModalInput=true;
+                            h.confirm_pending=false;
+                            h.confirm_suppressed=true;
+                            continue;
+                        }
                         const auto& layout=touchControls.Layout();
                         if(touchControls.Mode()==TouchControlMode::field && std::isfinite(event.tfinger.x) && std::isfinite(event.tfinger.y)){
                             const auto point=SdlCombatPointerCommandDispatchHook::MapPointerToResponsiveCanvas(
@@ -2697,9 +2780,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                         statusModalInput=true;
                         auto& status=*h.status_windows;
                         if(event.type==SDL_KEYDOWN || event.type==SDL_KEYUP){
-                            if(event.key.keysym.scancode==SDL_SCANCODE_RETURN && !event.key.repeat){
-                                if(event.type==SDL_KEYDOWN)status.KeyDown(28);
-                                else status.KeyUp(28);
+                            if(HandleStatusConfirm(status,event)){
                                 h.confirm_pending=false;
                                 h.confirm_suppressed=true;
                             }
@@ -3267,12 +3348,20 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 }
                 if(rmlSystem && rmlSystem->Active())if(const auto slot=rmlSystemViews->TakeLoadRequest()){
                     // Validate the entire saved snapshot before retiring the live session.
-                    const auto database=ReadGameplayDatabasePackage(h.game_data);
-                    const auto playerData=ReadOriginalPlayerData(database);
                     try {
+                        const auto database=ReadGameplayDatabasePackage(h.game_data);
+                        const auto playerData=ReadOriginalPlayerData(database);
                         (void)ReadGameSaveSnapshot(o.save_root,*slot,database.properties,playerData.equipment);
+                    } catch(const SaveValidationError& error) {
+                        h.trace<<"System load rejected slot="<<*slot<<" error="<<error.what()<<std::endl;
+                        rmlSystemViews->ShowSaveWarning(SaveIssueWarning(error.issue));
+                        continue;
+                    } catch(const DatabaseRecordError& error) {
+                        h.trace<<"System load database error: "<<error.what()<<std::endl;
+                        rmlSystemViews->ShowSaveWarning(kDatabaseUnavailable);
+                        continue;
                     } catch(const std::exception& error) {
-                        // Only preflight is recoverable: the current session still owns all its views.
+                        // Validation failed before teardown: keep this game playable.
                         h.trace<<"System load rejected slot="<<*slot<<" error="<<error.what()<<std::endl;
                         rmlSystemViews->ShowLoadFailure();
                         continue;
@@ -3283,7 +3372,8 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     if(systemBackground)systemBackground->CloseEquipmentPreview();
                     if(rmlPoetry)rmlPoetry->Close();rmlPoetry.reset();
                     closeShopFoundry();StopGame(h);rmlCombatBootstrap.reset();rmlCombatFactory.reset();vulkanGameOver.reset();media.reset();
-                    LoadChapterSave(h,o.save_root,*slot);media=createMedia();retainedSceneFrame=false;
+                    retainedSceneFrame=false;
+                    if(!loadSelectedSlot(*slot)){previous=report=Ticks();continue;}
                     h.trace<<"System loaded slot="<<*slot<<std::endl;
                     if(o.test_system_load){if(*slot!=o.load_slot)throw std::runtime_error("test System loaded an unexpected slot");testSystemLoadDone=true;}
                     previous=report=Ticks();
@@ -4370,6 +4460,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                                 running=false;
                             }
                             else if(*action==MainMenuAction::settings){
+                                titleClick();
                                 const auto current=settingsPlatform->Current();
                                 playerSettings->Configure(settingsPlatform->Monitors(),playerOptions.Read());
                                 menu->SuspendUi();
@@ -4399,21 +4490,25 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                                 services.completion_flag=[&](unsigned offset,unsigned value){if(offset<0x1c || offset>0x24 || (offset-0x1c)%4)throw std::logic_error("quiz settings offset");h.settings.pal_test_results[(offset-0x1c)/4]=value;};
                                 services.save_settings=[&]{h.settings_store->Save(h.settings);};
                                 services.sound=[&](std::string_view name,bool){
-                                    const auto bytes=h.ReadSound("gamedata\\PALSound\\"+std::string(name));
-                                    if(bytes.empty())throw std::runtime_error("quiz sound missing");
-                                    if(quizSoundChannel>=0)Mix_HaltChannel(quizSoundChannel);
-                                    quizSound.reset();
-                                    auto* source=SDL_RWFromConstMem(bytes.data(),int(bytes.size()));if(!source)throw std::runtime_error(SDL_GetError());
-                                    quizSound.reset(Mix_LoadWAV_RW(source,1));if(!quizSound)throw std::runtime_error(Mix_GetError());
-                                    quizSoundChannel=Mix_PlayChannel(-1,quizSound.get(),0);if(quizSoundChannel<0)throw std::runtime_error(Mix_GetError());
+                                    if(!menu_audio)return;
+                                    try{menu_audio->PlayQuiz(h.ReadSound("gamedata\\PALSound\\"+std::string(name)));}
+                                    catch(const std::exception& e){h.trace<<"quiz sound unavailable: "<<e.what()<<std::endl;}
                                 };
-                                services.result=[&](std::string_view text,float,float,unsigned,unsigned){
+                                services.result=[&](std::string_view text,float x,float y,unsigned mode,unsigned){
 #ifdef _WIN32
                                     if(o.test_quiz_input)testQuizResultText=text;
 #endif
                                     if(!quizResult){quizResult=pal4::rmlui::CreatePromptView(vulkanPlatform->UiContext(),uiAssets,uiReader,PromptKind::common,[&]{return ++quizPromptOrder;});
                                         quizResult->BindInput([&](bool key,std::uint32_t value){if((key && (value==1 || value==28)) || (!key && value==std::uint32_t(PromptControl::ok)))quizResult->SetPresented(false);});}
-                                    quizResult->SetText(text);quizResult->SetPresented(true);return 1u;
+                                    // CommonDialog.rml contains all three controls. The original
+                                    // quiz requests only OK (4) for both pass and fail.
+                                    quizResult->SetText(text);
+                                    LayoutGamePrompt(*quizResult,{x,y});
+                                    quizResult->SetVisible(PromptControl::ok,(mode&4u)!=0);
+                                    quizResult->SetVisible(PromptControl::yes,(mode&1u)!=0);
+                                    quizResult->SetVisible(PromptControl::no,(mode&2u)!=0);
+                                    quizResult->SetPresented(true);
+                                    return 1u;
                                 };
                                 services.tutorial=[&](unsigned id){if(quizTutorial->ShowFromUi(id)){const auto v=quizTutorial->View();quizTutorialView->Prepare(v,PrepareTutorialPresentation(*quizTutorialAssets,v.source));}};
                                 auto next=std::make_unique<pal4::sdl_game::RmlTitleQuiz>(std::move(view),quizDatabase->quiz_questions,quizDatabase->game_strings,std::move(services));
@@ -4440,35 +4535,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                             if(titleLoadInputDriver)observedTitleLoadSlot=request->slot;
                             menu_audio.reset();menu.reset();
                             logoPresentation.reset();
-                            // LoadChapterSave validates the whole archive and retires a
-                            // partially restored session itself. Only media setup can
-                            // fail after it hands a live session back to the title.
-                            bool restored=false;
-                            const auto rejectLoad=[&](const std::exception& error,const char* message){
-                                h.trace<<"save load failed slot="<<request->slot
-                                       <<" stage="<<(restored?"media":"load")<<" error="<<error.what()<<std::endl;
-                                if(restored)StopGame(h);
-                                loading.reset();
-                                menu=createMenu();
-                                playMenuMusic();
-                                try{
-                                    openTitleLoadList(request->slot);
-                                    rmlViews.ShowLoadFailure(message);
-                                }catch(const std::exception&){
-                                    h.trace<<"title load warning unavailable slot="<<request->slot<<std::endl;
-                                    if(!o.hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"PAL4",message,window);
-                                }
-                            };
-                            try{
-                                LoadChapterSave(h,o.save_root,request->slot);
-                                restored=true;
-                                media=createMedia();
-                                started=true;
-                            }catch(const DatabaseRecordError& error){
-                                rejectLoad(error,"无法读取游戏数据库，请检查游戏数据或模组。");
-                            }catch(const std::exception& error){
-                                rejectLoad(error,restored?"游戏媒体初始化失败，请重试。":"读档失败，请重试或选择其他存档。");
-                            }
+                            (void)loadSelectedSlot(request->slot);
                         }
                     }
                 }else if(started){
@@ -4885,12 +4952,12 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                 }
                 else if(movieGallery){
                     if(media && media->PlayingMovie()){
-                        if(!titleMovieAudioPaused){if(menu_audio)menu_audio->PauseMusic(true);titleMovieAudioPaused=true;}
+                        if(!titleMovieAudioPaused){if(menu_audio)menu_audio->mixer.PauseMusic(true);titleMovieAudioPaused=true;}
                         media->Poll();
                         if(media->PlayingMovie()){presenter.BeginFrame();media->DrawMovie(presenter.RenderWidth(),presenter.RenderHeight());}
                     }
                     if(!media || !media->PlayingMovie()){
-                        if(titleMovieAudioPaused){if(menu_audio)menu_audio->PauseMusic(false);titleMovieAudioPaused=false;}
+                        if(titleMovieAudioPaused){if(menu_audio)menu_audio->mixer.PauseMusic(false);titleMovieAudioPaused=false;}
                         if(movieGallery->AwaitingPlayback())movieGallery->ResumeAfterPlayback();
                         if(!movieGallery->Visible()){movieGallery.reset();media.reset();menu->ResumeUi();}
                         logoPresentation->PrepareFrame();presenter.BeginFrame();menu->DrawBackground(dt);if(movieGallery)uiFrames.Draw([&]{movieGallery->Draw(dt);});
@@ -5110,6 +5177,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     live.quiz_visible=bool(quiz);
                     live.tutorial_visible=quizTutorial && quizTutorial->Visible();
                     live.result_visible=quizResult && quizResult->Presented();
+                    if(live.result_visible)
+                        live.result_ok_only=quizResult->Visible(PromptControl::ok) &&
+                            !quizResult->Visible(PromptControl::yes) && !quizResult->Visible(PromptControl::no);
                     live.result_text=testQuizResultText;live.settings=h.settings;
                     if(quiz){
                         const auto snapshot=quiz->Snapshot();
@@ -5554,8 +5624,15 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     SDL_Delay(10);
                     previous=Ticks();
                     continue;
+                }catch(const DatabaseRecordError& error){
+                    // A required resource vanished outside a retryable menu
+                    // action. Retire normally rather than faulting every frame.
+                    h.trace<<"required game database unavailable: "<<error.what()<<std::endl;
+                    warnPlayer("无法继续读取 database.cpk。请检查游戏数据或模组后重新启动游戏。");
+                    if(o.hidden)result=5;
+                    running=false;
                 }catch(const std::exception& error){
-                    host.ReportRuntimeFailure(error.what());
+                    reportFailure(error.what());
                     h.trace<<"first_runtime_failure="<<error.what()<<std::endl;
                     std::ofstream first_error(o.logs/"first-runtime-error.txt",std::ios::trunc);
                     first_error<<error.what()<<std::endl;
@@ -5563,7 +5640,7 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     close_combat_after_failure();
                     throw;
                 }catch(...){
-                    host.ReportRuntimeFailure("non-standard exception");
+                    reportFailure("non-standard exception");
                     h.trace<<"first_runtime_failure=non-standard exception"<<std::endl;
                     std::ofstream first_error(o.logs/"first-runtime-error.txt",std::ios::trunc);
                     first_error<<"non-standard exception"<<std::endl;
@@ -5571,7 +5648,9 @@ int Run(const LaunchOptions& o,PlayerHost& host){
                     throw;
                 }
             }
-            if(!host.LiveStatus() && !profile::recorder.enabled.load(std::memory_order_relaxed))
+            // A story stop captures its last frame between periodic status updates.
+            // Publish the matching state before saving or tearing down the scene.
+            if((!host.LiveStatus() || testStoryTargetSeen) && !profile::recorder.enabled.load(std::memory_order_relaxed))
                 Report(playerLog,h,started,fps,0,presenter.RenderWidth(),presenter.RenderHeight(),
                        sceneSamples,media && media->PlayingMovie(),{},{});
             if(combat_test && !combat_test->Done() && (!testObjectRouteCombat || combat_test->SawCombat())){
@@ -5708,8 +5787,6 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             h.present_loading={};loading.reset();
             about.reset();
             quiz.reset();
-            if(quizSoundChannel>=0)Mix_HaltChannel(quizSoundChannel);
-            quizSound.reset();
             cast.reset();
             menu.reset();menu_audio.reset();
             logoPresentation.reset();
@@ -5723,7 +5800,11 @@ int Run(const LaunchOptions& o,PlayerHost& host){
             closeShopFoundry();StopGame(h);
             rmlCombatBootstrap.reset();rmlCombatFactory.reset();vulkanGameOver.reset();
             media.reset();
+        }catch(const SettingsUnavailable&){
+            warnPlayer("无法读取或备份游戏设置。请检查存储权限和可用空间后重试，原文件未覆盖。");
+            if(o.hidden)result=5;
         }catch(const std::exception& e){
+            reportFailure(e.what());
             h.trace<<"fatal="<<e.what()<<std::endl;std::cerr<<e.what()<<'\n';result=4;
             if(o.test_combat_inputs){std::ofstream out(o.logs/"combat-inputs.jsonl",std::ios::app);
                 out<<"{\"observation\":\"runtime_exception\",\"error\":"<<std::quoted(e.what())<<"}\n";}

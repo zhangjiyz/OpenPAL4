@@ -27,7 +27,7 @@ struct PlayerSceneScripts::Impl final:pal4::IScriptPlayerActionsRuntime,pal4::IS
         Require(p.Prepared()&&!scene.description.world.empty()&&!scene.description.scene.empty()&&geometry.bind&&geometry.registered,
                 "player scene scripts require real arena, roster and geometry owners");
         try{players.VisitActive([&](std::uint32_t index){Select(index);(void)Enter();});}
-        catch(...){Close();throw;}
+        catch(...){Rollback();throw;}
     }
     std::uint32_t Index(std::uint32_t identity)const{
         const auto i=players.FindActorIdentity(identity);Require(i.has_value(),"foreign player scene identity");return *i;
@@ -123,6 +123,34 @@ struct PlayerSceneScripts::Impl final:pal4::IScriptPlayerActionsRuntime,pal4::IS
         default:throw std::logic_error("player script scene operation requires its actual platform owner");
         }
     }
+    void ForgetScene(std::uint32_t i) noexcept {
+        auto& slot=players.slots_[i];
+        slot.active=false;slot.world.clear();slot.scene.clear();
+        players.resource_entered_[i]=false;touched[i]=false;
+    }
+    void Rollback() noexcept {
+        // Only for failed construction or terminal teardown. Replaying
+        // ScriptOnRemove would prepare the model again and disable a camera
+        // even when its activation failed. Retire only acquired borrows;
+        // a second graphics error must not skip CPU detach or hide the first.
+        if(closed)return;
+        const auto attempt=[](auto cleanup) noexcept {
+            try{cleanup();}catch(...){/* Preserve the exception already in flight. */}
+        };
+        const bool live=!players.GraphicsSuspended();
+        for(std::uint32_t i=0;i<touched.size();++i)if(touched[i]){
+            attempt([&]{RemoveCollision(i);});
+            auto& slot=players.slots_[i];
+            slot.script_collision_attached=false;
+            if(live)attempt([&]{players.LeaveResource(i);});
+            slot.active=false;
+            if(live)attempt([&]{actions.CleanupTaskWeaponEffects(i);});
+            attempt([&]{walks.ClearSceneProperties(i);});
+            if(live)attempt([&]{if(geometry.registered(i))geometry.bind(i,false);});
+            ForgetScene(i);
+        }
+        closed=true;
+    }
     void Close(){
         if(closed)return;
         Require(!busy,"cannot close dispatching player scene scripts");
@@ -145,20 +173,23 @@ struct PlayerSceneScripts::Impl final:pal4::IScriptPlayerActionsRuntime,pal4::IS
                     Require(!effect,"retired player weapon cleanup is not bound");
             }
             for(std::uint32_t i=0;i<4;++i)if(touched[i]){
-                walks.ClearSceneProperties(i);auto& slot=players.slots_[i];
-                slot.active=false;slot.world.clear();slot.scene.clear();
-                players.resource_entered_[i]=false;touched[i]=false;
+                walks.ClearSceneProperties(i);
+                ForgetScene(i);
             }
             closed=true;return;
         }
         for(std::uint32_t i=0;i<4;++i)if(touched[i]){(void)ScriptOnRemove(world,players.ActorIdentity(i));touched[i]=false;}
         closed=true;
     }
-    ~Impl(){try{Close();}catch(...){std::terminate();}}
+    ~Impl(){
+        if(std::uncaught_exceptions()){Rollback();return;}
+        try{Close();}catch(...){std::terminate();}
+    }
 };
 PlayerSceneScripts::PlayerSceneScripts(PlayerRoster& p,PlayerActions& a,PlayerWalks& w,const ArenaResources& arena,PlayerSceneGeometry g)
     :impl_(std::make_unique<Impl>(p,a,w,arena,std::move(g))){}
 PlayerSceneScripts::~PlayerSceneScripts()=default;
+void PlayerSceneScripts::Abandon() noexcept {impl_->Rollback();}
 bool PlayerSceneScripts::SetVisible(std::int32_t index,bool visible){
     auto& s=*impl_;Require(!s.closed&&!s.busy,"retired or dispatching player scene scripts");s.players.RequireGraphicsRunning();
     s.busy=true;struct Guard{bool& busy;~Guard(){busy=false;}} guard{s.busy};++s.calls;

@@ -1,10 +1,6 @@
-name: Switch release
+name: Switch legacy OTA repair
 
 on:
-  workflow_run:
-    workflows: [Switch VK]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       run_id:
@@ -29,7 +25,11 @@ jobs:
     permissions:
       actions: read
       contents: write
-    runs-on: ubuntu-24.04
+    # An ordinary hosted runner can test contracts, but has no HOME toolchain.
+    runs-on: ${{ vars.SWITCH_HOME_RUNNER || 'ubuntu-24.04' }}
+    defaults:
+      run:
+        shell: bash
     environment: cnb-production
     timeout-minutes: 60
     steps:
@@ -39,22 +39,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check release contracts
-        run: python3 -B -m unittest discover -s tools/ci -p 'test_*.py'
-      - name: Detect CNB publishing credentials
+        run: |
+          python -B -m unittest discover -s tools/ci -p 'test_*.py'
+          python -B -m unittest discover -s tools/switch_home -p 'test_*.py'
+      - name: Check for a trusted HOME publishing runner
         id: credentials
         env:
+          HOME_RUNNER: ${{ vars.SWITCH_HOME_RUNNER }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
         run: |
-          if [[ -n "$CNB_TOKEN" ]]; then
+          if [[ -n "$CNB_TOKEN" && -n "$HOME_RUNNER" ]]; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             echo '::notice::Build verified only. Publish from the public checkout using tools/ci/switch_release.py and this Switch VK run ID.'
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
           fi
-      - name: Publish CNB and GitHub attachments, then advance updates/switch.json
+      - name: Build HOME NSP, verify both packages on both hosts, then advance updates/switch.json
         if: steps.credentials.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
-        run: python3 -B tools/ci/switch_release.py "$RUN_ID"
+        run: python -B tools/ci/switch_release.py "$RUN_ID"

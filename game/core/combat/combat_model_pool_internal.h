@@ -163,6 +163,7 @@ struct CombatModelPool::Impl final : IActorManagerModelPoolRuntime {
     std::uint32_t ExtractCached(std::size_t i) override{
         outgoing=std::move(cache.at(i));cache.erase(cache.begin()+i);return outgoing->token;
     }
+    static std::optional<std::vector<std::uint8_t>> ReadAnimationMember(ArenaSource& source,std::string_view member);
     std::uint32_t CreateModel(std::string_view value) override{
         if(!next)throw std::overflow_error("Combat model token space exhausted");
         auto child=std::make_unique<Child>();child->token=next++;child->name=value;
@@ -190,10 +191,7 @@ struct CombatModelPool::Impl final : IActorManagerModelPoolRuntime {
             };
         }
         child->playback=std::make_unique<ActorPlayback>(child->actor,child->name,[s=source](std::string_view member){
-            const auto separator=member.find_last_of("/\\");
-            if(separator==member.npos || !separator || separator+1==member.size())
-                throw std::invalid_argument("invalid Combat model member");
-            return s->ReadObjectMember("gamedata\\PALActor\\"+std::string(member.substr(0,separator))+"\\",member.substr(separator+1));
+            return ReadAnimationMember(*s,member);
         },ActorMessageCallback{},false,ActorClipLoader{},std::move(consumers.animation));
         outgoing=std::move(child);return outgoing->token;
     }

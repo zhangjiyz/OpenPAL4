@@ -53,6 +53,55 @@ struct StringAllocationHost:IScriptServices {
         return {true,false};
     }
 };
+void CheckStringFailureContext() {
+    auto module=std::make_shared<CsbModule>();
+    CsbFunction call;call.name="Main";call.result.token=69;call.stack_slots=1;
+    call.instructions={{0,0,2,8,123456789u}, // corrupt argument, not a string
+                       {8,8,97,8,static_cast<std::uint32_t>(-154)},{16,16,13,6,0}};
+    module->functions.push_back(std::move(call));
+    ScriptGlobals globals{};
+    StringAllocationHost host;
+    CsbExecution execution(module,"Main",globals,host);
+    Check(execution.Execute()==ScriptState::failed && !host.calls);
+    const auto& error=execution.Error();
+    Check(error.find("instruction 1: legacy string reference required")!=std::string::npos &&
+          error.find("opcode=97 service=154 prior_opcode=2 cell=number")!=std::string::npos &&
+          error.find("123456789")==std::string::npos,"CSB type failure must identify the operation without argument data");
+}
+void CheckQ01OpeningStrings(std::shared_ptr<const CsbModule> module) {
+    struct Host final : IScriptServices {
+        ScriptImmediateState immediate;
+        unsigned wj_calls{}, dialogue_calls{};
+        std::uint32_t ImmediateMode() const override { return immediate.Current(); }
+        ScriptResponse Invoke(const ScriptCall& call) override {
+            if (call.system_id == 55) immediate.Begin();
+            else if (call.system_id == 56) immediate.End();
+            if (call.system_id == 133) {
+                if (call.arguments == std::vector<ScriptValue>{std::string("WJ001"), std::int32_t{1}})
+                    ++wj_calls;
+                return {std::int32_t{1}, false};
+            }
+            if (call.system_id == 240) {
+                Check(call.arguments.size() == 2 &&
+                      std::holds_alternative<std::string>(call.arguments[0]) &&
+                      std::holds_alternative<std::string>(call.arguments[1]),
+                      "Q01 dialogue arguments are not strings");
+                ++dialogue_calls;
+            }
+            if (call.system_id == 287 || call.system_id == 288) return {std::int32_t{1}, false};
+            return {};
+        }
+    } host;
+    ScriptGlobals globals{}; globals[0] = 10100;
+    CsbExecution execution(module, "func2001", globals, host, DecodeGbk);
+    for (unsigned step = 0; step < 1000 && host.dialogue_calls < 2; ++step) {
+        const auto state = execution.Execute(100000, ScriptRunMode::original_steps);
+        if (state == ScriptState::failed) throw std::runtime_error(execution.Error());
+        if (state == ScriptState::finished) break;
+    }
+    Check(host.wj_calls >= 2 && host.dialogue_calls >= 2,
+          "Q01 opening did not pass both WJ001 calls and original dialogue");
+}
 void CheckIntegerConversionOpcode(std::uint8_t opcode,std::uint32_t input,std::int32_t expected) {
     auto module=std::make_shared<CsbModule>();CsbFunction function;
     function.name="Main";function.result.token=69;
@@ -115,28 +164,35 @@ void CheckQ06Distance(float scale,std::optional<float> expected) {
 }
 void CheckQ06Walk(std::shared_ptr<const CsbModule> module) {
     struct Host final:IScriptServices {
-        // A 3,-4 displacement from Q06's center must become 33,-44 after walking.
-        static constexpr float X(){return std::bit_cast<float>(0x466b9c06u);}
-        static constexpr float Z(){return std::bit_cast<float>(0xc5c18661u);}
+        // A 3,-4 displacement from each origin must become 33,-44 after walking.
+        float x{},z{};
         std::vector<int> calls;
         ScriptResponse Invoke(const ScriptCall& call) override {
             calls.push_back(call.system_id);
-            if(call.system_id==191)return {X()+3.f,false};
-            if(call.system_id==193)return {Z()-4.f,false};
+            if(call.system_id==191)return {x+3.f,false};
+            if(call.system_id==193)return {z-4.f,false};
             if(call.system_id==259) {
-                Check(call.arguments==std::vector<ScriptValue>{X()+33.f,283.f,Z()-44.f,true},
+                Check(call.arguments==std::vector<ScriptValue>{x+33.f,283.f,z-44.f,true},
                     "unexpected Q06 walk target");
                 return {{},true};
             }
             return {};
         }
-    } host;
-    ScriptGlobals globals{};globals[0]=71400;
-    CsbExecution execution(module,"func7002",globals,host,DecodeGbk);
-    Check(execution.Execute()==ScriptState::suspended && execution.PauseReason()==ScriptPause::service &&
-          host.calls==std::vector<int>{74,55,191,193,56,259},"Q06 did not reach walk service");
-    Check(execution.Execute()==ScriptState::finished && host.calls==std::vector<int>{74,55,191,193,56,259,75},
-          "Q06 did not unlock player after walk");
+    };
+    const auto walk=[&](const char* function,int story,unsigned x,unsigned z) {
+        Host host;
+        host.x=std::bit_cast<float>(x);host.z=std::bit_cast<float>(z);
+        ScriptGlobals globals{};globals[0]=story;
+        CsbExecution execution(module,function,globals,host,DecodeGbk);
+        Check(execution.Execute()==ScriptState::suspended && execution.PauseReason()==ScriptPause::service &&
+              host.calls==std::vector<int>{74,55,191,193,56,259},"Q06 did not reach walk service");
+        Check(execution.Execute()==ScriptState::finished && host.calls==std::vector<int>{74,55,191,193,56,259,75},
+              "Q06 did not unlock player after walk");
+    };
+    walk("func7002",71400,0x466b9c06u,0xc5c18661u);
+    // Both Q06Q and Q06QY can reach instruction 15 (opcode 105).
+    for(int story:{70400,71400,80600})walk("func7003",story,0x466f30a5u,0xc5a1a5eeu);
+    walk("func7004",71400,0x467612edu,0xc5aac517u);
 }
 void CheckM11IntToFloat(std::int32_t input,std::uint32_t expected_bits) {
     auto module=std::make_shared<CsbModule>();
@@ -269,10 +325,15 @@ void CheckModuleInitialization() {
 }
 int main(int argc,char** argv){
     try {
+        if(argc==3 && std::string_view(argv[2])=="--q01-opening") {
+            std::ifstream input(argv[1],std::ios::binary);PackageReader package(input);
+            CheckQ01OpeningStrings(std::make_shared<const CsbModule>(ReadCsb(package.Read("Q01.csb"))));
+            std::cout<<"original Q01 opening string calls passed at story 10100\n";return 0;
+        }
         if(argc==3 && std::string_view(argv[2])=="--q06-walk") {
             std::ifstream input(argv[1],std::ios::binary);PackageReader package(input);
             CheckQ06Walk(std::make_shared<const CsbModule>(ReadCsb(package.Read("Q06.csb"))));
-            std::cout<<"original Q06 func7002 walk passed at story 71400\n";return 0;
+            std::cout<<"original Q06 func7002/7003/7004 walks passed (70400/71400/80600)\n";return 0;
         }
         if(argc==3 && std::string_view(argv[2])=="--q04-init") {
             std::ifstream input(argv[1],std::ios::binary);PackageReader package(input);
@@ -355,6 +416,7 @@ int main(int argc,char** argv){
         CheckQ06Distance(0.f,std::nullopt);
         CheckQ06Distance(-0.f,std::bit_cast<float>(0x7f800000u));
         CheckStringConcatOperandOrder();
+        CheckStringFailureContext();
         CheckDoubleCameraPitchExpression(29.5f,22.5f);
         CheckDoubleCameraPitchExpression(3.25f,-3.75f);
         CheckIndexedJumpOpcode(0u,111);

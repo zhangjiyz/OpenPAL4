@@ -525,7 +525,7 @@ bool PlayerEquipment::OwnsRoster(const PlayerRoster& players) const noexcept {
 }
 std::array<std::array<std::uint32_t,6>,4>
 PlayerEquipment::ParseSavedSlotTexts(
-    const std::array<std::array<std::string,6>,4>& text) const {
+    const std::array<std::array<std::string,6>,4>& text) {
     std::array<std::array<std::uint32_t,6>,4> staged{};
     for (std::size_t player = 0u; player < staged.size(); ++player) {
         InventoryItemSlotsState slots{};

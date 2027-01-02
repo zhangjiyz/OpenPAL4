@@ -11,7 +11,7 @@ ChapterCombatRosterRetirement::ChapterCombatRosterRetirement(CombatStartOwner& s
 ChapterCombatRosterRetirement::ChapterCombatRosterRetirement(CombatStartOwner& start,
     CombatActorStartFactory& factory,CombatActorEffectOwner& effects)
     :ChapterCombatRosterRetirement(start,[&factory,&effects](std::uint32_t actor){
-        const auto image=factory.Motion().RetirementImage(actor);
+        const auto image=factory.Motion().RegisteredImage(actor);
         return CombatRetirementEffectOwner{image,&effects.Cleanup(actor,image)};
     },effects){}
 }

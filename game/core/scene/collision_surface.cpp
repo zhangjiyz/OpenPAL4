@@ -17,7 +17,9 @@ struct FaceTrace final:pal4::ID3dTriangleTraceRuntime {
     }
     std::uint32_t Intersect(const pal4::D3dTriangleEdgeProbe& probe,pal4::D3dTriangleFaceState& face,std::uint32_t offset,pal4::D3dTriangleVector2& point) override {
         const auto path=std::bit_cast<pal4::D3dLine2State>(probe);pal4::D3dLine2State edge{};std::memcpy(&edge,reinterpret_cast<const std::byte*>(&face)+offset,sizeof(edge));
-        return static_cast<std::uint32_t>(pal4::D3dLine2::Intersect(edge,path,&point));
+        // 0x602368: ECX is the path, the face edge is the argument. Swapping
+        // them exchanges intersection classes 3/4 on short stair segments.
+        return static_cast<std::uint32_t>(pal4::D3dLine2::Intersect(path,edge,&point));
     }
 };
 struct Height final:pal4::ID3dHeightRuntime {

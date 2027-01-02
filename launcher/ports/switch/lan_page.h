@@ -235,17 +235,22 @@ class LanPage {
             } else
                 center(b, labels[i], 22, ink);
         }
-        const auto &message = error.empty() ? state.message : error;
-        const int percent = state.busy ? LanPercent(state.done, state.total) : -1;
+        const bool showError = !state.busy && !error.empty();
+        const auto &message = showError ? error : state.message;
         s.box({72, 526, 1136, 87}, p.panel, p.border);
-        s.text(96, 544,
-               message.empty() ? "双方都需停留在启动器。下载前，请在对方打开「共享游戏数据」。" : message, 21,
-               error.empty() ? p.text : p.warning, percent >= 0 ? 966 : 1088, percent >= 0 ? 1 : 2);
-        if (percent >= 0) {
-            center({1074, 535, 110, 40}, std::to_string(percent) + "%", 22, p.accent);
-            s.rounded({96, 583, 1088, 10}, p.border, 5);
-            if (percent)
-                s.rounded({96, 583, 1088 * percent / 100, 10}, p.accent, 5);
+        if (state.busy) {
+            const int percent = LanPercent(state.done, state.total);
+            s.text(96, 544, message.empty() ? "正在处理局域网任务" : message, 21, p.text, 966, 1);
+            center({1074, 535, 110, 40}, percent < 0 ? "进行中" : std::to_string(percent) + "%", 22, p.accent);
+            s.rounded(LanTrack, p.border, 5);
+            if (percent < 0)
+                s.rounded(LanWaitingSegment(armTicksToNs(armGetSystemTick()) / 1000000), p.accent, 5);
+            else if (percent)
+                s.rounded({LanTrack.x, LanTrack.y, LanTrack.w * percent / 100, LanTrack.h}, p.accent, 5);
+        } else {
+            s.text(96, 544,
+                   message.empty() ? "双方都需停留在启动器。下载前，请在对方打开「共享游戏数据」。" : message,
+                   21, showError ? p.warning : p.text, 1088, 2);
         }
         s.text(72, 646, "方向键选择    A 确认    L / R 切换设备", 22, p.muted);
         s.button(Back, state.busy ? "B  取消任务" : "B  返回");

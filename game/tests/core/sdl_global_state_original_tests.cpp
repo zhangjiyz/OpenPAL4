@@ -6,6 +6,8 @@
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -112,6 +114,75 @@ int main(int argc,char** argv){
             Check(defaults.Settings().Word(i*4u)==expected.words[i],"missing settings default differs");
         Check(defaults.Settings().Byte(20u)==expected.byte_14,"missing settings default flag differs");
         defaults.Close();
+        {
+            Temp damaged;
+            std::filesystem::copy_file(root/"config.cfg",damaged.path/"config.cfg");
+            // Preserve a pre-existing backup and recover without overwriting it.
+            const auto path=damaged.path/"pal4.set";
+            const auto old=damaged.path/"pal4.set.corrupt-1.bak";
+            { std::ofstream out(old,std::ios::binary);out<<"prior backup"; }
+            { std::ofstream out(path,std::ios::binary);out<<"truncated"; }
+            const auto read=[](const std::filesystem::path& file){
+                std::ifstream in(file,std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(in),{});
+            };
+            pal4::sdl_game::ChapterSdlGlobalState recovered(damaged.path,log);
+            Check(recovered.SettingsRecoveryBackup().has_value() &&
+                  *recovered.SettingsRecoveryBackup()==damaged.path/"pal4.set.corrupt-2.bak" &&
+                  read(*recovered.SettingsRecoveryBackup())=="truncated" &&
+                  read(old)=="prior backup" && read(path)=="truncated",
+                  "damaged settings were not preserved before recovery");
+            for(std::size_t i=0;i<expected.words.size();++i)
+                Check(recovered.Settings().Word(i*4u)==expected.words[i],"recovery defaults differ");
+            recovered.Save();recovered.Close();
+            Check(read(*recovered.SettingsRecoveryBackup())=="truncated" && read(old)=="prior backup",
+                  "saving recovered settings damaged a backup");
+            pal4::sdl_game::ChapterSdlGlobalState reopened(damaged.path,log);
+            Check(!reopened.SettingsRecoveryBackup(),"valid recovered settings were classified as corrupt");
+            reopened.Close();
+        }
+        {
+            Temp unreadable;
+            std::filesystem::copy_file(root/"config.cfg",unreadable.path/"config.cfg");
+            std::filesystem::create_directory(unreadable.path/"pal4.set");
+            bool io_error=false;
+            try { pal4::sdl_game::ChapterSdlGlobalState denied(unreadable.path,log); }
+            catch(const std::filesystem::filesystem_error&) { io_error=true; }
+            Check(io_error && std::filesystem::is_directory(unreadable.path/"pal4.set") &&
+                  !std::filesystem::exists(unreadable.path/"pal4.set.corrupt-1.bak"),
+                  "unreadable settings were mistaken for missing or corrupt");
+        }
+        {
+            Temp malformed;
+            std::filesystem::copy_file(root/"config.cfg",malformed.path/"config.cfg");
+            std::filesystem::copy_file(root/"pal4.set",malformed.path/"pal4.set");
+            const auto path=malformed.path/"pal4.set";
+            const auto size=std::filesystem::file_size(path);
+            Check(size>8,"original settings fixture too small");
+            std::filesystem::resize_file(path,size-1);
+            pal4::sdl_game::ChapterSdlGlobalState recovered(malformed.path,log);
+            Check(recovered.SettingsRecoveryBackup() &&
+                  std::filesystem::file_size(*recovered.SettingsRecoveryBackup())==size-1 &&
+                  std::filesystem::file_size(path)==size-1,
+                  "malformed XML settings were not preserved");
+            recovered.Close();
+            pal4::sdl_game::ChapterSdlGlobalState retry(malformed.path,log);
+            Check(retry.SettingsRecoveryBackup()==recovered.SettingsRecoveryBackup() &&
+                  !std::filesystem::exists(malformed.path/"pal4.set.corrupt-2.bak"),
+                  "restart created redundant copies of the same broken settings");
+            retry.Close();
+        }
+        {
+            Temp hostile;
+            std::filesystem::copy_file(root/"config.cfg",hostile.path/"config.cfg");
+            const auto path=hostile.path/"pal4.set";
+            { std::ofstream out(path,std::ios::binary);const char count[]{char(0xff),char(0xff),char(0xff),char(0x7f)};out.write(count,4); }
+            pal4::sdl_game::ChapterSdlGlobalState recovered(hostile.path,log);
+            Check(recovered.SettingsRecoveryBackup() &&
+                  std::filesystem::file_size(*recovered.SettingsRecoveryBackup())==4,
+                  "hostile settings count was not bounded and preserved");
+            recovered.Close();
+        }
         bool rejected{};try{(void)defaults.Snapshot();}catch(const std::logic_error&){rejected=true;}
         Check(rejected,"closed settings snapshot remained accessible");
         std::cout<<"original config and shared settings lifecycle passed\n";

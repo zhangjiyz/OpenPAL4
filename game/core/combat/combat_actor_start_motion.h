@@ -16,7 +16,7 @@ public:
     void Update(std::uint32_t actor,std::uint32_t flags,std::source_location caller=std::source_location::current());
     std::uint32_t ActorImage(std::uint32_t actor,std::source_location caller=std::source_location::current()) const;
     // Stable identity for every registered actor, including an unplaced reserve.
-    std::uint32_t RetirementImage(std::uint32_t actor) const;
+    std::uint32_t RegisteredImage(std::uint32_t actor) const;
     [[nodiscard]] std::array<float,3> FormationPosition(std::uint32_t actor,std::source_location caller=std::source_location::current()) const;
     pal4::IActorManagerCombatMotionRuntime& MonsterRuntime();
     pal4::IActorManagerPlayerSceneRuntime& PlayerRuntime();

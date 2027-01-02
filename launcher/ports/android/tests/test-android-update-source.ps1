@@ -7,13 +7,14 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ('openpal4-android-update-test-'
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
     $buildConfig = Join-Path $scratch 'BuildConfig.java'
-    'package org.pal4.port; class AndroidLauncherActivity {} public final class BuildConfig { public static final int VERSION_CODE = 6; public static final String VERSION_NAME = "test"; public static final boolean ONLINE_UPDATES = false; public static final String UPDATE_CHANNEL = "android"; }' |
+    'package org.pal4.port; class AndroidLauncherActivity {} public final class BuildConfig { public static final int VERSION_CODE = 6; public static final String VERSION_NAME = "test"; public static final boolean ONLINE_UPDATES = false; public static final String UPDATE_CHANNEL = "android-release"; }' |
         Set-Content -Encoding ascii -LiteralPath $buildConfig
     $src = Join-Path $PSScriptRoot '../java/org/pal4/port'
     $client = Join-Path $src 'AndroidUpdateClient.java'
     $restart = Join-Path $src 'AndroidUpdateRestart.java'
     $test = Join-Path $PSScriptRoot 'AndroidUpdateSourceContract.java'
-    $sources = @($buildConfig, $client, "$src/UpdateSources.java", "$src/AndroidUpdateNotes.java", $restart, $test)
+    $sources = @($buildConfig, $client, "$src/UpdateSources.java", "$src/AndroidUpdateNotes.java",
+                 "$src/InstallFailure.java", "$src/InstallPermission.java", $restart, $test)
     $sources += Join-Path $PSScriptRoot '../../../../game/ports/android/app/src/single/java/org/pal4/port/ApkUpdateSources.java'
     if ($NativeLibraryDir) {
         $storage = Join-Path $PSScriptRoot '../../../../game/ports/android/app/src/main/java/org/pal4/port/GameDataDirectory.java'

@@ -41,7 +41,7 @@ struct ChapterJump::Impl final:IActorControlUpdateRuntime,IClumpVectorMotionRunt
     std::optional<std::uint32_t> message_actor;
     ActorControlInput input{};
     std::uint32_t index{};
-    bool preview_active{},landing_event{},danger_reset_pending{};
+    bool preview_active{},landing_event{},danger_reset_pending{},missing_danger_recovery{};
     std::string danger_key;
     explicit Impl(ChapterHost& host):host(host){}
     const PlayerSlot& Slot() const{return host.players.Slots().at(index);}
@@ -138,9 +138,9 @@ struct ChapterJump::Impl final:IActorControlUpdateRuntime,IClumpVectorMotionRunt
         if(command=="C06_2"){
             host.player_actions->BindTaskMessage(index,[this](auto event){
                 const auto message=Message(event);
-                if(message=="JO")landing_event=true;
-                else Require(message=="JL","unsupported original jump landing animation event");
-                // The native JL member is a RET-only listener.
+                if(IsJumpDisplayResetMessage(message))landing_event=true;
+                // JL is a native RET-only listener. Other fallback messages
+                // are unrelated to the jump listener and must not stop play.
             });
             message_actor=index;
         }
@@ -228,7 +228,8 @@ struct ChapterJump::Impl final:IActorControlUpdateRuntime,IClumpVectorMotionRunt
     }
     bool InterpreterRaisedException(std::uint32_t id) override {
         Require(id==1 && !danger_key.empty(),"invalid jump danger interpreter");
-        host.event_scripts->LoadWorld(ArenaScriptPath());return true;
+        host.event_scripts->LoadWorld(ArenaScriptPath());
+        return host.game->HasFunction(ArenaScriptPath(),"void danger()");
     }
     void HandleScriptException(std::uint32_t id) override {
         Require(id==1 && host.event_scripts->Push(ArenaScriptPath(),"void danger()")==0,"jump could not queue original danger script");
@@ -237,7 +238,13 @@ struct ChapterJump::Impl final:IActorControlUpdateRuntime,IClumpVectorMotionRunt
         danger_reset_pending=true;
     }
     void ReleaseInterpreter(std::uint32_t id) override {Require(id==1,"invalid jump script release");danger_key.clear();}
-    void ShowScriptError() override {throw std::runtime_error("original jump danger script unavailable");}
+    void ShowScriptError() override {
+        // Some original world modules have no danger() at all. Without a
+        // script to invoke service 209, the completed flight cannot unlock.
+        host.trace << "jump danger script unavailable; restore takeoff position" << std::endl;
+        missing_danger_recovery=true;
+        danger_reset_pending=true;
+    }
     void CleanupScripts() override {danger_key.clear();}
     void UnbindMessage(){
         if(message_actor && host.player_actions)host.player_actions->UnbindTaskMessage(*message_actor);
@@ -344,6 +351,11 @@ bool ChapterJump::Advance(float elapsed){
     words[database_word+34]=database[34];
     words[database_word+128]=database[128];
     words[database_word+129]=database[129];
+    if(runtime.missing_danger_recovery){
+        runtime.missing_danger_recovery=false;
+        ResetPlayerToStart();
+        (void)ActorControlDatabase::ResetAndUpdateDisplay(runtime.database,runtime);
+    }
     return InFlight();
 }
 void ChapterJump::ResetPlayerToStart(){

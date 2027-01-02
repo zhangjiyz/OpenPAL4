@@ -25,9 +25,14 @@ final class LauncherAbout extends LauncherSheet {
         heading.setText("关于  ·  OpenPAL4");
         detail.setText(version);
         LinearLayout main = column();
-        LinearLayout people = row();
-        for (int i = 0; i < contributorCount(); i++) weight(people, profile(i), i == 0 ? 0 : 10);
-        add(main, people, 2);
+        int width = host.getWidth() - host.getPaddingLeft() - host.getPaddingRight();
+        int columns = width >= dp(720) ? 4 : width >= dp(370) ? 2 : 1;
+        for (int first = 0; first < contributorCount(); first += columns) {
+            LinearLayout people = row();
+            for (int i = first; i < Math.min(first + columns, contributorCount()); i++)
+                weight(people, profile(i), i == first ? 0 : 10);
+            add(main, people, first == 0 ? 2 : 10);
+        }
 
         LinearLayout invite = row();
         LinearLayout pitch = column();

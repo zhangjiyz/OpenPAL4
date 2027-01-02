@@ -74,6 +74,10 @@ struct GameSaveAfterInventoryState {
 void WritePlayerManagerSaveSection(NativeGameSaveArchiveBuffer& output,
                                   const PlayerManagerSaveState& state);
 
+// Semantic checks for loading a decoded archive, not a restriction on the
+// format reader/writer used to inspect and round-trip standalone P_MGR data.
+void ValidateSavedPlayerValues(const PlayerManagerSaveState& state);
+
 // Applies all schema-backed BASIC/Player 84-word combat records to a prepared
 // roster and mirrors represented values into PlayerProgress. Other Player
 // fields remain with their equipment, skill, HostServer and role-data owners.

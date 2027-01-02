@@ -16,8 +16,13 @@ bool ChapterSdlGlobalState::Binding::Uses(const GameRenderState& game,const Game
 }
 ChapterSdlGlobalState::ChapterSdlGlobalState(const std::filesystem::path& root,std::ostream& log)
     :config_runtime_(root,log),reader_(root,snapshot_),writer_(root,snapshot_),trees_(snapshot_) {
+    const auto preserve=[&](const SettingsDataError& error) {
+        recovery_backup_=reader_.BackupCorrupt();
+        log << "PAL4 settings recovered with defaults: " << error.what()
+            << "; original backup=" << recovery_backup_->filename().string() << std::endl;
+    };
     state_=std::make_unique<portable::ChapterApplicationGlobalState>(1u,1u,0u,config_runtime_,trees_,reader_,trees_,
-        trees_.CollectionGlobals(),trees_.PrimaryGlobals(),binding_);
+        trees_.CollectionGlobals(),trees_.PrimaryGlobals(),binding_,preserve);
     if(&snapshot_.State()!=&state_->Settings())throw std::logic_error("SDL settings snapshot owner mismatch");
 }
 ChapterSdlGlobalState::~ChapterSdlGlobalState(){Close();}

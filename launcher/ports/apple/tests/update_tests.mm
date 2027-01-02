@@ -77,8 +77,9 @@ int main(int argc, char **argv) {
         assert(channels[channel]);
         auto target=Platform([channels[channel] intValue]);
         NSString *root=@"https://cnb.cool/OpenPAL4/OpenPAL4/-";
+        NSString *releaseChannel=[channel stringByAppendingString:@"-release"];
         assert(([ManifestURL(target).absoluteString isEqual:
-            [NSString stringWithFormat:@"%@/git/raw/updates/%@.json",root,channel]]));
+            [NSString stringWithFormat:@"%@/git/raw/updates/%@.json",root,releaseChannel]]));
         assert([json.lastPathComponent isEqual:[channel stringByAppendingString:@".json"]]);
         assert([json.URLByDeletingLastPathComponent.lastPathComponent isEqual:@"updates"]);
         assert(!ManifestURL(Platform::windows));
@@ -89,7 +90,7 @@ int main(int argc, char **argv) {
         }
         NSDictionary *asset=ReadManifest(json,target);
         assert([asset[@"file"] isEqual:package.lastPathComponent]);
-        NSString *tag=[NSString stringWithFormat:@"%@-v%@-c%@",channel,asset[@"versionName"],asset[@"versionCode"]];
+        NSString *tag=asset[@"tag"];
         NSString *url=[NSString stringWithFormat:@"%@/releases/download/%@/%@",root,tag,package.lastPathComponent];
         assert([[asset[@"url"] absoluteString] isEqual:url]);
         assert(VerifyDownload(package,asset));
@@ -105,6 +106,17 @@ int main(int argc, char **argv) {
             assert([components.queryItems[0].name isEqual:@"url"]);
             assert([components.queryItems[0].value isEqual:url]);
         };
+        if (target == Platform::ios) {
+            NSMutableDictionary *unified = [asset mutableCopy];
+            unified[@"tag"] = @"R1";
+            unified[@"file"] = [NSString stringWithFormat:@"OpenPAL4-iOS-arm64-unsigned-C%@-P%@.ipa",
+                asset[@"coreVersion"], asset[@"portVersion"]];
+            unified[@"url"] = [NSURL URLWithString:[NSString stringWithFormat:@"%@/releases/download/R1/%@",
+                root, unified[@"file"]]];
+            assert(IOSInstallerURL(IOSInstaller::sideStore, unified));
+            unified[@"tag"] = @"R2";
+            assert(!IOSInstallerURL(IOSInstaller::sideStore, unified));
+        }
         assertInstaller(IOSInstaller::sideStore, @"sidestore");
         assertInstaller(IOSInstaller::altStoreClassic, @"altstore-classic");
         assert(!IOSInstallerURL(static_cast<IOSInstaller>(99), asset));
@@ -148,7 +160,7 @@ int main(int argc, char **argv) {
         assert(allow(url,cdn) && allow(ManifestURL(target).absoluteString,cdn));
         assert(allow(github,assets) && allow(github,@"https://objects.githubusercontent.com/a"));
         assert(!allow(github,cdn) && !allow(url,assets));
-        assert(!allow(@"https://raw.githubusercontent.com/betesla/OpenPAL4/updates/ios.json", assets));
+        assert(!allow(@"https://raw.githubusercontent.com/betesla/OpenPAL4/updates/ios-release.json", assets));
         for (NSString *badURL in @[@"https://asset.cnb.cool.evil.test/a", @"https://asset.cnb.cool:444/a",
                                    @"https://user@asset.cnb.cool/a", @"https://asset.cnb.cool/a#extra",
                                    @"http://asset.cnb.cool/a", @"https://cnb.cool/a"])

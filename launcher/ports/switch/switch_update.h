@@ -22,7 +22,7 @@ struct Snapshot {
 };
 class Client {
   public:
-    Client(std::string currentVersion, std::string targetNro);
+    Client(std::string currentVersion, std::string targetNro, std::string currentCore);
     ~Client();
     Client(const Client &) = delete;
     Client &operator=(const Client &) = delete;

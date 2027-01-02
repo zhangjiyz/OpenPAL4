@@ -83,12 +83,13 @@ void storeFile(fs::path p, std::string_view value) {
 #endif
     fs::rename(tmp, p);
 }
-void serveSaves(Session &channel, Saves &saves) {
+unsigned serveSaves(Session &channel, Saves &saves, const Progress &progress) {
     channel.send('M', saves.manifest());
-    for (unsigned requests = 0; requests <= 500; ++requests) {
+    progress("等待对方比对存档", 0, 0);
+    for (unsigned requests = 0;; ++requests) {
         auto [kind, key] = channel.next(256, 180);
         if (kind == 'F')
-            return;
+            return requests;
         require(kind == 'G' && requests < 500, "无效的存档请求");
         saves.send(key, [&](const char *p, std::size_t n) {
             while (n) {
@@ -99,9 +100,14 @@ void serveSaves(Session &channel, Saves &saves) {
             }
         });
         channel.send('E');
+        // The existing protocol requests files individually. Only the receiver
+        // knows the full plan, so never invent a whole-session percentage.
+        const auto label = "已发送 " + std::to_string(requests + 1) + " 个文件，等待对方处理";
+        progress(label.c_str(), 0, 0);
     }
 }
-unsigned pullSaves(Session &channel, Saves &saves) {
+unsigned pullSaves(Session &channel, Saves &saves, const Progress &progress) {
+    progress("等待对方检查存档", 0, 0);
     auto list = channel.receive('M', 1u << 20, 180);
     unsigned n = saves.pull(channel.peer, list, [&](const std::string &key, const Saves::Write &write) {
         channel.send('G', key);
@@ -313,36 +319,44 @@ struct Service::Impl {
                                                                  : "请让对方开启存档自动同步");
             } else
                 channel.send('A');
+            Progress progress = [&](const char *label, auto done, auto total) {
+                check();
+                std::lock_guard lock(mutex);
+                ui.message = label;
+                ui.done = done;
+                ui.total = total;
+            };
             if (channel.mode == 'D') {
-                Progress progress = [&](const char *label, auto done, auto total) {
-                    check();
-                    std::lock_guard lock(mutex);
-                    ui.message = label;
-                    ui.done = done;
-                    ui.total = total;
-                };
                 if (client)
                     receiveData(channel, locations, progress);
                 else
                     serveData(channel, locations, dir, progress);
                 result = client ? "游戏数据已校验并安装" : "游戏数据已发送";
             } else {
-                Saves saves(locations, dir, id);
-                unsigned n;
+                Saves saves(locations, dir, id, progress);
+                unsigned received, sent;
                 if (client) {
-                    n = pullSaves(channel, saves);
-                    serveSaves(channel, saves);
+                    received = pullSaves(channel, saves, progress);
+                    sent = serveSaves(channel, saves, progress);
+                    progress("等待对方确认同步", 0, 0);
                     channel.receive('K', 0);
                 } else {
-                    serveSaves(channel, saves);
-                    n = pullSaves(channel, saves);
+                    sent = serveSaves(channel, saves, progress);
+                    received = pullSaves(channel, saves, progress);
                     channel.send('K');
                 }
-                result = n ? "存档同步完成，接收 " + std::to_string(n) + " 个存档" : "存档已同步";
+                result = received || sent ? "存档同步完成" : "存档已同步";
+                if (received)
+                    result += "，接收 " + std::to_string(received) + " 个存档";
+                if (sent)
+                    result += "，发送 " + std::to_string(sent) + " 个文件";
             }
         }
         std::lock_guard lock(mutex);
         check();
+        // A long SD-card sync must not immediately trigger another full scan.
+        if (channel.mode == 'S')
+            contacts.at(channel.peer).next = Clock::now() + 30s;
         ui.message = result;
     }
     void advertise(Socket &udp, const std::string &ip, bool query) {
@@ -452,6 +466,7 @@ struct Service::Impl {
                         require(op.mode == 'P' || trust.contains(op.argument), "请先配对");
                         ip = it->second.ip;
                         ui.busy = true;
+                        ui.done = ui.total = 0;
                         ui.message = "正在连接设备";
                     }
                     auto client = Socket::connectTo(

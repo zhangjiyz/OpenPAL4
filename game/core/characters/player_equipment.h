@@ -55,9 +55,9 @@ public:
     // Original giPlayerInTeam/giPlayerOutTeam. Returns true for a change.
     bool ChangePartyMembership(std::int32_t player,bool adding);
     [[nodiscard]] bool OwnsRoster(const PlayerRoster&) const noexcept;
-    [[nodiscard]] std::array<std::array<std::uint32_t,6>,4>
+    [[nodiscard]] static std::array<std::array<std::uint32_t,6>,4>
         ParseSavedSlotTexts(
-            const std::array<std::array<std::string,6>,4>& text) const;
+            const std::array<std::array<std::string,6>,4>& text);
     // Follows NativePlayerLoadFields: parse ERES with ScriptInventoryText and
     // write each bounded slot through InventoryItemSlots::SetIndexed.
     void RestoreSavedSlotTexts(

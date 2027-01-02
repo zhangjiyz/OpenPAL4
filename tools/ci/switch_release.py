@@ -85,6 +85,7 @@ def release(run_id, directory):
     # build. It must not invalidate this one either. Keep all shared inputs.
     other_ports = ("android", "linux", "windows_vulkan", "windows_rw", "ios", "macos", "apple")
     git("diff", "--quiet", sha, "HEAD", "--", "game", "launcher", "tools/ci/switch.sh",
+        "tools/switch_home/build.py", "tools/switch_home/*.h",
         "tools/portable/switch_capture*", ".github/workflows/vk-build.yml", ".github/workflows/vk-switch.yml",
         *(":(exclude)game/ports/" + port for port in other_ports),
         *(":(exclude)launcher/ports/" + port for port in ("android", "linux", "windows", "apple", "ios", "macos")),
@@ -100,6 +101,9 @@ def release(run_id, directory):
         # manifest verbatim, including a pre-split package of this port.
         index = directory / "latest.json"
         index.write_bytes(git("show", parent + ":switch.json").encode())
+        if version(expected) >= (0, 2, 2):
+            from switch_home_release import repair_home
+            repair_home(published, index)
         if done:
             for remote in HOSTS:
                 verify_public(remote, published, index, raw_path="updates/switch.json")
@@ -108,8 +112,9 @@ def release(run_id, directory):
             # release's own latest.json without modifying either release.
             if published.get("tag") != "switch-v" + expected:
                 raise ValueError("Unexpected Switch release tag")
-            for remote in HOSTS:
-                verify_public(remote, published, index)
+            if version(expected) < (0, 2, 2):
+                for remote in HOSTS:
+                    verify_public(remote, published, index)
             promote("switch", channels, published, index)
         return
     subprocess.run(["gh", "run", "download", run_id, "-R", REPO, "-n",

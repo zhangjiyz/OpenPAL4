@@ -1,7 +1,10 @@
 # OpenPAL4 · 仙剑奇侠传四程序重建
 
-[CNB 主仓库](https://cnb.cool/OpenPAL4/OpenPAL4) · [下载发行版](https://cnb.cool/OpenPAL4/OpenPAL4/-/releases) · [GitHub 备用下载](https://github.com/betesla/OpenPAL4/releases) · [更新发布说明](docs/release/CNB_RELEASE.md)
+[CNB 主仓库](https://cnb.cool/OpenPAL4/OpenPAL4) · [全平台下载 · CNB](https://cnb.cool/OpenPAL4/OpenPAL4/-/releases/latest) · [全平台下载 · GitHub](https://github.com/betesla/OpenPAL4/releases/latest) · [更新发布说明](docs/release/CNB_RELEASE.md)
 
+**下载只需打开上面的全平台发布页。** Windows、Linux、macOS 分 x64 和 ARM64；Android、iOS、HarmonyOS、Switch 提供 ARM64 包。Switch 可选 NSP 或 NRO。每期均列齐所有安装包，沿用的包会标明原发布号。请使用自己的正版游戏数据。
+
+[![Desktop ARM64 VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-desktop-arm64.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-desktop-arm64.yml)
 [![Android VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-android.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-android.yml?query=branch%3Amain)
 [![HarmonyOS VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-harmonyos.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-harmonyos.yml?query=branch%3Amain)
 [![Windows VK](https://github.com/betesla/OpenPAL4/actions/workflows/vk-windows.yml/badge.svg?branch=main)](https://github.com/betesla/OpenPAL4/actions/workflows/vk-windows.yml?query=branch%3Amain)

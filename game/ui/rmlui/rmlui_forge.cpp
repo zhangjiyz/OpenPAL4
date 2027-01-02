@@ -7,6 +7,7 @@
 #include "core/inventory/inventory.h"
 #include "equipment_display_text.h"
 #include "equipment_level.h"
+#include "forge_recipe_details.h"
 #include "recipe_product_cells.h"
 #include "media/audio/sound.h"
 #include <algorithm>
@@ -350,15 +351,13 @@ struct RmlForgePresentation::Impl {
         std::string description,details,equipmentDetails;
         if(mode==Mode::enchantment) {
             if(const auto* recipe=EnchantRecipe()){
-                description=recipe->description;
-                for(const auto& m:recipe->materials){if(!details.empty())details+='\n';details+=callbacks.material_name(m.id)+" ×"+std::to_string(m.quantity)+"（持有 "+std::to_string(callbacks.material_count(m.id))+"）";}
-                details+="\n需要灵蕴："+std::to_string(recipe->required_magic);
+                description=recipe->description+"  需要灵蕴："+std::to_string(recipe->required_magic);
+                details=ForgeRecipeAttributes(*recipe,callbacks);
             }
         } else if(mode==Mode::strengthening) {
             if(const auto* recipe=StrengthRecipe()){
-                description=recipe->description;
-                for(const auto& m:recipe->materials){if(!details.empty())details+='\n';details+=callbacks.material_name(m.id)+" ×"+std::to_string(m.quantity)+"（持有 "+std::to_string(callbacks.material_count(m.id))+"）";}
-                details+="\n需要潜力："+std::to_string(recipe->required_potential);
+                description=recipe->description+"  需要潜力："+std::to_string(recipe->required_potential);
+                details=ForgeRecipeAttributes(*recipe,callbacks);
             }
         } else if(const auto* recipe=Recipe()){
             description=recipe->description;
@@ -467,12 +466,10 @@ void RmlForgePresentation::PointerUp(){impl_->Pointer([](auto& view){view.Pointe
 void RmlForgePresentation::PointerCancel(){impl_->Pointer([](auto& view){view.PointerCancel();});}
 void RmlForgePresentation::Scroll(float steps){if(impl_->active && !impl_->Prompt())impl_->page->Scroll(-steps*30.f);}
 namespace {
-std::string EquipmentDisplayName(const portable::EquipmentDefinition& definition) {
-    const auto it=std::find_if(definition.fields.begin(),definition.fields.end(),[](const auto& field){return field.name=="EA_NAME";});
-    if(it==definition.fields.end())return "#"+std::to_string(definition.id);
-    const auto* text=std::get_if<std::string>(&it->value);
-    if(!text || text->empty())return "#"+std::to_string(definition.id);
-    return rmlui::EquipmentDisplayText(*text);
+std::string EquipmentDisplayName(const portable::EquipmentCatalog& catalog,const portable::EquipmentDefinition& definition) {
+    auto text=rmlui::EquipmentDisplayText(catalog,definition,"EA_NAME");
+    if(text.empty())return "#"+std::to_string(definition.id);
+    return text;
 }
 }
 std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
@@ -491,7 +488,7 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
             if(!material.equipment)continue;
             for(const auto& instance:host.player_equipment->Instances())
                 if(instance.definition==material.id && host.player_equipment->CanUseForgeMaterial(instance.sequence))
-                    choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot),
+                    choices.push_back({instance.sequence,EquipmentDisplayName(host.equipment_catalog,instance.snapshot),
                                        host.player_equipment->IsEquipped(instance.sequence),
                                        rmlui::EquipmentLevel(instance.snapshot)});
         }
@@ -500,7 +497,7 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
     callbacks.material_name=[&host](std::uint32_t id){
         if(const auto it=host.property_catalog.find(id);it!=host.property_catalog.end())return it->second.name;
         const auto& definitions=host.player_equipment->Stock().Catalog().definitions;
-        if(const auto it=definitions.find(id);it!=definitions.end())return EquipmentDisplayName(it->second);
+        if(const auto it=definitions.find(id);it!=definitions.end())return EquipmentDisplayName(host.equipment_catalog,it->second);
         return std::string("#")+std::to_string(id);
     };
     callbacks.material_count=[&host](std::uint32_t id){return host.inventory->Count(id);};
@@ -509,7 +506,7 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
         for(const auto& instance:host.player_equipment->Stock().Instances()) {
             const auto category=instance.snapshot.type;
             if(category>=recipe.eligible_categories.size() || recipe.eligible_categories[category]<=0 || host.player_equipment->IsEquipped(instance.sequence))continue;
-            choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot),false,rmlui::EquipmentLevel(instance.snapshot)});
+            choices.push_back({instance.sequence,EquipmentDisplayName(host.equipment_catalog,instance.snapshot),false,rmlui::EquipmentLevel(instance.snapshot)});
         }
         return choices;
     };
@@ -518,7 +515,7 @@ std::unique_ptr<RmlForgePresentation> CreateRmlChapterForgePresentation(
         for(const auto& instance:host.player_equipment->Stock().Instances()) {
             const auto category=instance.snapshot.type;
             if(category>=recipe.eligible_categories.size() || recipe.eligible_categories[category]<=0 || host.player_equipment->IsEquipped(instance.sequence))continue;
-            choices.push_back({instance.sequence,EquipmentDisplayName(instance.snapshot),false,rmlui::EquipmentLevel(instance.snapshot)});
+            choices.push_back({instance.sequence,EquipmentDisplayName(host.equipment_catalog,instance.snapshot),false,rmlui::EquipmentLevel(instance.snapshot)});
         }
         return choices;
     };

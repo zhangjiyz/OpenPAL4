@@ -15,6 +15,7 @@ void TestOriginalPlayerWriteback(CombatRoster& combat,PlayerRoster& players,
         auto altered=original.combat_source;
         auto base=altered.State().base;auto current=altered.State().current;
         base[40]^=0x10203040u;current[40]^=0x10203040u;
+        base[83]=current[83]=0xffffffffu;
         altered.RestoreSavedRecords(base,current);
         auto role=altered.Role();auto collections=altered.Collections();
         role.words[0]^=0x10203040u;role.texts[0]+=" writeback fixture";
@@ -42,6 +43,8 @@ void TestOriginalPlayerWriteback(CombatRoster& combat,PlayerRoster& players,
     catch(...) { entry.model->Skills().Cleanup(remove);throw; }
     entry.model->Skills().Cleanup(remove);
     const auto& cleaned=players.Slots().at(index).combat_source;
+    if(cleaned.State().base[83]!=0u || cleaned.State().current[83]!=0u)
+        throw std::logic_error("Player writeback lost the Combat entry AI type");
     if(cleaned.State().base[40]!=combat_base[40] || !cleaned.State().timed.empty() || !cleaned.State().permanent.empty() ||
        cleaned.Role()!=role || cleaned.Collections()!=collections)
         throw std::logic_error("Player writeback did not clean the copied skill contexts");

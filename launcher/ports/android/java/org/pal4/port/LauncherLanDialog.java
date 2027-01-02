@@ -525,17 +525,27 @@ final class LauncherLanDialog {
         cancelTransfer.setVisibility(busy ? View.VISIBLE : View.GONE);
         if (busy) {
             long done = Math.max(0, state.optLong("done")), total = Math.max(0, state.optLong("total"));
-            int percent = total > 0 ? Math.min(100, (int) (100L * done / total)) : 0;
+            if (total > 0) done = Math.min(done, total);
+            int percent = total > 0 ? (int) (100.0 * done / total) : 0;
             String phase = message.isEmpty() ? "正在处理传输" : message;
-            String label = total > 0 ? phase + "  ·  " + percent + "%  ·  " + amount(done) + " / " + amount(total)
-                : phase;
+            String doneText = amount(done), totalText = amount(total);
+            if (done < total && doneText.equals(totalText)) {
+                doneText = done + " B";
+                totalText = total + " B";
+            }
+            String label = total > 0 ? phase + "  ·  " + percent + "%  ·  " + doneText + " / " + totalText
+                : phase + "  ·  请稍候";
             setText(progressLabel, label);
-            if (lastProgressValue != percent) {
+            boolean waiting = total == 0;
+            if (progress.isIndeterminate() != waiting) progress.setIndeterminate(waiting);
+            if (waiting) lastProgressValue = -1;
+            else if (lastProgressValue != percent) {
                 progress.setProgress(percent);
                 lastProgressValue = percent;
             }
             progress.setProgressTintList(ColorStateList.valueOf(p.ACCENT));
             progress.setProgressBackgroundTintList(ColorStateList.valueOf(p.BORDER));
+            progress.setIndeterminateTintList(ColorStateList.valueOf(p.ACCENT));
             progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
             progressLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         } else {

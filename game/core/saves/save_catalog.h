@@ -2,8 +2,10 @@
 #include "core/saves/native_game_save_summary.h"
 #include <array>
 namespace pal4::portable {
+enum class SaveSlotProblem { none, unreadable, invalid_title };
 struct SaveSlotSummary {
     std::int32_t slot{};
+    SaveSlotProblem problem{};
     // Marker retains original bytes (normally CP936); UI decodes at its boundary.
     std::optional<pal4::NativeGameSaveSummary> header;
     std::string error;

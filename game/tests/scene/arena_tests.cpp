@@ -489,7 +489,11 @@ int main(int argc,char** argv){
                 [&](auto kind){return source.ReadOriginalEnvironment(argv[4],argv[5],kind);},
                 [&]{return source.ReadOriginalWorld(argv[4],argv[5]);},
                 [&](const SceneNpc& npc){return source.ReadOriginalActorResource("gamedata\\PALActor\\"+npc.resource+"\\",npc.resource,{},lazy);},
-                [&](const SceneGob& gob){return source.ReadOriginalActorResource(gob.resource_directory,gob.model,gob.variant,lazy);},
+                [&](const SceneGob& gob){
+                    // Saver variants are effect parameters, not animation subdirectories.
+                    return source.ReadOriginalActorResource(gob.resource_directory,gob.model,
+                        gob.type==8?std::string_view{}:std::string_view(gob.variant),lazy);
+                },
                 [&](std::string_view member){return source.ReadSceneMember(member);});
             if(std::string_view(argv[4])=="Q04" && std::string_view(argv[5])=="CN06")
                 Check(arena.catalog.npcs.empty() && arena.catalog.gobs.empty() &&
@@ -500,12 +504,43 @@ int main(int argc,char** argv){
             }
             if(lazy && !arena.catalog.npcs.empty()){
                 std::ifstream input(std::filesystem::path(argv[2])/"palactor.cpk",std::ios::binary);PackageReader package(input);
-                SceneNpcs npcs(arena,[&](std::string_view name)->std::optional<std::vector<std::uint8_t>>{if(!package.Find(name))return {};return package.Read(name);});
-                Check(npcs.Playback(0) && !npcs.Playback(0)->Action().empty());
-                const auto& npc=arena.catalog.npcs[0];ArenaSource reference_source(argv[2]);
+                const auto read_actor=[&](std::string_view name)->std::optional<std::vector<std::uint8_t>>{
+                    if(!package.Find(name))return {};
+                    return package.Read(name);
+                };
+                SceneNpcs npcs(arena,read_actor);
+                ArenaSource reference_source(argv[2]);
+                Check(npcs.States().size()==arena.catalog.npcs.size());
+                // Q06/Q06Q contains both lower-case action names and default
+                // actions absent from the original actor. Sample both paths.
+                for(std::size_t i=0;i<npcs.States().size();++i){
+                    const auto requested=arena.catalog.npcs[i].DefaultAction().value_or("");
+                    if(requested.empty())continue;
+                    const auto& entry=arena.actors.at(npcs.States()[i].actor);
+                    auto* playback=npcs.Playback(i);
+                    if(!entry.animation.empty()){
+                        Check(playback && playback->Action()==entry.animation);
+                        if(requested==entry.animation)continue;
+                    }
+                    const auto& id=arena.catalog.npcs[i].resource;
+                    auto actor=reference_source.ReadOriginalActorResource("gamedata\\PALActor\\"+id+"\\",id);
+                    ActorPlayback reference(actor,id,read_actor);
+                    const bool matched=reference.SelectCaseInsensitive(requested);
+                    Check(matched==!entry.animation.empty());
+                    Check(!playback || playback->Action()==reference.Action());
+                    std::vector<Vertex> pose;
+                    npcs.Sample(i,pose);
+                    Check(!pose.empty() && pose.size()==actor.mesh.vertices.size());
+                    std::cout<<"NPC "<<npcs.States()[i].name<<" "<<requested<<" -> "
+                             <<(matched?entry.animation:"bind pose")<<'\n';
+                }
+                const auto& npc=arena.catalog.npcs[0];
                 auto reference_actor=reference_source.ReadOriginalActorResource("gamedata\\PALActor\\"+npc.resource+"\\",npc.resource);
-                ActorPlayback reference(reference_actor,npc.resource,[&](std::string_view name)->std::optional<std::vector<std::uint8_t>>{if(!package.Find(name))return {};return package.Read(name);});
-                Check(reference.Select(npcs.Playback(0)->Action()));npcs.Advance(.1f);reference.Advance(.1f);
+                ActorPlayback reference(reference_actor,npc.resource,read_actor);
+                if(auto* first=npcs.Playback(0);first && !first->Action().empty())Check(reference.Select(first->Action()));
+                npcs.Advance(.1f);
+                // Inactive entries (including the first NPC of M18/1) keep their initial pose.
+                if(npc.flags[0])reference.Advance(.1f);
                 std::vector<Vertex> pose,expected;npcs.Sample(0,pose);reference.Sample(expected);Check(!pose.empty() && pose.size()==expected.size());
                 for(std::size_t i=0;i<pose.size();++i)for(unsigned axis=0;axis<3;++axis)Check(pose[i].position[axis]==expected[i].position[axis]);
             }
@@ -525,7 +560,10 @@ int main(int argc,char** argv){
                 environment?std::function<Scene(std::string_view)>([&](auto kind){return source.ReadOriginalEnvironment(argv[5],argv[6],kind);}):std::function<Scene(std::string_view)>{},
                 full?std::function<Scene()>([&]{return source.ReadOriginalWorld(argv[5],argv[6]);}):std::function<Scene()>{},
                 full?std::function<Actor(const SceneNpc&)>([&](const auto& npc){return source.ReadOriginalActorResource("gamedata\\PALActor\\"+npc.resource+"\\",npc.resource);}):std::function<Actor(const SceneNpc&)>{},
-                full?std::function<Actor(const SceneGob&)>([&](const auto& gob){return source.ReadOriginalActorResource(gob.resource_directory,gob.model,gob.variant);}):std::function<Actor(const SceneGob&)>{});
+                full?std::function<Actor(const SceneGob&)>([&](const auto& gob){
+                    return source.ReadOriginalActorResource(gob.resource_directory,gob.model,
+                        gob.type==8?std::string_view{}:std::string_view(gob.variant));
+                }):std::function<Actor(const SceneGob&)>{});
             if(full){for(const auto& entry:a.actors){const auto bytes=source.Read("arena/"+std::string(argv[5])+"/"+argv[6]+"/entities/"+entry.name+".p4a");std::istringstream in(std::string(bytes.begin(),bytes.end()));const auto old=ReadActor(in);const auto& actual=entry.actor;Check(actual.mesh.vertices.size()==old.mesh.vertices.size() && actual.frames.size()==old.frames.size() && actual.palettes.size()==old.palettes.size());
                 for(const auto& y:old.clips){const auto it=std::find_if(actual.clips.begin(),actual.clips.end(),[&](const auto& x){return x.name==y.name;});Check(it!=actual.clips.end() && it->duration==y.duration && it->tracks.size()==y.tracks.size());for(std::size_t t=0;t<it->tracks.size();++t){Check(it->tracks[t].frame==y.tracks[t].frame && it->tracks[t].keys.size()==y.tracks[t].keys.size());for(std::size_t k=0;k<it->tracks[t].keys.size();++k){const auto& p=it->tracks[t].keys[k];const auto& q=y.tracks[t].keys[k];Check(p.time==q.time && p.rotation==q.rotation && p.translation==q.translation);}}}}
             }

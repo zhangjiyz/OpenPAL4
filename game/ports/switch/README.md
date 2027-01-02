@@ -16,6 +16,12 @@ hbmenu 读取 NRO 内嵌的图标。已安装的 HOME 磁贴读取 NSP 的 Contr
 `sdmc:/switch/pal4-vulkan/`，从 hbmenu 打开。导入 `.pal4data` 时会自动建立
 游戏资源目录。日常在线升级只替换主 NRO，不需要安装额外组件。
 
+**不要通过相册启动。** 在 HOME 按住右肩键 **R** 启动一款已安装的游戏，
+选择用户时也保持按住，进入 hbmenu 后再松开。确认没有 **Applet Mode**
+标记后打开 OpenPAL4。相册小程序的内存不足，启动器会在挂载资源、联网前
+提示并退出，不会自动重试或进入游戏。若系统弹窗不可用，按英文提示按 B 或 + 退出。
+完整应用模式和系统应用模式照常启动；开发用的显式直达测试参数仍绕过启动器。
+
 [启动器源码](../../../launcher/ports/switch) · [共享流程与测试](../../../launcher/README.md)。本地发行包用
 `python game/ports/switch/package_launcher.py pal4_vulkan.nro OUT --notes "更新说明"`
 生成；OUT 选空目录。默认只生成主 NRO、`latest.json` 与校验清单。Release

@@ -1,0 +1,103 @@
+name: Desktop ARM64 VK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/**'
+      - '!game/ports/**'
+      - 'game/ports/cmake/**'
+      - 'game/ports/common/**'
+      - 'game/ports/windows_vulkan/**'
+      - 'game/ports/linux/**'
+      - 'launcher/**'
+      - '!launcher/ports/**'
+      - 'launcher/ports/windows/**'
+      - 'launcher/ports/linux/**'
+      - '!launcher/versions/**'
+      - 'launcher/versions/core.txt'
+      - 'launcher/versions/windows.txt'
+      - 'launcher/versions/linux.txt'
+      - 'launcher/versions/hd-ui.json'
+      - 'tools/portable/pal4_*.py'
+      - 'tools/portable/package_sound.py'
+      - 'tools/ci/desktop_arm64.py'
+      - 'tools/ci/windows-vk.ps1'
+      - 'tools/ci/linux.sh'
+      - 'assets/branding/**'
+      - '.github/workflows/vk-desktop-arm64.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [both, linux-arm64, windows-arm64]
+        default: both
+        description: ARM64 release target
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      channels: ${{ steps.plan.outputs.channels }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" > "$RUNNER_TEMP/paths"
+            TARGET=$(python -B tools/ci/desktop_arm64.py --select "$RUNNER_TEMP/paths")
+          fi
+          case "$TARGET" in
+            windows-arm64|linux-arm64) echo "channels=[\"$TARGET\"]" >> "$GITHUB_OUTPUT" ;;
+            both) echo 'channels=["linux-arm64","windows-arm64"]' >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+  build:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.select.outputs.channels) }}
+    runs-on: ${{ matrix.channel == 'linux-arm64' && 'ubuntu-24.04-arm' || 'windows-2022' }}
+    timeout-minutes: 180
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check launcher and update contracts
+        shell: bash
+        run: |
+          python -B launcher/ui/generate.py --check
+          python -B launcher/tests/test_home_layout.py
+          python -B -m unittest discover -s tools/ci -p test_updates.py
+      - name: Build native Linux arm64
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config glslang-tools libvulkan-dev libsdl2-dev libsdl2-mixer-dev libmpv-dev libcurl4-openssl-dev libssl-dev ca-certificates python3-tk xvfb xauth
+          bash tools/ci/linux.sh "$RUNNER_TEMP/raw"
+      - name: Cross-build native Windows ARM64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/ci/windows-vk.ps1 -Architecture arm64 -OutputDir "$env:RUNNER_TEMP/raw"
+      - name: Validate native binaries and create OTA package
+        shell: bash
+        run: python -B tools/ci/desktop_arm64.py "$CHANNEL" "$RUNNER_TEMP/package" --raw "$RUNNER_TEMP/raw"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: OpenPAL4-VK-${{ matrix.channel }}-${{ github.sha }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

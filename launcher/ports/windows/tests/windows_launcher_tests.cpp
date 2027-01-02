@@ -1,4 +1,6 @@
 #include "launcher/ports/windows/launcher.h"
+#include "launcher/ports/windows/data_export.h"
+#include "launcher/ports/windows/hd_ui.h"
 #include "launcher/ports/windows/lan_page.h"
 #include "launcher/ports/windows/jobs.h"
 #include "launcher/core/update/update_sources.h"
@@ -6,10 +8,45 @@
 #include "launcher/ports/windows/paint.h"
 #include "theme_profile.h"
 #include <fstream>
+#include <iostream>
 #include <stdexcept>
 namespace fs = std::filesystem;
 using namespace pal4::sdl_game;
 using namespace pal4::sdl_game::windows;
+
+void TestExportGuards(const fs::path &root) {
+    const auto source = root / L"原版游戏/gamedata";
+    fs::create_directories(source);
+    const auto target = root / L"保留.pal4data";
+    std::ofstream(target, std::ios::binary).put('K');
+    Worker worker;
+    auto reject = [&](const fs::path &path, std::string_view reason) {
+        try {
+            ExportPackage({source, {}, path, false}, worker);
+        } catch (const std::runtime_error &e) {
+            if (std::string_view(e.what()).find(reason) != std::string_view::npos)
+                return;
+            throw;
+        }
+        throw std::runtime_error("unexpected export success");
+    };
+    reject(target, "文件已存在");
+    reject(root / "wrong.zip", ".pal4data");
+    worker.cancelled = true;
+    reject(root / "cancel.pal4data", "已取消导出");
+    if (std::ifstream(target, std::ios::binary).get() != 'K' || fs::exists(root / "cancel.pal4data"))
+        throw std::runtime_error("export replaced or published a file");
+    for (const auto &entry : fs::directory_iterator(root))
+        if (entry.path().filename().wstring().starts_with(L".openpal4-"))
+            throw std::runtime_error("leaked export stage");
+    View view;
+    view.exporting = true;
+    if (Label(Exit, view) != L"取消导出")
+        throw std::runtime_error("export cancel action missing");
+    fs::remove(target);
+    fs::remove(source);
+    fs::remove(source.parent_path());
+}
 
 void TestLanPage() {
     const fs::path root = L"C:\\pal4 test\\仙剑四";
@@ -203,7 +240,15 @@ void TestThemePreferences() {
 
 void TestUpdateSources(const fs::path &root) {
     using update::TrustedRedirect;
-    const auto manifests = pal4::launcher::updates::Manifests("windows");
+#if defined(_M_ARM64) || defined(__aarch64__)
+    const auto manifests = pal4::launcher::updates::Manifests("windows-arm64-release");
+    const std::string json = R"({"platform":"windows-arm64","versionName":"1.0.0","tag":"windows-arm64-v1.0.0","file":"OpenPAL4-Windows-VK-1.0.0-arm64.zip","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})";
+    const std::string coreOnly = R"({"platform":"windows-arm64","versionName":"0.0.0","coreVersion":"1.0.0","portVersion":"0.0.0","tag":"R1","file":"OpenPAL4-Windows-arm64-C1.0.0-P0.0.0.zip","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})";
+#else
+    const auto manifests = pal4::launcher::updates::Manifests("windows-release");
+    const std::string json = R"({"platform":"windows","versionName":"1.0.0","tag":"windows-v1.0.0","file":"OpenPAL4-test.zip","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})";
+    const std::string coreOnly = R"({"platform":"windows","versionName":"0.0.0","coreVersion":"1.0.0","portVersion":"0.0.0","tag":"R1","file":"OpenPAL4-Windows-x64-C1.0.0-P0.0.0.zip","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})";
+#endif
     const auto cnb = Wide(manifests[0]);
     const auto github = L"https://github.com/betesla/OpenPAL4/releases/download/windows-v1.0.0/OpenPAL4-test.zip";
     const auto cdn = L"https://asset.cnb.cool/a?sig=test";
@@ -221,7 +266,6 @@ void TestUpdateSources(const fs::path &root) {
 
     Worker worker;
     using Bytes = std::vector<unsigned char>;
-    const std::string json = R"({"platform":"windows","versionName":"1.0.0","tag":"windows-v1.0.0","file":"OpenPAL4-test.zip","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})";
     std::vector<std::string> calls;
     auto check = update::Check(worker, [&](const auto &url, auto, const auto &, const auto &) {
         calls.push_back(url);
@@ -229,6 +273,12 @@ void TestUpdateSources(const fs::path &root) {
     });
     if (!check.available || calls != std::vector<std::string>(manifests.begin(), manifests.end()))
         throw std::runtime_error("invalid primary manifest did not fall back");
+    Worker coreWorker;
+    auto coreCheck = update::Check(coreWorker, [&](const auto &, auto, const auto &, const auto &) {
+        return Bytes(coreOnly.begin(), coreOnly.end());
+    });
+    if (!coreCheck.available)
+        throw std::runtime_error("Windows missed core-only update");
     const auto mirrors = pal4::launcher::updates::Assets(check.manifest.tag, check.manifest.file);
     calls.clear();
     auto download = update::Download(check.manifest, worker, [&](const auto &url, auto, const auto &sink, const auto &) {
@@ -258,7 +308,68 @@ void TestUpdateSources(const fs::path &root) {
         throw std::runtime_error("cancelled Windows download retried or left a partial file");
 }
 
-int main() {
+void TestUiDiscovery(const fs::path &root) {
+    const auto program = root / L"开源仙剑四", cache = root / "cache";
+    const auto mod = root / "mods/openpal4/gamedatas/ui", local = program / "ui/rmlui";
+    const auto populate = [](const fs::path &dir) {
+        fs::create_directories(dir / "layouts");
+        for (auto marker : pal4::launcher::data_detail::markers)
+            std::ofstream(dir / marker).put('1');
+    };
+    populate(mod);
+    fs::remove(mod / "sprites.txt");
+    if (!hd_ui::Find(root, program, cache).empty())
+        throw std::runtime_error("incomplete mod selected");
+    populate(cache);
+    if (hd_ui::Find(root, program, cache) != cache)
+        throw std::runtime_error("standalone UI not found");
+    populate(local);
+    if (hd_ui::Find(root, program, cache) != local)
+        throw std::runtime_error("program UI ignored");
+    populate(mod);
+    if (!fs::equivalent(hd_ui::Find(root, program, cache), mod))
+        throw std::runtime_error("installed UI displaced");
+    fs::remove_all(root);
+}
+
+int wmain(int argc, wchar_t **argv) {
+    // Optional real-install round trip. Never write to a player's install.
+    if ((argc == 5 || argc == 6) && std::wstring_view(argv[1]) == L"--export-data") {
+        const auto target = fs::absolute(argv[4]);
+        if (fs::exists(target) || (argc == 6 && std::wstring_view(argv[5]) != L"--with-saves")) return 2;
+        auto work = ExportAsync({fs::absolute(argv[2]), fs::absolute(argv[3]), target, argc == 6});
+        std::string last;
+        while (!work->finished.load(std::memory_order_acquire)) {
+            Sleep(250);
+            std::lock_guard lock(work->statusMutex);
+            if (work->status != last) std::cout << (last = work->status) << std::endl;
+        }
+        if (!work->error.empty()) std::cerr << work->error << '\n';
+        return work->error.empty() && fs::is_regular_file(target) ? 0 : 1;
+    }
+    if (argc == 4 && std::wstring_view(argv[1]) == L"--verify-data") {
+        auto root = fs::absolute(argv[3]);
+        if (!fs::create_directory(root)) return 2;
+        pal4::launcher::DataLocations where{root, root / "save"};
+        std::ifstream input(fs::path(argv[2]), std::ios::binary);
+        try {
+            const auto result = pal4::launcher::ImportDataPackage(where, input, true);
+            std::cout << "slots=" << result.savedSlots << '\n';
+            return pal4::launcher::DataReady(where) ? 0 : 1;
+        } catch (const std::exception &error) {
+            std::cerr << error.what() << '\n';
+            return 1;
+        }
+    }
+    // Optional online smoke test, never invoked by the offline CTest suite.
+    if (argc == 3 && std::wstring_view(argv[1]) == L"--download-hd-ui") {
+        const auto target = fs::absolute(argv[2]);
+        if (fs::exists(target)) return 2;
+        const auto work = InstallHdUiAsync(target);
+        while (!work->finished.load(std::memory_order_acquire)) Sleep(100);
+        if (!work->error.empty()) std::cerr << work->error << '\n';
+        return work->error.empty() && hd_ui::Complete(target) ? 0 : 1;
+    }
     TestLanPage();
     TestHomeCommands();
     TestPaint();
@@ -276,8 +387,12 @@ int main() {
     if (!fs::create_directory(root))
         throw std::runtime_error("cannot isolate contract");
     TestUpdateSources(root);
-    if (MissingWindowsData(root) != L"PALActor.cpk、script.cpk")
+    TestExportGuards(root);
+    TestUiDiscovery(root / "ui-test");
+    if (MissingWindowsData(root) != L"PALActor.cpk、script.cpk、ui.cpk、database.cpk、2d.cpk")
         throw std::runtime_error("missing data");
+    for (auto file : {"ui.cpk", "database.cpk", "2d.cpk"})
+        std::ofstream(root / file).put('1');
     std::ofstream(root / "PALActor.cpk").put('1');
     if (MissingWindowsData(root) != L"script.cpk")
         throw std::runtime_error("one missing file");
@@ -294,17 +409,93 @@ int main() {
         CrashCapture on(true, "1.2.3", root);
         if (FindCrash(root))
             throw std::runtime_error("normal session created report");
-        on.RuntimeFailure();
-        on.RuntimeFailure();
+        on.RuntimeFailure("missing generated UI resource: sprites.txt");
+        on.RuntimeFailure("later failure", true);
     }
     const auto report = FindCrash(root);
-    if (!report || report->body.find("\"platform\":\"windows\"") == std::string::npos ||
+    if (!report || report->body.find("startup (exit 4): missing UI sprites.txt") == std::string::npos ||
+        report->body.find("\"platform\":\"windows\"") == std::string::npos ||
         report->body.find("1.2.3") == std::string::npos || Acknowledge(*report, "{\"reportId\":\"wrong\"}"))
         throw std::runtime_error("invalid report or receipt accepted");
     const auto retry = FindCrash(root);
     if (!retry || retry->body != report->body ||
         !Acknowledge(*retry, "{\"reportId\":\"" + retry->id + "\"}") || FindCrash(root))
         throw std::runtime_error("report retry or acknowledgement failed");
+    {
+        const auto dir = root / "interrupted";
+        CrashCapture runtime(true, "1.2.3", dir);
+        // The location goes away after registration but before the first failure.
+        fs::remove(dir);
+        std::ofstream(dir).put('x');
+        runtime.RuntimeFailure("filesystem error: C:/private/save", true);
+        fs::remove(dir);
+        fs::create_directory(dir);
+        runtime.RuntimeFailure(); // host fallback after the player returns exit 4
+        const auto saved = FindCrash(dir);
+        if (!saved || saved->body.find("runtime (exit 4): filesystem error") == std::string::npos ||
+            saved->body.find("private") != std::string::npos)
+            throw std::runtime_error("lost sanitized first failure after temporary write failure");
+        fs::remove(saved->file);
+        runtime.RuntimeFailure();
+        if (!fs::is_empty(dir))
+            throw std::runtime_error("acknowledged report recreated");
+        fs::remove(dir);
+    }
+    {
+        const auto dir = root / "host-only";
+        {
+            CrashCapture host(true, "1.2.3", dir);
+            fs::remove(dir);
+            host.RuntimeFailure("missing generated UI resource: sprites.txt", false, 1);
+            fs::create_directory(dir);
+        }
+        const auto saved = FindCrash(dir);
+        if (!saved || saved->body.find("startup (exit 1): missing UI sprites.txt") == std::string::npos)
+            throw std::runtime_error("host-only failure lost at shutdown");
+        fs::remove(saved->file);
+        fs::remove(dir);
+    }
+    {
+        CrashCapture runtime(true, "1.2.3", root);
+        runtime.RuntimeFailure("filesystem error: C:/private/save", true);
+        const auto pending = FindCrash(root);
+        if (!pending || pending->body.find("runtime (exit 4): filesystem error") == std::string::npos ||
+            pending->body.find("private") != std::string::npos)
+            throw std::runtime_error("unsafe runtime report");
+        fs::remove(pending->file);
+    }
+    {
+        // Exercise the real persisted record and payload, not just the classifier.
+        const struct { const char *error; const char *category; } cases[] = {
+            {"invalid map<K, T> key", "map at missing key"},
+            {"map::at:  key not found", "map at missing key"},
+            {"invalid unordered_map<K, T> key", "unordered map at missing key"},
+            {"unordered_map::at: key not found", "unordered map at missing key"},
+            {"OpenAL operation failed: alGenSources AL_OUT_OF_MEMORY (0xA005) voices=256 member=C:/private/voice.wav", "OpenAL source allocation out of memory"},
+            {"OpenAL operation failed: alGenSources AL_INVALID_VALUE (0xA003) voices=1", "OpenAL source allocation"},
+            {"Combat script binding mutation is not bound: CA_RAGE", "Combat CA_RAGE binding"},
+            {"Combat EAST_F zero requires skill cleanup", "Combat EAST_F cleanup"},
+            {"unsupported Combat Player current-stat update", "Combat current stat"},
+            {"invalid CP936 trail", "CP936 conversion"},
+            {"jump landing spatial sample owner is not bound", "jump runtime"},
+            {"map::at private C:/private/save", "other"},
+            {"unrecognized private C:/private/save", "other"},
+        };
+        for (const auto &item : cases) {
+            CrashCapture capture(true, "1.2.3", root);
+            capture.RuntimeFailure(item.error, true);
+            capture.RuntimeFailure("missing generated UI resource: sprites.txt", false);
+            const auto pending = FindCrash(root);
+            const auto expected = std::string("runtime (exit 4): ") + item.category;
+            if (!pending || pending->body.find(expected) == std::string::npos ||
+                pending->body.find("private") != std::string::npos ||
+                pending->body.find("sprites.txt") != std::string::npos)
+                throw std::runtime_error("crash classification, redaction or first-error retention failed");
+            fs::remove(pending->file);
+        }
+    }
+    for (auto file : {"ui.cpk", "database.cpk", "2d.cpk"})
+        fs::remove(root / file);
     fs::remove(root / "PALActor.cpk");
     fs::remove(root / "script.cpk");
     fs::remove(root);

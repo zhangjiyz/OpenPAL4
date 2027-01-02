@@ -3,6 +3,7 @@
 #include "core/combat/combat_skill_system_owner.h"
 #include "core/scene/scene_player_combat_source.h"
 #include <cstdint>
+#include <optional>
 
 namespace pal4::portable {
 class PlayerRoster;
@@ -10,8 +11,10 @@ class ScenePlayerSkillCollection;
 struct EquipmentInstance;
 // Check the full original field item chain without touching the shared RNG.
 bool CanUseSceneRecovery(CombatSkillSystemOwner&,std::int32_t skill);
+struct SceneRageCost { unsigned caster; std::int32_t amount; };
 bool ApplySceneRecovery(CombatSkillSystemOwner&,PlayerRoster&,std::int32_t skill,
-                        unsigned selected,bool whole_party,std::span<const EquipmentInstance>);
+                        unsigned selected,bool whole_party,std::span<const EquipmentInstance>,
+                        std::optional<SceneRageCost> rage={});
 // Magic rows refer to an attached Skill. The field-use test is Skill.TYPE,
 // not the icon category or Magic.TARGET.
 bool CanUseSceneMagic(CombatSkillSystemOwner&,std::int32_t magic);

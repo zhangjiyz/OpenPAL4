@@ -1,6 +1,7 @@
 #include "../../app/sdl/touch_controls.h"
 #include "../../app/sdl/mobile_virtual_pad.h"
 #include "../../app/sdl/sdl_gamepad.h"
+#include "../../app/sdl/status_input.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -115,10 +116,44 @@ static void CheckCustomPad() {
     Check(!pad.Enabled() && !controls.Layout().externalButtons,"overlay failure suppressed native buttons");
 }
 
+static void CheckStatusInput() {
+    struct Status final:pal4::portable::IChapterStatusWindows {
+        unsigned mode{},presses{},releases{};
+        void Open(std::uint32_t n)override{mode=n;}
+        bool Visible(std::uint32_t n)const override{return mode==n;}
+        bool RepeatPositionInRange()override{return false;}
+        void Advance(float)override{}
+        void KeyDown(std::uint32_t key)override{Check(key==28,"wrong status key");++presses;}
+        void KeyUp(std::uint32_t key)override{Check(key==28,"wrong status key up");++releases;}
+        void MouseClick(std::uint32_t)override{}
+    } status;
+    SDL_Event input{};
+    for(unsigned mode:{2u,3u}){
+        status.Open(mode);
+        input.type=SDL_FINGERDOWN;
+        Check(HandleStatusConfirm(status,input),"timing touch waited for release");
+        input.type=SDL_FINGERUP;
+        Check(!HandleStatusConfirm(status,input),"timing touch fired twice");
+    }
+    status.Open(1);
+    input.type=SDL_FINGERDOWN;
+    Check(!HandleStatusConfirm(status,input),"ice taps must use the original click path");
+    for(auto key:{SDL_SCANCODE_SPACE,SDL_SCANCODE_RETURN,SDL_SCANCODE_KP_ENTER}){
+        input={};input.type=SDL_KEYDOWN;input.key.keysym.scancode=key;
+        Check(HandleStatusConfirm(status,input),"missing status confirm");
+        input.key.repeat=1;
+        Check(!HandleStatusConfirm(status,input),"status auto repeat");
+        input.key.repeat=0;input.type=SDL_KEYUP;
+        Check(HandleStatusConfirm(status,input),"missing status release");
+    }
+    Check(status.presses==5 && status.releases==3,"status trigger count");
+}
+
 int main() {
     SDL_SetMainReady();
     Check(SDL_Init(SDL_INIT_EVENTS)==0,"SDL event queue unavailable");
     CheckCustomPad();
+    CheckStatusInput();
     SDL_Quit();
     CheckMobilePad();
     TouchControls controls;

@@ -121,7 +121,18 @@ struct CsbExecution::Impl {
     }
     Text String(const Cell& value) {
         const Cell selected=std::holds_alternative<Reference>(value)?Read(Ref(value)):value;
-        if(!std::holds_alternative<Text>(selected) || !std::get<Text>(selected))throw std::runtime_error("legacy string reference required");return std::get<Text>(selected);
+        const auto* text=std::get_if<Text>(&selected);
+        if(text && *text)return *text;
+        // Instruction indices differ between script packages. Report the VM
+        // operation and cell kind, never the cell value or script strings.
+        const auto& code=function->instructions;
+        const auto& op=code.at(pc-1);
+        std::ostringstream detail;
+        detail<<"legacy string reference required (opcode="<<unsigned(op.opcode);
+        if(op.opcode==97)detail<<" service="<<(0u-static_cast<std::uint32_t>(op.operand));
+        if(pc>=2)detail<<" prior_opcode="<<unsigned(code[pc-2].opcode);
+        detail<<" cell="<<(text?"null-string":std::holds_alternative<Reference>(selected)?"reference":"number")<<')';
+        throw std::runtime_error(detail.str());
     }
     void Jump(const CsbInstruction& instruction) {
         const auto target=std::int64_t(instruction.offset)+instruction.bytes+

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 // Host regression for the Android player's single-output path. No window,
 // Android device, or speakers required; pass the original VideoB.cpk.
@@ -23,6 +24,10 @@ void Play(const char* archive,const char* member){
     bool paused=false,changed=false;
     while(!movie.ended && SDL_GetTicks64()-start<90000){
         movie.Poll(std::cout);
+        movie.Draw([](auto rgba,int width,int height){
+            Check(width>0 && height>0 && rgba.size()==std::size_t(width)*std::size_t(height)*4,
+                  "invalid movie video frame");
+        });
         if(movie.position>.35 && !paused){
             movie.Pause(true);
             const auto held=movie.position;
@@ -36,7 +41,8 @@ void Play(const char* archive,const char* member){
         SDL_Delay(4);
     }
     if(!movie.error.empty())throw std::runtime_error(movie.error);
-    Check(movie.ended && movie.loaded && changed && nonSilent>0,"movie did not finish with audio");
+    Check(movie.ended && movie.loaded && movie.frames>0 && changed && nonSilent>0,
+          "movie did not finish with visible frames and audio");
     std::cout<<member<<" seconds="<<movie.position<<" nonSilent="<<nonSilent<<std::endl;
 }
 }
@@ -53,6 +59,20 @@ int main(int argc,char** argv)try{
         Play(argv[1],member);
         Check(Mix_QuerySpec(nullptr,nullptr,nullptr)==1,"movie changed game mixer ownership");
     }
+    // Check that the existing mixer is still usable after movie destruction,
+    // not merely that Mix_QuerySpec reports a non-null device.
+    std::vector<Sint16> tone(48000/4*2,8191);
+    auto* chunk=Mix_QuickLoad_RAW(reinterpret_cast<Uint8*>(tone.data()),
+                                  static_cast<Uint32>(tone.size()*sizeof(Sint16)));
+    Check(chunk!=nullptr,"cannot create mixer continuity sample");
+    nonSilent=0;
+    Mix_Volume(0,MIX_MAX_VOLUME);
+    Check(Mix_PlayChannel(0,chunk,0)==0,"game mixer cannot play after movie");
+    const auto deadline=SDL_GetTicks64()+2000;
+    while(!nonSilent && SDL_GetTicks64()<deadline)SDL_Delay(5);
+    Mix_HaltChannel(0);
+    Mix_FreeChunk(chunk);
+    Check(nonSilent>0,"game mixer produced no audio after movie");
     Mix_SetPostMix(nullptr,nullptr);
     Mix_CloseAudio();
     SDL_Quit();

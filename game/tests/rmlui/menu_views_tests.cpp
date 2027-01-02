@@ -315,8 +315,17 @@ void Run(Rml::Context& context,const std::string& root,Renderer& renderer){
     Find(context,"BtnNewGame").SetPseudoClass("disabled",true);
     menu->ActivateSelection();Require(!menu->TakeAction(),"disabled menu action escaped");
     Find(context,"BtnNewGame").SetPseudoClass("disabled",false);
-    menu->PointerDown();menu->SuspendUi();menu->ResumeUi();menu->PointerUp();
+    menu->PointerDown();menu->SuspendUi();
+    menu->PointerUp();menu->PointerMove(10,10);menu->PointerDown();
+    menu->MoveSelection(1);menu->ActivateSelection();
+    Require(!menu->TakeAction(),"suspended menu consumed delayed input");
+    bool rejectedDraw=false;
+    try{menu->Draw(0);}catch(const std::logic_error&){rejectedDraw=true;}
+    Require(rejectedDraw,"drawing a suspended title must still fail");
+    menu->ResumeUi();menu->PointerUp();
     Require(!menu->TakeAction(),"suspend retained a pressed control");
+    menu->ActivateSelection();menu->SuspendUi();menu->ResumeUi();
+    Require(!menu->TakeAction(),"suspend retained a queued action");
     context.SetDimensions({1600,900});menu->ActivateSelection();
     Require(menu->TakeAction()==MainMenuAction::new_game,"resized menu selection failed");
     context.Update();
@@ -355,6 +364,10 @@ void Run(Rml::Context& context,const std::string& root,Renderer& renderer){
     context.Update();Require(context.GetNumDocuments()==0,"loading document leaked");
     menu->ResumeUi();menu->ActivateSelection();
     Require(menu->TakeAction()==MainMenuAction::new_game,"menu did not return after loading");
+    menu->SuspendUi();menu->AbandonGraphics();
+    bool rejectedInput=false;
+    try{menu->PointerUp();}catch(const std::logic_error&){rejectedInput=true;}
+    Require(rejectedInput,"abandoned graphics must not be treated as temporary suspension");
     menu.reset();context.Update();Require(context.GetNumDocuments()==0,"menu document leaked on destruction");
     CheckAuthoredHud(context,root);
 }

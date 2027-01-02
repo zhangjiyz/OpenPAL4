@@ -24,7 +24,8 @@ static NSArray<NSURL *> *Sources(const std::array<std::string,2> &urls) {
 
 static NSArray<NSURL *> *ManifestURLs(Platform platform) {
     NSString *channel = Channel(platform);
-    return channel ? Sources(launcher::updates::Manifests(channel.UTF8String)) : nil;
+    NSString *releaseChannel = channel ? [channel stringByAppendingString:@"-release"] : nil;
+    return releaseChannel ? Sources(launcher::updates::Manifests(releaseChannel.UTF8String)) : nil;
 }
 
 NSURL *ManifestURL(Platform platform) {
@@ -39,7 +40,7 @@ NSDictionary *ReadManifest(NSURL *file, Platform platform) {
         const auto m=launcher::ParseManifest({static_cast<const char *>(data.bytes),data.length},platform);
         // Build the URL from validated fields, never from a URL supplied by the manifest.
         NSString *name=@(m.file.c_str());
-        return @{@"file":name,@"url":Sources(launcher::updates::Assets(m.tag,m.file)).firstObject,@"size":@(m.size),
+        return @{@"file":name,@"tag":@(m.tag.c_str()),@"url":Sources(launcher::updates::Assets(m.tag,m.file)).firstObject,@"size":@(m.size),
                  @"sha256":@(m.sha256.c_str()),@"versionCode":@(m.versionCode),
                  @"versionName":@(m.version.c_str()),@"portVersion":@(m.version.c_str()),
                  @"coreVersion":@(m.coreVersion.c_str()),@"releaseNotes":@(m.releaseNotes.c_str())};
@@ -67,24 +68,21 @@ bool VerifyDownload(NSURL *file, NSDictionary *asset) {
 
 static NSArray<NSURL *> *OfficialAssetURLs(NSDictionary *asset, Platform platform) {
     NSString *channel = Channel(platform);
-    NSString *version = asset[@"versionName"];
-    NSNumber *code = asset[@"versionCode"];
     NSURL *url = asset[@"url"];
-    if (!channel || ![version isKindOfClass:NSString.class] || !version.length ||
-        ![code isKindOfClass:NSNumber.class] || code.longLongValue < 1 || code.longLongValue > 2100000000 ||
-        ![code isEqualToNumber:@(code.longLongValue)] || ![url isKindOfClass:NSURL.class]) return nil;
-    // ReadManifest validates the full version syntax. Also ensure version and
-    // build can only contribute literal path characters at the handoff boundary.
-    if ([version rangeOfCharacterFromSet:
-            [NSCharacterSet characterSetWithCharactersInString:@"0123456789."].invertedSet].location != NSNotFound ||
-        [version containsString:@".."]) return nil;
-    NSString *build = [NSString stringWithFormat:@"%lld", code.longLongValue];
-    NSString *name = platform == Platform::ios
-        ? [NSString stringWithFormat:@"OpenPAL4-%@-%@-iOS-arm64-unsigned.ipa", version, build]
-        : platform == Platform::macos_arm64 ? @"OpenPAL4-macOS-AppleSilicon.zip" : @"OpenPAL4-macOS-Intel.zip";
-    NSString *tag = [NSString stringWithFormat:@"%@-v%@-c%@", channel, version, build];
-    if (![name isEqual:asset[@"file"]]) return nil;
-    auto urls = Sources(launcher::updates::Assets(tag.UTF8String, name.UTF8String));
+    if (!channel || ![url isKindOfClass:NSURL.class]) return nil;
+    // Revalidate at installer handoff, using the same per-architecture rules as
+    // the initial read. The only permitted URLs are derived from parsed fields.
+    NSMutableDictionary *fields = [asset mutableCopy];
+    [fields removeObjectForKey:@"url"];
+    fields[@"platform"] = channel;
+    if (![NSJSONSerialization isValidJSONObject:fields]) return nil;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:nil];
+    if (!data.length) return nil;
+    NSArray<NSURL *> *urls;
+    try {
+        const auto m = launcher::ParseManifest({static_cast<const char *>(data.bytes), data.length}, platform);
+        urls = Sources(launcher::updates::Assets(m.tag, m.file));
+    } catch (const std::exception &) { return nil; }
     for (NSURL *expected in urls)
         if ([url.absoluteString isEqual:expected.absoluteString]) return urls;
     return nil;

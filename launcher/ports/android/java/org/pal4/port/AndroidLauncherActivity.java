@@ -18,7 +18,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.view.View;
 
 import java.io.IOException;
@@ -110,8 +109,8 @@ public final class AndroidLauncherActivity extends Activity {
         volatile AndroidLauncherActivity owner;
         final LauncherFlow flow = new LauncherFlow();
         // After process death only Android can restore an already committed session.
-        boolean busy() { return waitingPermission || pendingExport != null || committing || flow.busy(); }
-        boolean waitingPermission;
+        boolean busy() { return permission.pending() || pendingExport != null || committing || flow.busy(); }
+        final InstallPermission permission = new InstallPermission();
         boolean waitingNotification;
         boolean committing;
         long nextAutoCheck;
@@ -180,7 +179,7 @@ public final class AndroidLauncherActivity extends Activity {
         state.owner = this;
         if (saved != null && retained == null) {
             state.session = saved.getInt("session", -1);
-            state.waitingPermission = saved.getBoolean("permission", false);
+            if (saved.getBoolean("permission", false)) state.permission.begin();
             state.pendingExport = saved.getString("pendingExport");
             state.committing = saved.getBoolean("committing", false);
             state.installToken = saved.getString("installToken");
@@ -219,6 +218,9 @@ public final class AndroidLauncherActivity extends Activity {
         if(state.lan!=null && !state.waitingForDataFile && !state.busy())try{state.lan.resume();}catch(RuntimeException e){state.show("局域网恢复失败："+detail(e));}
         MAIN.removeCallbacks(lanPoll);MAIN.post(lanPoll);
         AndroidUpdateRestart.dismissNotice(this);
+        // Some settings activities resume us without delivering a useful result.
+        if (state.permission.pending() && getPackageManager().canRequestPackageInstalls())
+            finishInstallPermission(true);
         if (state.showDetails && updateDialog == null) showUpdateDetails();
         // A launcher resumed from Home need not go through onCreate again.
         if (!state.showDetails && BuildConfig.ONLINE_UPDATES
@@ -306,7 +308,7 @@ public final class AndroidLauncherActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("session", state.session);
-        out.putBoolean("permission", state.waitingPermission);
+        out.putBoolean("permission", state.permission.pending());
         out.putString("pendingExport", state.pendingExport);
         out.putBoolean("committing", state.committing);
         out.putString("installToken", state.installToken);
@@ -437,6 +439,10 @@ public final class AndroidLauncherActivity extends Activity {
 
     private void requestUpdate() {
         if (state.busy() || state.waitingNotification || state.update == null) return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            openInstallPermission();
+            return;
+        }
         if (!state.flow.download()) return;
         state.message = "";
         state.downloadPercent = 0;
@@ -515,18 +521,42 @@ public final class AndroidLauncherActivity extends Activity {
         });
     }
 
-    private void installDownloaded() {
-        if (state.session < 0 || state.committing) return;
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            state.waitingPermission = true;
-            state.show("请允许此应用安装更新，返回后继续。");
-            try {
-                startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName())), INSTALL_PERMISSION);
-            } catch (RuntimeException e) { failInstall("无法打开安装授权：" + detail(e)); }
+    private void openInstallPermission() {
+        if (!state.permission.begin()) return;
+        // The user may have enabled it manually while the retry prompt was open.
+        if (getPackageManager().canRequestPackageInstalls()) {
+            finishInstallPermission(true);
             return;
         }
-        state.waitingPermission = false;
+        state.show("请开启「允许来自此来源的应用」，返回后自动继续更新。");
+        if (!InstallPermission.openSettings(this, INSTALL_PERMISSION))
+            failInstall("无法自动打开授权页面。" + InstallFailure.PERMISSION, false);
+    }
+
+    private void finishInstallPermission(boolean allowed) {
+        switch (state.permission.returned(allowed, state.session, state.update != null)) {
+            case IGNORE: return;
+            case EXPLAIN: failInstall(InstallFailure.PERMISSION); return;
+            case COMMIT: installDownloaded(); return;
+            case DOWNLOAD: retryUpdate(); return;
+            case RECHECK:
+                state.show("已获得安装权限。请在检查到新版本后点更新图标继续。");
+                checkForUpdate();
+        }
+    }
+
+    private void retryUpdate() {
+        if (updateDialog == null) showUpdateDetails();
+        if (updateDialog != null) requestUpdate();
+    }
+
+    private void installDownloaded() {
+        if (state.session < 0 || state.committing) return;
+        // Permission can change during the download. Keep this verified session while away.
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            openInstallPermission();
+            return;
+        }
         state.committing = true;
         state.installToken = "pal4-install:" + UUID.randomUUID();
         state.show("请在系统界面确认安装。如未自动重开，请点完成通知或从桌面打开。");
@@ -545,7 +575,7 @@ public final class AndroidLauncherActivity extends Activity {
             if (!AndroidUpdateRestart.remember(this, state.session, state.targetVersion, state.installToken))
                 throw new IOException("无法保存安装状态。");
             AndroidUpdateClient.commit(this, state.session, pending.getIntentSender());
-        } catch (IOException | RuntimeException e) { failInstall("安装更新失败：" + detail(e)); }
+        } catch (IOException | RuntimeException e) { failInstall("无法提交安装请求，请重新尝试更新。"); }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -577,10 +607,8 @@ public final class AndroidLauncherActivity extends Activity {
             else importSelectedData(uri);
             return;
         }
-        if (request != INSTALL_PERMISSION || !state.waitingPermission) return;
-        state.waitingPermission = false;
-        if (getPackageManager().canRequestPackageInstalls()) installDownloaded();
-        else failInstall("未获得安装授权，已取消更新。");
+        if (request == INSTALL_PERMISSION)
+            finishInstallPermission(getPackageManager().canRequestPackageInstalls());
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -608,13 +636,13 @@ public final class AndroidLauncherActivity extends Activity {
             Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
             if (confirm == null) { failInstall("系统未提供安装确认界面。"); return; }
             try { startActivity(confirm); }
-            catch (RuntimeException e) { failInstall("无法打开安装确认：" + detail(e)); }
+            catch (RuntimeException e) { failInstall("无法打开系统安装确认窗口，请返回启动器重试。"); }
         } else if (result == PackageInstaller.STATUS_SUCCESS) {
             // If this is still the old process, leave the marker for its replacement.
             state.show("更新已安装，正在重新打开启动器。");
         } else {
             String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            failInstall("安装未完成" + (message == null ? "。" : "：" + message));
+            failInstall(InstallFailure.reason(result, message));
         }
     }
 
@@ -622,19 +650,32 @@ public final class AndroidLauncherActivity extends Activity {
         AndroidUpdateRestart.clear(this);
         state.session = -1;
         state.flow.endInstall();
-        state.waitingPermission = state.committing = false;
+        state.permission.clear();
+        state.committing = false;
         state.installToken = null;
         state.update = null;
         state.show("更新安装成功。");
     }
 
     private void failInstall(String message) {
+        failInstall(message, true);
+    }
+
+    private void failInstall(String message, boolean canOpenSettings) {
         AndroidUpdateRestart.clear(this);
         if (state.session >= 0) AndroidUpdateClient.abandon(getApplicationContext(), state.session);
-        state.session = -1; state.waitingPermission = false; state.committing = false;
+        state.session = -1; state.permission.clear(); state.committing = false;
         state.installToken = null;
         state.flow.endInstall();
-        state.show(message);
+        boolean allowed = getPackageManager().canRequestPackageInstalls();
+        if (!allowed && canOpenSettings) message = InstallFailure.PERMISSION;
+        state.show("更新未安装：" + message);
+        if (!isFinishing() && !isDestroyed()) {
+            Runnable retry = null;
+            if (!allowed && canOpenSettings) retry = this::openInstallPermission;
+            if (allowed && state.update != null) retry = this::retryUpdate;
+            launcher.showInstallFailure(message, allowed ? "重新下载并安装" : "去设置", retry);
+        }
     }
 
     private String requestedStorage() {

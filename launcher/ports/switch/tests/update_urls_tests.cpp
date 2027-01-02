@@ -5,10 +5,10 @@
 using namespace pal4::switch_update::urls;
 int main() {
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return 1;
-    const auto manifests = pal4::launcher::updates::Manifests("switch");
+    const auto manifests = pal4::launcher::updates::Manifests("switch-release");
     const auto files = pal4::launcher::updates::Assets("switch-v0.1.10", "OpenPAL4-Switch-0.1.10.nro");
-    assert(manifests[0] == "https://cnb.cool/OpenPAL4/OpenPAL4/-/git/raw/updates/switch.json");
-    assert(manifests[1] == "https://raw.githubusercontent.com/betesla/OpenPAL4/updates/switch.json");
+    assert(manifests[0] == "https://cnb.cool/OpenPAL4/OpenPAL4/-/git/raw/updates/switch-release.json");
+    assert(manifests[1] == "https://raw.githubusercontent.com/betesla/OpenPAL4/updates/switch-release.json");
     auto index = [](auto url, size_t i) { return Trusted(url, i, "", "", true); };
     auto asset = [](auto url, size_t i) {
         return Trusted(url, i, "switch-v0.1.10", "OpenPAL4-Switch-0.1.10.nro", false);

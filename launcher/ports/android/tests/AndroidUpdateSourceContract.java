@@ -1,9 +1,11 @@
 package org.pal4.port;
 
+import android.content.pm.PackageInstaller;
 import java.net.URL;
 
 public final class AndroidUpdateSourceContract {
     private static final String FILE = "OpenPAL4-Android-0.1.5-arm64-update.apk";
+    private static final String RELEASE_FILE = "OpenPAL4-Android-arm64-C0.2.6-P0.2.6.apk";
 
     private static void rejectIndex(String json) throws Exception {
         try {
@@ -18,7 +20,7 @@ public final class AndroidUpdateSourceContract {
             "\",\"size\":100,\"sha256\":\"" + hash + "\",\"tag\":\"android-v0.1.5-c6\"}";
         AndroidUpdateClient.UpdateInfo update = AndroidUpdateClient.parseIndex(legacy);
         int[] attempts = {0};
-        AndroidUpdateClient.firstVerified(UpdateSources.manifests("android"), () -> false,
+        AndroidUpdateClient.firstVerified(UpdateSources.manifests("android-release"), () -> false,
             ignored -> AndroidUpdateClient.parseIndex(++attempts[0] == 1 ? "{}" : legacy));
         if (attempts[0] != 2) throw new AssertionError("invalid native manifest not retried");
         if (update.versionCode != 6 || !update.versionName.equals("0.1.5") ||
@@ -33,6 +35,12 @@ public final class AndroidUpdateSourceContract {
         update = AndroidUpdateClient.parseIndex(explicitAndroid.replace("97.1.0", "0.1.0"));
         if (!update.isNewerThan(5) || update.isNewerThan(6))
             throw new AssertionError("a lower core version must not affect Android updates");
+        String release = "{\"platform\":\"android\",\"versionName\":\"0.2.6\",\"portVersion\":\"0.2.6\"," +
+            "\"coreVersion\":\"0.2.6\",\"versionCode\":26,\"file\":\"" + RELEASE_FILE +
+            "\",\"size\":100,\"sha256\":\"" + hash + "\",\"tag\":\"R26\"}";
+        update = AndroidUpdateClient.parseIndex(release);
+        if (!update.isNewerThan(25) || update.isNewerThan(26) || !update.fileName.equals(RELEASE_FILE))
+            throw new AssertionError("consolidated release index or versionCode ordering");
         rejectIndex(explicitAndroid.replace("\"android\"", "\"switch\""));
         rejectIndex(explicitAndroid.replace("\"android\"", "\"windows\""));
         rejectIndex(legacy.replace("android-v0.1.5-c6", "core-v0.1.5"));
@@ -52,15 +60,15 @@ public final class AndroidUpdateSourceContract {
     }
 
     private static void sources() throws Exception {
-        String[] manifests = UpdateSources.manifests("android");
-        String[] assets = UpdateSources.assets("android-v0.1.5-c6", FILE);
+        String[] manifests = UpdateSources.manifests("android-release");
+        String[] assets = UpdateSources.assets("R26", RELEASE_FILE);
         for (String[] pair : new String[][] { manifests, assets, UpdateSources.notes() }) {
             if (pair.length != 2 || !pair[0].startsWith("https://cnb.cool/OpenPAL4/OpenPAL4/") ||
                 !pair[1].contains("/betesla/OpenPAL4/") || !pair[1].startsWith("https://"))
                 throw new AssertionError("unexpected source order");
         }
-        for (String m : manifests) if (!m.endsWith("/android.json")) throw new AssertionError(m);
-        for (String a : assets) if (!a.endsWith("/android-v0.1.5-c6/" + FILE)) throw new AssertionError(a);
+        for (String m : manifests) if (!m.endsWith("/android-release.json")) throw new AssertionError(m);
+        for (String a : assets) if (!a.endsWith("/R26/" + RELEASE_FILE)) throw new AssertionError(a);
         String[] cdns = {"asset.cnb.cool", "release-assets.githubusercontent.com"};
         for (int i = 0; i < 2; ++i) {
             URL origin = new URL(assets[i]);
@@ -124,7 +132,51 @@ public final class AndroidUpdateSourceContract {
             throw new AssertionError("Android update history range or fallback");
     }
 
+    private static void installPermission() {
+        InstallPermission gate = new InstallPermission();
+        if (gate.returned(true, -1, true) != InstallPermission.Next.IGNORE ||
+                !gate.begin() || gate.begin() || !gate.pending())
+            throw new AssertionError("only an explicit request may start one settings trip");
+        if (gate.returned(false, -1, true) != InstallPermission.Next.EXPLAIN || gate.pending() ||
+                gate.returned(true, -1, true) != InstallPermission.Next.IGNORE)
+            throw new AssertionError("denial must not start a download or reopen settings");
+        if (!gate.begin() || gate.returned(true, -1, true) != InstallPermission.Next.DOWNLOAD ||
+                gate.returned(true, -1, true) != InstallPermission.Next.IGNORE)
+            throw new AssertionError("grant should start one download");
+        gate.begin();
+        if (gate.returned(true, 42, true) != InstallPermission.Next.COMMIT ||
+                gate.returned(true, 42, true) != InstallPermission.Next.IGNORE)
+            throw new AssertionError("reuse a verified session once");
+        gate.begin();
+        if (gate.returned(true, -1, false) != InstallPermission.Next.RECHECK)
+            throw new AssertionError("missing version after process recreation");
+    }
+
+    private static void installFailures() {
+        String rejected = "INSTALL_FAILED_ABORTED: User rejected permissions";
+        String aborted = InstallFailure.reason(PackageInstaller.STATUS_FAILURE_ABORTED, null);
+        if (!aborted.contains("安装确认") || !aborted.contains("「安装」") ||
+                !aborted.equals(InstallFailure.reason(PackageInstaller.STATUS_FAILURE_ABORTED, rejected)) ||
+                !aborted.equals(InstallFailure.reason(PackageInstaller.STATUS_FAILURE, rejected)) ||
+                !aborted.equals(InstallFailure.reason(PackageInstaller.STATUS_FAILURE, "User rejected permissions")))
+            throw new AssertionError("installer cancellation should explain system confirmation");
+        if (!InstallFailure.PERMISSION.contains("安装未知应用") || !InstallFailure.PERMISSION.contains("开源仙剑4") ||
+                !InstallFailure.PERMISSION.contains("返回") || !InstallFailure.MANUAL.contains("不要卸载"))
+            throw new AssertionError("missing permission or save protection instructions");
+        if (!InstallFailure.reason(PackageInstaller.STATUS_FAILURE_STORAGE, rejected).contains("空间") ||
+                !InstallFailure.reason(PackageInstaller.STATUS_FAILURE_BLOCKED, null).contains("限制") ||
+                !InstallFailure.reason(PackageInstaller.STATUS_FAILURE_CONFLICT, null).contains("冲突") ||
+                !InstallFailure.reason(PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, null).contains("不兼容") ||
+                !InstallFailure.reason(PackageInstaller.STATUS_FAILURE_INVALID, null).contains("重新下载"))
+            throw new AssertionError("specific installer status must take priority over vendor details");
+        String fallback = InstallFailure.reason(999, "vendor failure: /data/app/private.apk");
+        if (!fallback.contains("重试") || !fallback.equals(InstallFailure.reason(999, null)))
+            throw new AssertionError("unexpected raw installer detail");
+    }
+
     public static void main(String[] args) throws Exception {
+        installPermission();
+        installFailures();
         history();
         // Android SDK android.jar contains JNI/JSON stubs, not a native library.
         // Run with --native when pal4_launcher is available on java.library.path.

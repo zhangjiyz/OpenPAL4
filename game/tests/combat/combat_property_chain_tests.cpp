@@ -94,9 +94,20 @@ int main(int argc, char** argv) {
             };
             verify_state_queries(player_chain, player.ActorState());
             verify_state_queries(monster_chain, monster.ActorState());
-            Check(player_chain.QueryAiType()==player.ActorState().current[83u] &&
+            Check(slot.combat_source.State().current[83]==0xffffffffu &&
+                  slot.combat_source.State().base[83]==0xffffffffu &&
+                  player.CurrentPropertyWord(83u)==0u && player.BasePropertyWord(83u)==0u &&
+                  player_chain.QueryAiType()==0u,
+                  "Player Combat entry did not initialize both AI words independently of Scene");
+            player.SetBasePropertyWord(83u,17u);
+            Check(player_chain.QueryAiType()==0u, "AI query bypassed the current Player word");
+            (void)player.RebuildStats();
+            Check(player_chain.QueryAiType()==17u, "AI query overwrote a later gameplay change");
+            player.SetBasePropertyWord(83u,0u);
+            (void)player.RebuildStats();
+            Check(player_chain.QueryAiType()==0u &&
                   monster_chain.QueryAiType()==monster.ActorState().current[83u],
-                  "base AI type differs from live actor image");
+                  "AI lookup after rebuild changed the Monster or lost the Player default");
             const auto* ai_type=monster.InitialProperties().Find("AI_TYPE");
             Check(ai_type && std::holds_alternative<std::uint32_t>(*ai_type) &&
                   monster_chain.QueryAiType()==std::get<std::uint32_t>(*ai_type),
@@ -492,8 +503,8 @@ int main(int argc, char** argv) {
                   "EAST_B3 status did not use native command filter");
             (void)player_chain.CreateStatus(1u, 4u);
             verify_state_queries(player_chain, player.ActorState());
-            Check(player_chain.QueryAiType()==player.ActorState().current[83u],
-                  "stacked status chain did not forward AI type");
+            Check(player_chain.QueryAiType()==0u,
+                  "stacked status chain did not forward the effective Player AI type");
             Check(player_chain.QueryAttackFactor(4u)==std::bit_cast<float>(player.ActorState().current[65u]),
                   "stacked status chain did not forward attack factor");
             Check(player_chain.QueryStat(1u)==player.ActorState().current[2u],

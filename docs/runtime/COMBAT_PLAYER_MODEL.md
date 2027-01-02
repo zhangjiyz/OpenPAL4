@@ -11,6 +11,14 @@ these values to Combat, which validates and uses the copied model name. The
 source must be a prepared Scene player; the event receiver must outlive its use.
 The shared model pool owns the resource source and must outlive its caches.
 
+Resolve `RA_MODEL` **after** preparing each Scene player on every battle entry.
+Do not retain a costume in a long-lived platform binding or treat a legitimate
+costume change as evidence of a modified save. Replaying the pre-0.1.40
+binding with the original assets reproduces both stale 101 → 102 and
+102 → 101 mismatches for role 1001. The costume section of
+`combat_actor_start_tests.cpp` exercises normal and quick battles, including
+the partial return from Qionghua, without reloading the session.
+
 `CombatPlayerModelCache` checks out real resources from the same `CombatModelPool` as
 Monster bindings, uses `ActorManagerPlayerAnimationCache::Activate/FindOrLoad`,
 and retains checked-out children in the Player-local cache after current model
@@ -49,14 +57,36 @@ review required; its two writes are shown in the original export.
 
 Combat copies the records and context lists through the actor-state subset of
 `ActorManagerPlayerDataTransfer::CopyFromSource`. The copied health state seeds
-`CombatLiveStats` without emitting an event. HP/SP/MP writes then use the shared
-validator and health/event path. Combat properties and equipment are independent
+`CombatLiveStats` without emitting an event. All ten extended integer writes use
+the shared validator and event path; HP/SP/MP alone are clamped. Combat properties and equipment are independent
 copies; changes do not silently mutate the Scene owner. The Combat model now
 owns the copied timed/permanent skill contexts plus contexts adopted by the
 bounded Combat Skill execution path. `CombatSkillExecution::CleanupActorSkills`
 removes them through the model lifecycle and releases leases for contexts that
 name registered actors. Copied external context identities remain borrowed and
 their original owners must outlive use.
+
+### Extended integer writes during 搜囊探宝 and 凌空摘星
+
+The Player setter (vtable +0x44, `0x56D560`) accepts slots 0–9 and returns
+the index without dispatch for out-of-range writes. `0x440350` writes word
+`51 + slot` of the current property image. The model delegates both assignment
+and addition to [CombatLiveStats](COMBAT_LIVE_STATS.md) instead of maintaining
+a narrower second list of allowed fields.
+
+韩菱纱's 103/104 T01 and T02 animation bindings identify `H_TH01.1` and
+`H_TH02.1`. Original stunt 5507 runs 7407 → 17044; 5508 runs 7408 → 17045
+→ 7401. On a successful roll, 9107 (`0x5801F0`) and 9108 (`0x5802D0`)
+clear the **target's** item/count and money slots (0/1 and 2), even when
+already empty, then separately clear the base words at +0xD0/+0xD4/+0xD8.
+Rejecting the Player write before the unchanged-value check used to abort
+the whole skill. Neither target selection nor loot transfer rules change here.
+
+`pal4_combat_skill_execution_contract <gamedata>` uses both original records
+with seed 3 and a Player target. It checks the two rolls, the cleared slots
+and the 7401 damage dispatch, not an actual damage formula or the reason the
+field reports reached a Player. `pal4_combat_player_model_tests <gamedata>`
+checks direct slot updates, deltas, unchanged values and event payloads.
 
 Original `ActorManagerPlayerDataTransfer::CopyFromSource` copies both 336-byte
 actor records, timed/permanent skill collections, equipment and other Player

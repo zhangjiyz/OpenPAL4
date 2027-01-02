@@ -618,14 +618,18 @@ class Desktop:
         self.update_button.configure(state="disabled", text="检查中…")
         def checked(info, error):
             self.available = info
-            label = "更新至 " + info["versionName"] if info else "检查更新"
+            if info:
+                label = f"更新至核心 {info['coreVersion']} / Linux {info['portVersion']}"
+            else:
+                label = "检查更新"
             self.update_button.configure(state="normal", text=label)
             if not automatic:
                 if info:
                     self.offer_update()
                 else:
                     self.show_text("检查更新", error or "已是最新版本。")
-        self.update_job(lambda: linux_update.check(PORT_VERSION, self.update_stopped.is_set), checked)
+        self.update_job(lambda: linux_update.check(PORT_VERSION, self.update_stopped.is_set,
+                                                   current_core=CORE_VERSION), checked)
 
     def update_job(self, task, done):
         results = queue.Queue()
@@ -650,7 +654,8 @@ class Desktop:
             return
         info = self.available
         notes = info.get("releaseNotes", "").strip()
-        prompt = (f"Linux {PORT_VERSION} → {info['versionName']} · {info['size'] / 1048576:.1f} MiB\n"
+        prompt = (f"核心 {CORE_VERSION} → {info['coreVersion']} · Linux {PORT_VERSION} → {info['portVersion']} · "
+                  f"{info['size'] / 1048576:.1f} MiB\n"
                   f"{notes[:360]}\n\n下载、校验并安装后将重启启动器。游戏资源、存档和设置不变。")
         if not self.confirm("安装 Linux 更新？", prompt):
             return
@@ -671,7 +676,8 @@ class Desktop:
             self.available = None
             self.update_button.configure(text="重新检查更新")
             self.show_text("更新失败", error)
-        self.update_job(lambda: linux_update.install(self.bundle, PORT_VERSION, info, self.update_stopped.is_set), installed)
+        self.update_job(lambda: linux_update.install(self.bundle, PORT_VERSION, info, self.update_stopped.is_set,
+                                                      current_core=CORE_VERSION), installed)
 
     def style(self, widget, **roles):
         self.theme_widgets[widget] = roles

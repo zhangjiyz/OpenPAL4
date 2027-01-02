@@ -8,9 +8,11 @@
 #include "core/characters/native_player_basic_field_schema.h"
 #include "core/characters/player_save_document_serializer.h"
 #include "core/characters/player_equipment.h"
+#include "core/saves/save_validation.h"
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -392,9 +394,9 @@ void ValidateIndexedFields(
         if (field.index_count == 0u) continue;
         const auto& value = RequireField(values, field.name);
         const auto* integer = std::get_if<std::int32_t>(&value.value);
-        Require(integer != nullptr && *integer >= 0 &&
-                    static_cast<std::uint32_t>(*integer) < field.index_count,
-                "saved player enum index is outside its registered range");
+        if (!integer || *integer < 0 || static_cast<std::uint32_t>(*integer) >= field.index_count)
+            throw SaveValidationError(SaveIssue::attributes,
+                                      "saved player enum index is outside its registered range");
     }
 }
 
@@ -636,6 +638,34 @@ void WritePlayerManagerSaveSection(
     WritePlayerManagerMetadata(staged, state.metadata);
     Require(output.WriteBytes(staged.Bytes()),
             "player-manager staged section append failed");
+}
+
+void ValidateSavedPlayerValues(const PlayerManagerSaveState& state) {
+    const auto basic_schema = NativePlayerBasicFieldSchema::Build();
+    const auto player_schema = NativePlayerFieldSchema::Build();
+    for (std::size_t slot = 0; slot < state.roles.size(); ++slot) {
+        const auto& role = state.roles[slot];
+        ValidateIndexedFields(role.basic_fields, basic_schema);
+        ValidateIndexedFields(role.player_fields, player_schema);
+        for (const auto* fields : {&role.basic_fields, &role.player_fields}) {
+            for (const auto& field : *fields) {
+                if (const auto* value = std::get_if<float>(&field.value); value && !std::isfinite(*value))
+                    throw SaveValidationError(SaveIssue::attributes, "saved player attribute is not finite");
+            }
+            const auto level = std::get<std::int32_t>(RequireField(*fields, "CA_LEVEL").value);
+            if (level < 1 || level > 99)
+                throw SaveValidationError(SaveIssue::level, "saved Player level is outside the upgrade table");
+        }
+
+        // PLAYER_TYPE identifies the fixed role, not the mutable CombatPosition.
+        // A mismatched identity otherwise survives loading until the next battle.
+        const auto type = std::get<std::int32_t>(RequireField(role.player_fields, "PLAYER_TYPE").value);
+        if (type != static_cast<std::int32_t>(slot))
+            throw SaveValidationError(SaveIssue::identity, "saved Player identity differs from its roster slot");
+        const auto& model = std::get<std::string>(RequireField(role.player_fields, "RA_MODEL").value);
+        if (model.empty() || model.find('\0') != std::string::npos)
+            throw SaveValidationError(SaveIssue::model, "saved Player model name is empty or truncated");
+    }
 }
 
 void RestorePlayerManagerProgress(const PlayerManagerSaveState& state,

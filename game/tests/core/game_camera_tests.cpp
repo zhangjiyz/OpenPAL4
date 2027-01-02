@@ -37,6 +37,9 @@ void BoundaryInterval(){
         for(auto& sector:world.sectors)sector.collision.emplace();
         const rw_collision::Vector3 start{sign*f(0xc52ad4a6),0,0};
         const rw_collision::Vector3 end{sign*f(0xc50f433a),0,0};
+        // Exercise the real sector collision query first, so a regression
+        // reports the same failure as the in-game camera.
+        Check(rw_collision::ForAllWorldLineIntersections(world,start,end,[](const auto&){return false;}));
         rw_collision::WorldLineIterator iterator(world,start,end);
         unsigned sectors{};
         while(auto leaf=iterator.NextSector()){
@@ -44,7 +47,6 @@ void BoundaryInterval(){
             ++sectors;
         }
         Check(sectors==3);
-        Check(rw_collision::ForAllWorldLineIntersections(world,start,end,[](const auto&){return false;}));
     }
 }
 }

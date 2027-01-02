@@ -478,7 +478,7 @@ void CopyGroup() {
 #endif
     CGFloat top=0;
     if(_page==About && !_credits){
-        int columns=width<430?1:std::min(3,int(ui::contributors.size()));
+        int columns=std::min(width>=680?4:width>=340?2:1,int(ui::contributors.size()));
         CGFloat cell=(width+8)/columns;
         for(int i=0;i<int(ui::contributors.size());++i)
             _choices[10+i].frame=CGRectMake((i%columns)*cell,(i/columns)*68,cell-8,60);

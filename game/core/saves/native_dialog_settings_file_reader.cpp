@@ -1,15 +1,35 @@
 #include "core/saves/native_dialog_settings_file_reader.h"
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace pal4 {
 namespace {
 
 constexpr std::uint32_t kHandle = 1u;
+
+// A player may restart without saving the defaults. Reuse a byte-identical
+// independent copy, never a link to the file that the next save may replace.
+bool SameBackup(const std::filesystem::path& source,const std::filesystem::path& backup) {
+    std::error_code error;
+    if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(backup,error)) ||
+       std::filesystem::equivalent(source,backup,error) || error)return false;
+    std::ifstream input(source,std::ios::binary), saved(backup,std::ios::binary);
+    std::array<char,4096> a,b;
+    while(input && saved) {
+        input.read(a.data(),a.size());
+        saved.read(b.data(),b.size());
+        if(input.gcount()!=saved.gcount() ||
+           !std::equal(a.begin(),a.begin()+input.gcount(),b.begin()))return false;
+    }
+    return input.eof() && saved.eof() && !input.bad() && !saved.bad();
+}
 
 }  // namespace
 
@@ -28,6 +48,15 @@ std::uint32_t NativeDialogSettingsFileReader::OpenFile(
     if (std::strcmp(path, "pal4.set") != 0 ||
         std::strcmp(mode, "rb") != 0 || file_open_)
         throw std::invalid_argument("PAL4 settings input request");
+    std::error_code status_error;
+    const auto initial_status = std::filesystem::status(path_, status_error);
+    if (status_error && status_error != std::errc::no_such_file_or_directory)
+        throw std::filesystem::filesystem_error("PAL4 settings status", path_, status_error);
+    if (std::filesystem::exists(initial_status) && !std::filesystem::is_regular_file(initial_status))
+        throw std::filesystem::filesystem_error("PAL4 settings is not a regular file", path_,
+            std::make_error_code(std::errc::io_error));
+    read_path_ = path_;
+    input_.clear();
     input_.open(path_, std::ios::binary);
 #ifdef __SWITCH__
     if (!input_) {
@@ -36,10 +65,34 @@ std::uint32_t NativeDialogSettingsFileReader::OpenFile(
             auto backup = path_;
             backup += ".bak";
             input_.open(backup, std::ios::binary);
+            if (input_) read_path_ = std::move(backup);
+            else {
+                std::error_code backup_error;
+                const auto backup_status = std::filesystem::status(backup, backup_error);
+                if (backup_error && backup_error != std::errc::no_such_file_or_directory)
+                    throw std::filesystem::filesystem_error("PAL4 settings backup status", backup, backup_error);
+                if (std::filesystem::exists(backup_status))
+                    throw std::filesystem::filesystem_error("PAL4 settings backup cannot be read", backup,
+                        std::make_error_code(std::errc::io_error));
+            }
         }
     }
 #endif
-    if (!input_) return 0u;
+    if (!input_) {
+        std::error_code error;
+        const auto status = std::filesystem::status(path_, error);
+        if (error && error != std::errc::no_such_file_or_directory)
+            throw std::filesystem::filesystem_error("PAL4 settings status", path_, error);
+        if (!std::filesystem::exists(status)) return 0u;
+        throw std::filesystem::filesystem_error("PAL4 settings cannot be read", path_,
+            std::make_error_code(std::errc::io_error));
+    }
+    const auto size = std::filesystem::file_size(read_path_, status_error);
+    if (status_error || size > 64u * 1024u * 1024u) {
+        input_.close();
+        if (status_error) throw std::filesystem::filesystem_error("PAL4 settings size", read_path_, status_error);
+        throw SettingsDataError("PAL4 settings exceeds size limit");
+    }
     file_open_ = true;
     return kHandle;
 }
@@ -69,7 +122,11 @@ void NativeDialogSettingsFileReader::ReadBytes(
         throw std::length_error("PAL4 settings read is too large");
     input_.read(static_cast<char*>(data),
                 static_cast<std::streamsize>(length));
-    if (!input_) throw std::runtime_error("PAL4 settings read failed");
+    if (!input_) {
+        if (input_.bad()) throw std::filesystem::filesystem_error("PAL4 settings read failed", path_,
+            std::make_error_code(std::errc::io_error));
+        throw SettingsDataError("PAL4 settings truncated");
+    }
 }
 
 void NativeDialogSettingsFileReader::WriteBytes(
@@ -147,7 +204,7 @@ std::string NativeDialogSettingsFileReader::ReadFlagString(
     std::uint32_t length{};
     ReadBytes(archive, &length, sizeof(length));
     if (length > 1024u * 1024u)
-        throw std::length_error("PAL4 settings flag string is too large");
+        throw SettingsDataError("PAL4 settings flag string is too large");
     std::string result(length, '\0');
     if (length != 0u) ReadBytes(archive, result.data(), length);
     return result;
@@ -174,10 +231,30 @@ std::uint32_t NativeDialogSettingsFileReader::CreateXml(const char* root) {
     const std::vector<std::uint8_t> data{
         std::istreambuf_iterator<char>(input_),
         std::istreambuf_iterator<char>()};
+    if (input_.bad()) throw std::filesystem::filesystem_error("PAL4 settings read failed", path_,
+        std::make_error_code(std::errc::io_error));
     if (!xml_.Parse(data) || xml_.Root().name != root)
-        throw std::runtime_error("PAL4 settings XML is invalid");
+        throw SettingsDataError("PAL4 settings XML is invalid");
     xml_open_ = true;
     return kHandle;
+}
+
+std::filesystem::path NativeDialogSettingsFileReader::BackupCorrupt() const {
+    if (file_open_ || xml_open_ || read_path_.empty())
+        throw std::logic_error("PAL4 settings recovery requires a closed reader");
+    for (unsigned number = 1; number <= 10000; ++number) {
+        auto backup = path_;
+        backup += ".corrupt-" + std::to_string(number) + ".bak";
+        std::error_code error;
+        if (std::filesystem::copy_file(read_path_, backup, std::filesystem::copy_options::none, error)) {
+            return backup;
+        }
+        if (error != std::errc::file_exists)
+            throw std::filesystem::filesystem_error("PAL4 settings backup failed", read_path_, backup, error);
+        if (SameBackup(read_path_,backup))return backup;
+    }
+    throw std::filesystem::filesystem_error("PAL4 settings backup names exhausted",read_path_,
+        std::make_error_code(std::errc::file_exists));
 }
 
 void NativeDialogSettingsFileReader::RequireXml(

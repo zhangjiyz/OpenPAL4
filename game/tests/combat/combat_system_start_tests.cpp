@@ -32,6 +32,7 @@ struct Runtime final : pal4::ICombatSystemStartRuntime {
     std::vector<std::string> calls;
     bool has_scene = true;
     bool has_area = true;
+    bool fail_monster_lookup = false;
 
     Runtime() {
         words[kConfig + 56u] = 1u;
@@ -164,6 +165,7 @@ struct Runtime final : pal4::ICombatSystemStartRuntime {
                        std::uint32_t position,
                        std::int32_t ab_state) override {
         Check(manager == kManager, "monster collection manager");
+        if(fail_monster_lookup)throw std::out_of_range("map::at");
         calls.emplace_back("monster:" + std::to_string(monster_id) + ":" +
                            std::to_string(position) + ":" +
                            std::to_string(ab_state));
@@ -314,6 +316,21 @@ void FullStart() {
           "ready commit saves and installs callback before prepare event");
 }
 
+void LookupFailureContext() {
+    Runtime runtime;
+    runtime.children={0x4000u};
+    runtime.integers[{0x4000u,"MonsterId"}]=458;
+    runtime.fail_monster_lookup=true;
+    try {
+        (void)pal4::CombatSystemStart::Start(kObject,kConfig,1u,runtime);
+    } catch(const std::out_of_range& error) {
+        Check(std::string_view(error.what())=="Combat Start phase=monsters children=1: map::at",
+              "Combat lookup lost phase, request size or original diagnostic");
+        return;
+    }
+    throw std::runtime_error("Combat lookup failure was swallowed");
+}
+
 void ActorCountFailureAndInactive() {
     Runtime runtime;
     runtime.children = {0x4000u};
@@ -351,6 +368,7 @@ int main() {
     try {
         EarlyGates();
         FullStart();
+        LookupFailureContext();
         ActorCountFailureAndInactive();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

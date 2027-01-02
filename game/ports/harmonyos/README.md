@@ -6,7 +6,7 @@
 
 - 包名：`com.pal4.zhaowen`
 - 应用名：仙剑奇侠传四
-- 图标：使用可分发的占位图标 `app_icon.png`，不依赖游戏安装文件。
+- 图标：使用与 Linux 桌面相同的 OpenPAL4 标准图标 `app_icon.png`，不依赖游戏安装文件。
 - 目标架构：`arm64-v8a`，API 16（HarmonyOS NEXT / OpenHarmony）
 - 运行依赖：`libSDL3.so`（OHOS 已适配版，含 `provideArkTSObjects`）、`libc++_shared.so`、`libSDL2-2.0.so.0`、`libSDL2_mixer-2.0.so.0`，均放在 `ohos-app/entry/libs/arm64-v8a/`
 

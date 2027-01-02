@@ -55,6 +55,7 @@ class PortFilters(unittest.TestCase):
             "switch": "assets/branding/openpal4.jpg",
             "ios": "assets/branding/openpal4-ios.png",
             "macos": "assets/branding/openpal4.icns",
+            "harmonyos": "game/ports/harmonyos/ohos-app/AppScope/resources/base/media/app_icon.png",
             "android": "launcher/ports/android/res/drawable-xxxhdpi/ic_launcher_foreground.png",
         }.items():
             self.assertEqual(self.targets(icon), {port}, icon)

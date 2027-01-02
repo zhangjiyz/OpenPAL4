@@ -6,7 +6,7 @@ namespace pal4 {
 // object layout. Rectangles retain the original {top,bottom,left,right} order.
 struct NumberedRowData {
     std::string number, name;
-    bool detailed{}, hovered{}, alternate{};
+    bool detailed{}, hovered{}, alternate{}, unreadable{};
     std::array<std::uint32_t,4> players{}, levels{};
     std::int32_t story{}, seconds{};
     std::uint32_t scene{};

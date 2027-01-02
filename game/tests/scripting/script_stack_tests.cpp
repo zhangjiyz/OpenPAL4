@@ -10,8 +10,44 @@ void Reject(const std::function<void()>& operation) {
 }
 struct Host:IScriptContextServices {
     std::vector<ScriptToken> requests;
-    ScriptResponse Invoke(const ScriptRequest& request) override {requests.push_back(request.token);return {{},true};}
+    ScriptResponse Invoke(const ScriptRequest& request) override {
+        requests.push_back(request.token);
+        if(request.call.system_id==288)return {std::int32_t{1},true}; // giCameraRunSingle
+        return {{},true};
+    }
 };
+// M19 func2002: the NPC end is queued until IMMEnd, but the camera
+// suspends inside the same block. Either service can finish first.
+void CheckImmediateNpcAndCamera(bool npc_first) {
+    ScriptGlobals globals{};
+    Host host;
+    ScriptStack stack(globals);
+    stack.Compile("m19",R"(void Main(){
+        giIMMBegin();
+        giNpcEndAction("MN001",false);
+        giCameraRunSingle("003",true);
+        giIMMEnd();
+        global_mvar++;
+    })");
+    Check(stack.Push("m19","void Main()",host) && stack.Tick(0)==ScriptState::suspended &&
+          host.requests.size()==2 && stack.ImmediateMode()==1,"M19 did not reach the camera wait");
+    const auto npc=host.requests[0],camera=host.requests[1];
+    Check(stack.Pending()==camera && !stack.Complete({npc.context+1,npc.sequence}),
+          "M19 wrong context matched the NPC wait");
+    if(npc_first){
+        Check(stack.Complete(npc),"NPC action completion lost its script wait");
+        Check(!stack.Complete(npc) && stack.Pending()==camera &&
+              stack.Tick(0)==ScriptState::suspended && globals[0]==0,"NPC completion released camera");
+    }
+    Check(stack.Complete(camera) && !stack.Complete(camera),"camera completion not single-use");
+    if(!npc_first){
+        Check(stack.Tick(0)==ScriptState::suspended && stack.Pending()==npc &&
+              stack.ImmediateMode()==0 && globals[0]==0,"IMMEnd skipped unfinished NPC");
+        Check(stack.Complete(npc),"IMMEnd lost NPC wait");
+    }
+    Check(stack.Tick(0)==ScriptState::finished && !stack.Pending() && !stack.Complete(npc) &&
+          globals[0]==1 && host.requests.size()==2,"M19 did not resume exactly once");
+}
 // Separate a line being queued from the service acknowledging its completion.
 // Exercise the real script stack, not rendering or audio playback.
 void CheckDialogueContinuation() {
@@ -49,6 +85,8 @@ void CheckDialogueContinuation() {
 int main() {
     try {
         CheckDialogueContinuation();
+        CheckImmediateNpcAndCamera(true);
+        CheckImmediateNpcAndCamera(false);
         ScriptGlobals globals{};Host host;ScriptStack stack(globals);
         {
             ScriptGlobals batch_globals{};Host batch_host;ScriptStack batch(batch_globals);

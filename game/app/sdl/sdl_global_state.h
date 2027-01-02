@@ -7,6 +7,7 @@
 #include "core/session/settings_tree_runtime.h"
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 namespace pal4::portable { struct ChapterHost; }
 namespace pal4::sdl_game {
@@ -22,6 +23,8 @@ public:
     GameConfigWords& Config();
     DialogManagerState& Settings();
     NativeDialogSettingsSnapshot& Snapshot();
+    // Set only after a corrupt file was backed up and defaults were loaded.
+    const std::optional<std::filesystem::path>& SettingsRecoveryBackup() const noexcept { return recovery_backup_; }
     // Bind the actual application owners used by Scene, System and Combat.
     // The host must outlive this owner; Close removes its borrowed pointers.
     void BindHost(portable::ChapterHost&);
@@ -43,5 +46,6 @@ private:
     Binding binding_;
     std::unique_ptr<portable::ChapterApplicationGlobalState> state_;
     portable::ChapterHost* host_{};
+    std::optional<std::filesystem::path> recovery_backup_;
 };
 }

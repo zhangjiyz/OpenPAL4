@@ -1,0 +1,60 @@
+name: Full platform release
+on:
+  push:
+    branches: [main]
+    paths: ['launcher/versions/release.txt']
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: Publish the complete release after validation
+
+permissions: {}
+concurrency:
+  group: openpal4-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'betesla/OpenPAL4' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 230
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the release train and wait only for changed ports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -B -m unittest discover -s tools/ci -p 'test_*.py'
+          python -B tools/ci/release_pipeline.py --sha "$GITHUB_SHA" --wait
+      - if: vars.PAL4_RELEASE_RUNNER == ''
+        run: echo "::notice::Verified builds. Run release_pipeline.py from the trusted signing machine; no production runner is configured."
+  publish:
+    needs: verify
+    if: vars.PAL4_RELEASE_RUNNER != '' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ${{ vars.PAL4_RELEASE_RUNNER }}
+    environment: cnb-production
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify both mirrors, upload the full set, then advance OTA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          test -n "$PAL4_RELEASE_CACHE" && test -n "$CNB_TOKEN" || exit 1
+          python -B tools/ci/release_pipeline.py --sha "$GITHUB_SHA" --work "$PAL4_RELEASE_CACHE" --publish

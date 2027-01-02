@@ -15,6 +15,14 @@ constexpr HitBox LanDigit(int index) {
 constexpr int LanPercent(std::uint64_t done, std::uint64_t total) {
     return total ? int(100.0 * std::min(done, total) / total) : -1;
 }
+inline constexpr HitBox LanTrack{96, 583, 1088, 10};
+constexpr HitBox LanWaitingSegment(std::uint64_t milliseconds) {
+    // Reflect at both ends, keeping the entire segment visible even between phases.
+    constexpr int travelMs = 1800, width = LanTrack.w / 4;
+    const int phase = int(milliseconds % (2 * travelMs));
+    const int offset = (LanTrack.w - width) * std::min(phase, 2 * travelMs - phase) / travelMs;
+    return {LanTrack.x + offset, LanTrack.y, width, LanTrack.h};
+}
 constexpr int LanStep(int index, int dx, int dy) {
     return (index / 3 + dy + 3) % 3 * 3 + (index % 3 + dx + 3) % 3;
 }

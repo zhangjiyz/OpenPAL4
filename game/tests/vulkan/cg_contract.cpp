@@ -1,17 +1,35 @@
 #include "../../render/vulkan/vulkan_cg.h"
+#include "../../render/vulkan/oldtv_profile.h"
 #include "../../render/vulkan/sdl_vulkan_host.h"
 #include "../../render/vulkan/vulkan_backend.h"
 #include "../../render/vulkan/vulkan_render_device.h"
 #include "gpu_test_readback.h"
 #include "core/effects/render_backend.h"
+#include "core/resources/game_path.h"
+#include "core/resources/package.h"
 #include <SDL.h>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 using namespace pal4::vulkan;
 namespace {void Check(bool value,const char* message){if(!value)throw std::runtime_error(message);}}
 int main(int argc,char** argv)try{
     Check(argc==5,"usage: chapter-cg-contract VERT_SPV FRAG_SPV OLDTV_SPV GAME_DATA");
+    // A same-size edit and a CRLF -> LF conversion both need the bundled
+    // profile. A missing/empty file is still a resource error.
+    std::ifstream stream(pal4::portable::ResolveOriginalPath(std::filesystem::path(argv[4])/"2d.cpk"),std::ios::binary);
+    auto variant=pal4::portable::PackageReader(stream).Read("ScreenEffect\\OldTVScreen\\OldTV.fx");
+    Check(!variant.empty(),"missing OldTV test data");
+    variant.back()^=1;
+    CheckOldTvSource(variant,OldTvSource::installedArchive);
+    variant.back()^=1;
+    std::erase(variant,'\r');
+    CheckOldTvSource(variant,OldTvSource::installedArchive);
+    bool emptyRejected=false;
+    try{CheckOldTvSource({},OldTvSource::installedArchive);}
+    catch(const std::invalid_argument&){emptyRejected=true;}
+    Check(emptyRejected,"empty OldTV resource accepted");
     SDL_SetMainReady();Check(SDL_Init(SDL_INIT_VIDEO)==0,SDL_GetError());struct Quit{~Quit(){SDL_Quit();}}quit;
     const std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(SDL_CreateWindow("Scene CG contract",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,320,240,SDL_WINDOW_VULKAN|SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
     Check(bool(window),SDL_GetError());auto host=CreateSdlHost(window.get());auto backend=CreateVulkanBackend(*host,argv[1],argv[2]);auto& device=backend->device();

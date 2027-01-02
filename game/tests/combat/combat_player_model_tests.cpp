@@ -9,12 +9,12 @@ using namespace pal4::portable;
 namespace {
 void Check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 struct Events final:ICombatLiveStatEvents {
-    std::int32_t previous{},requested{},old_state{-1},new_state{-1}; unsigned count{},alive{};
+    std::int32_t previous{},requested{},old_state{-1},new_state{-1}; unsigned count{},alive{},expected_index{7u};
     void MirrorCurrentStat4(std::int32_t) override {throw std::logic_error("unexpected level mirror");}
     void HealthStateChanged(std::int32_t old,std::int32_t current) override {old_state=old;new_state=current;}
     void BecameAlive() override {++alive;}
     void CurrentStatChanged(std::uint32_t index,std::int32_t old,std::int32_t value) override {
-        Check(index==7,"unexpected current-stat event");previous=old;requested=value;++count;
+        Check(index==expected_index,"unexpected current-stat event");previous=old;requested=value;++count;
     }
 };
 struct CacheLifecycle final:ICombatModelLifecycle {
@@ -95,10 +95,21 @@ int main(int argc,char** argv) {
             stale=false;try{CombatPlayerModel invalid(player,inventory,name,events);}catch(const std::logic_error&){stale=true;}
             Check(stale,"stale Player priority accepted");
             player.script_index=0;
+            if(i==1u){
+                auto saved=player.combat_source.State();
+                saved.base[83]=17u;
+                saved.current[83]=26u;
+                player.combat_source.RestoreSavedRecords(saved.base,saved.current);
+            }
+            const auto scene=player.combat_source.State();
+            auto expected=scene;
+            expected.current[83]=expected.base[83]=0u;
             CombatPlayerModel combat(player,inventory,name,events);
+            Check(player.combat_source.State().base==scene.base && player.combat_source.State().current==scene.current,
+                  "Combat entry changed the Scene before writeback");
             Check(combat.RoleData().words[1]==savedRole.words[1],"saved relationship value was not copied into Combat");
             bool skill_rejected=false;try{(void)combat.RebuildStats();}catch(const std::logic_error&){skill_rejected=true;}
-            Check(skill_rejected && combat.ActorState().current==player.combat_source.State().current,"unsupported Player skills changed stats");
+            Check(skill_rejected && combat.ActorState().current==expected.current,"unsupported Player skills changed stats");
             {
                 CombatActorRegistry registry;const auto id=registry.Register(combat);
                 CacheLifecycle lifecycle;CombatModelPool pool(source,lifecycle);CacheActivation activation;
@@ -149,7 +160,7 @@ int main(int argc,char** argv) {
             Check(combat.Stat(0)==static_cast<std::int32_t>(player.progress.effective.core[0]),"Player max HP mismatch");
             Check(combat.CurrentStat(7)==player.progress.hp && combat.CurrentStat(9)==player.progress.mp,"Player current values mismatch");
             const auto copied=combat.ActorState();
-            Check(copied.base==player.combat_source.State().base && copied.current==player.combat_source.State().current && copied.timed==player.combat_source.State().timed && copied.permanent==player.combat_source.State().permanent,"Player actor state copy mismatch");
+            Check(copied.base==expected.base && copied.current==expected.current && copied.timed==expected.timed && copied.permanent==expected.permanent,"Player actor state copy or AI initialization mismatch");
             Check(copied.current[61]==0x3f800000u && copied.current[72]==0x3f800000u,"Player original defaults mismatch");
             Check(combat.SetMirroredStageSlot(6u)==6u,"Player stage retirement slot return mismatch");
             const auto retired_slot=combat.ActorState();
@@ -174,7 +185,7 @@ int main(int argc,char** argv) {
             Check(copied.base[58]==0 && copied.current[58]==static_cast<std::uint32_t>(player.progress.hp),"base/current HP copies conflated");
             auto unsupported=player.progress;unsupported.element_bonus[0]=1;
             bool rejected_bonus=false;try{player.combat_source.UpdateProgress(unsupported);}catch(const std::logic_error&){rejected_bonus=true;}
-            Check(rejected_bonus && player.combat_source.State().current==copied.current,"unsupported element bonus mutated source");
+            Check(rejected_bonus && player.combat_source.State().current==scene.current,"unsupported element bonus mutated source");
             player.combat_source.AdoptTimed({17058,125,1});
             Check(combat.ActorState().timed.empty() && player.combat_source.State().timed.size()==2,
                   "Combat skill cleanup or Scene skill ownership was not independent");
@@ -189,6 +200,26 @@ int main(int argc,char** argv) {
             Check(combat.AddCurrentStat(7,-1)==old-1 && events.count==1 && events.previous==old && events.requested==old-1,"Player HP event mismatch");
             Check(player.progress.hp==old,"Combat mutation changed Scene player");
             Check(combat.ActorState().current[58]==static_cast<std::uint32_t>(old-1) && player.combat_source.State().current[58]==static_cast<std::uint32_t>(old),"Player actor state is not independently owned");
+            // Player +44h accepts all ten extended integer fields, including the
+            // three slots cleared by 9107/9108 even when the target is a Player.
+            for(const auto slot:{0u,1u,2u,6u}){
+                events.expected_index=slot;
+                const auto before=events.count;
+                const auto initial=combat.CurrentStat(slot);
+                const auto base=combat.IndexedStat(slot);
+                const auto requested=initial==37 ? 38 : 37;
+                Check(combat.SetCurrentStat(slot,requested)==requested && events.count==before+1 &&
+                      events.previous==initial && events.requested==requested,"extended Player set event");
+                Check(combat.SetCurrentStat(slot,requested)==requested && events.count==before+1,
+                      "unchanged extended Player field emitted an event");
+                Check(combat.AddCurrentStat(slot,-40)==requested-40 && events.count==before+2 &&
+                      events.previous==requested && events.requested==requested-40 &&
+                      combat.CurrentStat(slot)==requested-40 && combat.IndexedStat(slot)==base,
+                      "extended Player delta was clamped or changed the base field");
+            }
+            const auto before_invalid=events.count;
+            Check(combat.SetCurrentStat(10u,1)==10 && combat.AddCurrentStat(11u,2)==11 &&
+                  events.count==before_invalid,"invalid extended write did not return its index without dispatch");
             bool rejected=false;try{(void)combat.CurrentStat(10);}catch(const std::out_of_range&){rejected=true;}
             Check(rejected,"invalid Player source field accepted");
             player.equipment[0]=0;player.progress.hp=0;player.progress.dead=true;
@@ -226,7 +257,9 @@ int main(int argc,char** argv) {
             const auto transferred=combat.ActorState();
             const auto role_copy=combat.RoleData();
             const auto collection_copy=combat.Collections();
-            Check(transferred.current==player.combat_source.State().current && !combat.EquipmentInstances().empty(),"equipped Player transfer mismatch");
+            auto expected_current=player.combat_source.State().current;
+            expected_current[83]=0u;
+            Check(transferred.current==expected_current && transferred.base[83]==0u && !combat.EquipmentInstances().empty(),"equipped Player transfer mismatch");
             roster.Clear();
             Check(combat.ActorState().current==transferred.current && combat.RoleData()==role_copy && combat.Collections()==collection_copy && !combat.EquipmentInstances().empty(),"Player transfer depends on retired Scene owner");
         }

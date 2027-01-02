@@ -1,6 +1,10 @@
 #include "core/combat/combat_translation_catalog.h"
+#include "core/resources/gameplay_database.h"
+#include "tests/support/package_fixture.h"
 
+#include <chrono>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -96,6 +100,50 @@ void PortableRowsAndMalformedInput() {
               "catalog can be reconstructed after prior owner teardown");
     }
 }
+void ResourceFailures() {
+    namespace fs = std::filesystem;
+    using namespace pal4::portable;
+    const auto root = fs::temp_directory_path() /
+        ("pal4-database-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    Check(fs::create_directory(root), "private database fixture directory");
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup(){std::error_code ec;fs::remove_all(dir,ec);}
+    } cleanup{root};
+    const auto path = root / "DataBase.CPK";
+    auto write = [&](const std::string& data) {
+        std::ofstream out(path,std::ios::binary);
+        out.write(data.data(),static_cast<std::streamsize>(data.size()));
+        out.close();
+        Check(bool(out),"write database fixture");
+    };
+    auto reject = [&](auto read, std::string_view detail) {
+        try {
+            (void)read(root);
+        } catch(const DatabaseRecordError& error) {
+            const std::string_view text = error.what();
+            Check(text.starts_with("database.cpk/") && text.find(detail)!=text.npos,
+                  "database failure must identify the requested resource and reason");
+            return;
+        }
+        throw std::runtime_error("invalid database resource accepted");
+    };
+    reject(ReadGameplayDatabasePackage,"package missing");
+    reject(CombatTranslationCatalog::ReadFromGameData,"package missing");
+    write("truncated");
+    reject(ReadOriginalDatabasePackage,"truncated package header");
+    reject(ReadOriginalShopDatabasePackage,"shopdb.db");
+    reject(CombatTranslationCatalog::ReadFromGameData,"truncated package header");
+    // The package fixture hashes its input verbatim; the original member
+    // lookup lowercases before hashing, independently of filesystem spelling.
+    write(pal4::test::package::Fixture(1,false,false,"bad","pal4db.db"));
+    reject(ReadGameplayDatabasePackage,"truncated original database");
+    reject(CombatTranslationCatalog::ReadFromGameData,"package member missing");
+    const auto data=Database();
+    write(pal4::test::package::Fixture(1,false,false,std::string(data.begin(),data.end()),"combatdb.db"));
+    Check(CombatTranslationCatalog::ReadFromGameData(root).Size()==2,
+          "retry with repaired mixed-case package must succeed");
+}
 void OriginalPackage(int argc, char** argv) {
     if (argc < 2) return;
     for (unsigned pass = 0; pass < 3u; ++pass) {
@@ -113,6 +161,7 @@ void OriginalPackage(int argc, char** argv) {
 int main(int argc, char** argv) {
     try {
         PortableRowsAndMalformedInput();
+        ResourceFailures();
         OriginalPackage(argc, argv);
         return 0;
     } catch (const std::exception& error) {

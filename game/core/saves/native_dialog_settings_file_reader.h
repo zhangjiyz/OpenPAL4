@@ -47,6 +47,9 @@ public:
                                    INativeDialogSettingsStateSink& sink)
         : path_(std::move(game_root) / "pal4.set"), sink_(sink) {}
 
+    // An I/O failure propagates and leaves the source intact.
+    [[nodiscard]] std::filesystem::path BackupCorrupt() const;
+
     void Reset(DialogManagerState& state) override;
     [[nodiscard]] std::uint32_t OpenFile(
         const char* path, const char* mode) override;
@@ -98,6 +101,7 @@ private:
     void RequireXml(std::uint32_t handle) const;
 
     std::filesystem::path path_;
+    std::filesystem::path read_path_;
     INativeDialogSettingsStateSink& sink_;
     std::ifstream input_;
     BinaryXmlConfig xml_;

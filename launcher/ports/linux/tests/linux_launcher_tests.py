@@ -610,20 +610,29 @@ class LinuxUpdate(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"user")
         self.archive = self.bundle()
-        self.info = dict(platform="linux", versionName="0.1.1", portVersion="0.1.1", coreVersion="0.1.29",
-                         tag="linux-v0.1.1", file=updates.PACKAGE, releaseNotes="测试",
+        self.info = dict(platform=updates.CHANNEL, versionName="0.1.1", portVersion="0.1.1", coreVersion="0.1.29",
+                         tag=updates.legacy_tag_for(updates.CHANNEL, "0.1.1"), file=updates.PACKAGE, releaseNotes="测试",
                          size=len(self.archive), sha256=hashlib.sha256(self.archive).hexdigest())
 
-    def bundle(self, extra=None):
+    @staticmethod
+    def elf(machine):
+        header = bytearray(64)
+        header[:7] = b"\x7fELF\x02\x01\x01"
+        header[18:20] = machine.to_bytes(2, "little")
+        return bytes(header)
+
+    def bundle(self, extra=None, machine=None):
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w:gz") as archive:
             for name in sorted(updates.FILES):
                 data = b"new"
                 if name == "port_version.py":
-                    data = b'VERSION = "0.1.1"\n'
+                    data = b'VERSION = "0.1.1"\nCORE_VERSION = "0.1.29"\n'
                 if name == "OpenPAL4":
                     data = (b"#!/usr/bin/env python3\nimport os\n"
                             b"os.write(int(os.environ['_OPENPAL4_LINUX_UPDATE_READY_FD']), b'1')\n")
+                if name in ("pal4-linux-vulkan", "libopenpal4_lan.so"):
+                    data = self.elf(updates.ELF_MACHINES[updates.CHANNEL] if machine is None else machine)
                 entry = tarfile.TarInfo("OpenPAL4/" + name)
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
@@ -635,9 +644,15 @@ class LinuxUpdate(unittest.TestCase):
 
     def test_channel_and_redirects(self):
         raw = json.dumps(self.info).encode()
+        self.assertEqual(updates.native_channel("x86_64"), "linux")
+        self.assertEqual(updates.native_channel("aarch64"), "linux-arm64")
+        with self.assertRaises(RuntimeError):
+            updates.native_channel("riscv64")
+        self.assertEqual(updates.PACKAGES["linux"], "OpenPAL4-Linux-x86_64.tar.gz")
+        self.assertEqual(updates.PACKAGES["linux-arm64"], "OpenPAL4-Linux-arm64.tar.gz")
         self.assertTrue(updates.INDEXES[0].startswith("https://cnb.cool/OpenPAL4/OpenPAL4/"))
-        self.assertTrue(updates.INDEXES[0].endswith("/linux.json"))
-        self.assertEqual(updates.INDEXES[1], "https://raw.githubusercontent.com/betesla/OpenPAL4/updates/linux.json")
+        self.assertTrue(updates.INDEXES[0].endswith("/" + updates.CHANNEL + "-release.json"))
+        self.assertEqual(updates.INDEXES[1], f"https://raw.githubusercontent.com/betesla/OpenPAL4/updates/{updates.CHANNEL}-release.json")
         for invalid in (OSError(), io.BytesIO(b"{}"), io.BytesIO(b"not JSON"), io.BytesIO(b"x"*4097)):
             with patch.object(updates, "fetch", side_effect=[invalid, io.BytesIO(raw)]) as get:
                 self.assertEqual(updates.check("0.1.0"), self.info)
@@ -645,9 +660,37 @@ class LinuxUpdate(unittest.TestCase):
         with patch.object(updates, "fetch", return_value=io.BytesIO(raw)) as get:
             self.assertIsNone(updates.check("0.1.1"))
             get.assert_called_once_with(updates.INDEXES[0])
-        for change in (dict(platform="windows"), dict(size=True), dict(file="../test"), dict(tag="latest")):
+        for change in (dict(platform="windows"), dict(size=True), dict(file="../test"), dict(tag="latest"),
+                       dict(file=updates.PACKAGES["linux-arm64"] if updates.CHANNEL == "linux" else updates.PACKAGES["linux"])):
             with self.assertRaises(ValueError):
                 updates.manifest(json.dumps(dict(self.info, **change)).encode())
+        arm = dict(self.info, platform="linux-arm64",
+                   file=updates.release_package("linux-arm64", "0.1.29", "0.1.1"), tag="R2147483647")
+        self.assertEqual(updates.manifest(json.dumps(arm).encode(), "linux-arm64"), arm)
+        with self.assertRaises(ValueError):
+            updates.manifest(json.dumps(arm).encode(), "linux")
+        for tag in ("R0", "R01", "R2147483648", "R+1", "R-1", "R", "R1x"):
+            with self.assertRaises(ValueError):
+                updates.manifest(json.dumps(dict(arm, tag=tag)).encode(), "linux-arm64")
+        with self.assertRaises(ValueError):
+            updates.manifest(json.dumps(dict(arm, file=updates.PACKAGES["linux-arm64"])).encode(), "linux-arm64")
+        with self.assertRaises(ValueError):
+            updates.manifest(json.dumps(dict(arm, portVersion="0.1.2")).encode(), "linux-arm64")
+        with self.assertRaises(ValueError):
+            updates.manifest(json.dumps({k: v for k, v in arm.items() if k != "coreVersion"}).encode(), "linux-arm64")
+        self.assertTrue(updates.needs_update(arm, "0.1.1", "0.1.28"))
+        self.assertTrue(updates.needs_update(arm, "0.1.0", "0.1.29"))
+        self.assertFalse(updates.needs_update(arm, "0.1.1", "0.1.29"))
+        for current_port, current_core in (("0.1.2", "0.1.28"), ("0.1.0", "0.1.30")):
+            with self.assertRaisesRegex(ValueError, "不能降低"):
+                updates.needs_update(arm, current_port, current_core)
+        release = dict(self.info, tag="R42", file=updates.release_package(
+            updates.CHANNEL, "0.1.30", "0.1.1"), coreVersion="0.1.30")
+        release_raw = json.dumps(release).encode()
+        with patch.object(updates, "fetch", return_value=io.BytesIO(release_raw)):
+            self.assertEqual(updates.check("0.1.1", current_core="0.1.29"), release)
+        with patch.object(updates, "fetch", return_value=io.BytesIO(release_raw)):
+            self.assertIsNone(updates.check("0.1.1", current_core="0.1.30"))
         from urllib.request import Request
         sources = updates.assets(self.info["tag"], updates.PACKAGE)
         cdns = ("asset.cnb.cool", "release-assets.githubusercontent.com")
@@ -699,6 +742,12 @@ class LinuxUpdate(unittest.TestCase):
             module = run_path(str(packaged))
         self.assertEqual(module["INDEXES"], updates.INDEXES)
         self.assertNotIn("update_sources.py", module["FILES"])
+
+    def test_unpack_rejects_foreign_elf_architecture(self):
+        other = updates.ELF_MACHINES["linux-arm64" if updates.CHANNEL == "linux" else "linux"]
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "架构与本机不匹配"):
+                updates.unpack(io.BytesIO(self.bundle(machine=other)), Path(directory), "0.1.1")
 
     def test_invalid_package(self):
         with patch.object(updates, "fetch", side_effect=lambda url: io.BytesIO(b"x" * len(self.archive))):

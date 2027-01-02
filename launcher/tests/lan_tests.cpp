@@ -2,10 +2,13 @@
 #include "launcher/core/lan/resources.h"
 #include "launcher/core/lan/transport.h"
 #include "launcher/core/import/data_manifest.h"
+#include "launcher/core/import/data_sources.h"
+#include "launcher/core/import/package_writer.h"
 #include "launcher/core/integrity/data_sha256.h"
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 using namespace pal4::launcher;
@@ -68,6 +71,55 @@ void data(const fs::path &root) {
     for (auto name : data_detail::markers)
         put(root / "ui/rmlui" / name, "u");
 }
+// Same installed data can be exported to a file without LAN pairing or import.
+void testPackage(const DataLocations &source, const fs::path &scratch) {
+    using namespace data_sources;
+    auto write = [&](std::ostream &out, bool saves, DataProgress progress = {}) {
+        auto inputs = Prepare(source, scratch, true, Purpose::package, [](const char *) {});
+        package_writer::WriteData(source, std::move(inputs.files), saves, out, progress,
+            [&](const std::string &index, const std::string &uiIndex) {
+                check(Validate(index, source, Purpose::package).hasUi && !uiIndex.empty(), "missing UI");
+            });
+    };
+    for (bool saves : {false, true}) {
+        std::stringstream stream;
+        write(stream, saves);
+        const auto root = scratch / (saves ? "with-saves" : "data-only");
+        DataLocations dest{root, root / "save"};
+        fs::create_directories(root);
+        const auto result = ImportDataPackage(dest, stream, true);
+        check(DataReady(dest) && result.savedSlots == unsigned(saves) &&
+              fs::exists(dest.saveDirectory / "3.dat") == saves &&
+              !fs::exists(root / "gamedata/Music/custom.lua") && !fs::exists(root / "profile"),
+              "package round trip or save isolation failed");
+    }
+    auto rejects = [&](const char *what, DataProgress progress = {}) {
+        std::ostringstream stream;
+        try {
+            write(stream, false, progress);
+        } catch (const std::runtime_error &) {
+            check(stream.str().empty() == !progress, "unexpected package publication stage");
+            return;
+        }
+        throw std::runtime_error(what);
+    };
+    rejects("ignored cancellation while copying", [](auto done, auto total) { return done <= total / 2; });
+    const auto extra = source.root / "gamedata/Common/mod.cpk";
+    put(extra, "extra");
+    rejects("extra CPK accepted");
+    fs::remove(extra);
+    const auto stock = source.root / "gamedata/2d.cpk";
+    const auto original = get(stock);
+    fs::remove(stock);
+    rejects("incomplete CPK list accepted");
+    put(stock, original);
+    const auto other = source.root / "gamedata/ui.cpk";
+    const auto bytes = get(other);
+    check(!bytes.empty(), "fixture UI CPK");
+    put(other, std::string(bytes.size(), 'x'));
+    rejects("same-size modified CPK accepted");
+    put(other, bytes);
+}
 void run(int argc, char **argv) {
     check(!lan::localAddress("8.8.8.8") && !lan::localAddress("172.32.0.5") &&
               lan::localAddress("192.168.0.5"),
@@ -119,6 +171,8 @@ void run(int argc, char **argv) {
     put(a.saveDirectory / "3.dat", dat('A'));
     put(b.saveDirectory / "6.dat", dat('B'));
     check(DataReady(a) && !DataReady(b), "fixture readiness");
+    if (!original)
+        testPackage(a, root / "package-test");
     const std::string ipA = "127.0.0.2", ipB = "127.0.0.3";
     auto startA = [&] { return std::make_unique<lan::Service>(a, root / "A", "电脑", ipA); };
     auto startB = [&] { return std::make_unique<lan::Service>(b, root / "B", "手机", ipB); };
@@ -165,6 +219,11 @@ void run(int argc, char **argv) {
         return !x.busy && !y.busy && get(a.saveDirectory / "6.dat") == dat('B') &&
                get(b.saveDirectory / "3.dat") == dat('A');
     });
+    if (!original) {
+        const auto summary = "存档同步完成，接收 1 个存档，发送 1 个文件";
+        check(left->state().message == summary && right->state().message == summary,
+              "missing two-way sync summary");
+    }
     right->fetchData(idA);
     wait("deny data sharing", [](auto &x, auto &y) {
         return !x.busy && !y.busy && y.message.find("请让对方") != std::string::npos;

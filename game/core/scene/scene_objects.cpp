@@ -101,6 +101,7 @@ struct SceneObjects::Impl final:pal4::IScriptObjectVisibilityRuntime,pal4::IGame
         std::optional<Obstacle> obstacle;
         std::vector<EffectPlayback::Handle> attached_machine_effects;
         std::vector<std::uint32_t> collision_shapes;Matrix collision_model{};float collision_time{-1};std::string collision_action,initial_effect_issue,sound_name;bool sound_config{},attachment_borrowed{},helper_registered{};
+        std::unique_ptr<std::vector<Matrix>> fixed_collision_frames;
     };
     const ArenaResources& arena;SceneMinimap& minimap;GobMemberReader read;
     EffectPlayback* effects{};MovementSecondaryHelpers* secondary_helpers{};SceneCollision* movement_collision{};ISceneClimbMotion* climb_motion{};CollisionEligibility collision_eligibility;
@@ -477,6 +478,7 @@ struct SceneObjects::Impl final:pal4::IScriptObjectVisibilityRuntime,pal4::IGame
     // Keep the original full vertex validation when first binding a clump.
     std::vector<Matrix> InitialCollisionFrames(std::size_t i){
         std::vector<Vertex> ignored;std::vector<Matrix> frames;const auto& state=states[i];Require(state.actor.has_value(),"GOB collision model is unavailable");
+        if(objects[i].fixed_collision_frames)return *objects[i].fixed_collision_frames;
         if(objects[i].playback)objects[i].playback->Sample(ignored,&frames);
         else SampleActorVertices(arena.actors[*state.actor].actor,-1,0,ignored,AnimationTimeMode::loop,&frames);
         return frames;
@@ -538,15 +540,18 @@ struct SceneObjects::Impl final:pal4::IScriptObjectVisibilityRuntime,pal4::IGame
     }
     void SyncMovement(std::size_t i,MovementScratch& scratch){
         auto& object=objects[i];if(!movement_collision || object.collision_shapes.empty())return;
-        const auto model=Model(i);const auto time=object.playback?object.playback->Time():0;
+        const auto model=Model(i);
+        if(object.fixed_collision_frames && model==object.collision_model)return;
+        const auto time=object.playback?object.playback->Time():0;
         const auto action=object.playback?std::string(object.playback->Action()):std::string{};
         if(model==object.collision_model && time==object.collision_time && action==object.collision_action)return;
         // Collision uses the published hierarchy, not skinned render vertices.
         // ActorPlayback::Sample will still skin this pose on a later draw.
-        SampleFrames(i,scratch.frames);
+        if(!object.fixed_collision_frames)SampleFrames(i,scratch.frames);
+        const auto& frames=object.fixed_collision_frames?*object.fixed_collision_frames:scratch.frames;
         const auto& geometry=*arena.actors[*states[i].actor].collision;
         for(std::size_t a=0;a<object.collision_shapes.size();++a)if(object.collision_shapes[a]){
-            TransformObjectCollisionInto(geometry.atomics[a],scratch.frames,model,scratch.triangles);
+            TransformObjectCollisionInto(geometry.atomics[a],frames,model,scratch.triangles);
             movement_collision->Replace(object.collision_shapes[a],scratch.triangles);
             scratch.triangles.clear(); // Release source owners before the next Atomic.
         }
@@ -1085,6 +1090,13 @@ SceneObjects::SceneObjects(const ArenaResources& arena,SceneMinimap& minimap,Gob
                         const auto prefix=model+"\\";Require(member.starts_with(prefix),"GOBAction message prefix mismatch");return s.read(directory,member.substr(prefix.size()));
                     },ActorMessageCallback{},false,ActorClipLoader{},object.resource?object.resource->AnimationConsumer():ActorPoseConsumer{});
                     Require(object.playback->Select(clip),"original animated GOB default animation is missing");
+                    // M20/1: this lid opens into the sword wall, pinning the
+                    // player between two contact normals. Keep the closed
+                    // footprint even when binding an already-open save. The
+                    // visible animation and the machine's tasks still run.
+                    if(source.type==5 && source.model=="OM10" && source.name=="item101" &&
+                       arena.description.world=="M20" && arena.description.scene=="1")
+                        object.fixed_collision_frames=std::make_unique<std::vector<Matrix>>(s.InitialCollisionFrames(i));
                 }
             }
             if(object.machine){

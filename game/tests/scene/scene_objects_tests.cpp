@@ -271,6 +271,39 @@ void ResourceEvents(){
         const auto* action=restored[0].document.Root().FindAttribute("valActionName");
         Check(action && std::get<std::string>(action->value)==saved_action);
     }
+    // Only the chest backed against the M20 sword wall keeps its initial
+    // footprint. A second placement of the same model must follow its clip.
+    for(const bool trapped:{false,true}){
+        auto scene=CollisionFixture();
+        scene.description.world="M20";scene.description.scene="1";
+        auto& gob=scene.catalog.gobs[0];
+        gob.type=5;gob.model="OM10";gob.name=trapped?"item101":"item102";
+        scene.actors[0].gob_type=5;scene.actors[0].name=gob.name;
+        auto local_map=Minimap();SceneCollision collision;
+        SceneObjects owner(scene,local_map,[](auto,auto member)->std::optional<std::vector<std::uint8_t>>{
+            if(member=="OM10.tab")return Bytes("{first$Z.anm}\n");
+            return {};
+        });
+        const auto bind=[&]{owner.BindMovement(collision,[](auto,auto){return true;});};
+        const auto blocked=[&]{
+            std::array<float,4> upper{-1,2,-1,1},lower{-1,0,-1,1};
+            Point3 delta{2,0,0};collision.Resolve(upper,lower,delta);
+            return delta[0]==0;
+        };
+        bind();Check(blocked());
+        pal4::BinaryXmlNode saved;saved.name="soGOBMachine";
+        saved.attributes={{"valName",3,gob.name},{"valVisible",1,std::int32_t{1}},
+            {"researchNum",1,std::int32_t{0}},{"valHasTouched",1,std::int32_t{1}},
+            {"valHasDoAction",1,std::int32_t{1}},{"valNeedSetAction",1,std::int32_t{1}},
+            {"valActionName",3,std::string("OM08")}};
+        const auto bytes=pal4::BinaryXmlConfig::Serialize(saved);
+        pal4::BinaryXmlConfig snapshot;
+        Check(bytes && snapshot.Parse(*bytes) && owner.ApplySavedState(gob.name,5,snapshot));
+        owner.Advance(.25f);
+        Check(owner.Playback(0)->Time()==2 && owner.States()[0].uses==0);
+        Check(blocked()==trapped);
+        owner.UnbindMovement();bind();Check(blocked()==trapped);
+    }
     auto second=source.catalog.gobs.front();second.name="second";source.catalog.gobs.push_back(second);
     auto actor=source.actors.front();actor.name="second";source.actors.push_back(actor);
     auto first=std::make_shared<Resource>(),failed=std::make_shared<Resource>();failed->fail_enter=true;

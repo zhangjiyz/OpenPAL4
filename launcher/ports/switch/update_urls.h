@@ -29,7 +29,7 @@ inline bool Trusted(std::string_view url, size_t source, std::string_view tag, s
                port = get(CURLUPART_PORT);
     if (scheme != "https" || (!port.empty() && port != "443"))
         return false;
-    const auto routes = index ? launcher::updates::Manifests("switch") : launcher::updates::Assets(tag, file);
+    const auto routes = index ? launcher::updates::Manifests("switch-release") : launcher::updates::Assets(tag, file);
     if (source >= routes.size())
         return false;
     if (url == routes[source])

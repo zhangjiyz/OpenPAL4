@@ -139,20 +139,19 @@ void Recipe(ItemDetails &out, const ChapterHost &host, const TradeRow &row) {
 }
 } // namespace
 
-std::string EquipmentText(const EquipmentDefinition &item, std::string_view key) {
-    return rmlui::EquipmentDisplayText(Field<std::string>(item, key));
-}
-
 ItemDetails DescribeEquipment(const portable::ChapterHost &host, const portable::EquipmentDefinition &item) {
     ItemDetails out;
     out.equipment = &item;
-    out.description = Plain(EquipmentText(item, "EA_DESCRIPTION"));
+    const auto text = [&](std::string_view key) {
+        return rmlui::EquipmentDisplayText(host.equipment_catalog, item, key);
+    };
+    out.description = Plain(text("EA_DESCRIPTION"));
     out.properties = Attributes(host, item).Build();
-    const auto extra = Plain(EquipmentText(item, "EA_LING_INFO"));
+    const auto extra = Plain(text("EA_LING_INFO"));
     if (!extra.empty())
         out.properties += "\n(" + extra + ")";
-    out.model = EquipmentText(item, "EA_MODEL");
-    out.texture = EquipmentText(item, "EA_TEXTURE");
+    out.model = text("EA_MODEL");
+    out.texture = text("EA_TEXTURE");
     out.type = item.type;
     return out;
 }

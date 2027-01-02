@@ -135,6 +135,7 @@ ui::Rect Bounds(Action id) {
     }
 }
 std::wstring Label(Action id, const View &view) {
+    if (id == Exit && view.exporting) return L"取消导出";
     if (const auto *item = HomeEntry(id))
         return Wide(item->title);
     switch (id) {
@@ -343,7 +344,7 @@ static void RenderButton(HDC dc, const View &view, Action id, unsigned state, bo
     const auto icon = primary || hot || selected ? ink : palette.accent;
     if (const auto *item = HomeEntry(id); item && !item->footer) {
         Text(g, label, {104, 15, box.w-136, 46}, 29, ink, true);
-        Text(g, id == Data ? L"选择游戏目录、导入存档或使用局域网共享" : Wide(item->hint), {104, 59, box.w-136, 36}, 20,
+        Text(g, id == Data ? L"选择目录、导出数据包、导入存档或局域网共享" : Wide(item->hint), {104, 59, box.w-136, 36}, 20,
              primary || hot || selected ? ink : palette.muted);
         g.TranslateTransform(30, 32);
         Icon(g, id, icon);

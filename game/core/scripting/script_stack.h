@@ -18,7 +18,8 @@ public:
 enum class ScriptWaitKind {none,delay,external};
 
 // One game thread owns the stack. Complete external operations on that thread,
-// outside Tick; request tokens remain valid only for their matching wait.
+// outside Tick. Pending() is the current blocking operation; a deferred IMM
+// NPC end may also complete before the frame reaches giIMMEnd.
 class ScriptStack {
 public:
     explicit ScriptStack(ScriptGlobals& globals);

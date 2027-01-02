@@ -3,6 +3,7 @@
 #include "core/combat/combat_actor_start.h"
 #include "core/combat/combat_monster_state_events.h"
 #include "core/combat/combat_monster_alive_events.h"
+#include "core/combat/combat_property_chain.h"
 #include "core/combat/combat_world_scene.h"
 #include "core/combat/combat_player_model_cache.h"
 #include "core/characters/original_player_data.h"
@@ -29,6 +30,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 using namespace pal4::portable;
 namespace pal4::portable {
@@ -41,6 +43,22 @@ void TestCombatJointEventOwner(ObjectMemory&,CombatActorRegistry&,pal4::NativeSc
 }
 namespace {
 void Check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void CheckLingshaStunt(ActorPlayback& playback){
+    std::vector<std::string> messages;
+    playback.BindMessageCallback([&](std::span<const std::byte> event){
+        Check(event.size()>=192,"short T06 message");
+        const std::string_view name(reinterpret_cast<const char*>(event.data()+128),64);
+        messages.emplace_back(name.substr(0,name.find('\0')));
+    });
+    Check(playback.Select("T06"),"missing T06 clip");
+    playback.SetRestart(false);
+    for(int n=0;n<600 && !playback.Completed();++n)playback.Advance(1.f/60);
+    playback.UnbindMessageCallback();
+    // Exercise real dispatch, including both cached and newly loaded costumes.
+    Check(playback.Completed() && messages==std::vector<std::string>{
+        "ef1","ef2","ef3","ATK","ATK2","ATK3","ATK4","ATK5","ATK6","ATK7","ATK8","efs1","efs2"},
+        "stunt 5512 lost attacks or duplicated effects on costume change");
+}
 const char* test_stage = "initialization";
 
 void ReportTerminate() noexcept {
@@ -161,6 +179,7 @@ int main(int argc,char** argv){
                             Check(entry.model->Cache().Current().playback.ModelName()==slot.role.Text("RA_MODEL") &&
                                   entry.model->Model().mesh.vertices.size()==slot.actor->mesh.vertices.size(),
                                   "Combat loaded the wrong costume geometry");
+                            if(index==1)CheckLingshaStunt(entry.model->Cache().Current().playback);
                         }
                     }
                     battle->Clear();
@@ -291,6 +310,37 @@ int main(int argc,char** argv){
             }
             Check(readiness_calls==3,"Player readiness observer count differs");
             Check(scheduler.Count()==5,"SystemManager did not retain staged actors");
+            {
+                // A revive can arrive with a status wrapper still installed.
+                // Forward slot 92 through the live chain, not a guessed base.
+                test_stage="revive with active player status";
+                const auto actor=stage.PlayerStage().front();
+                CombatPropertyChainOwner chain(registry,actor);
+                const auto initial=chain.PropertyCount();
+                Check(chain.SetPrimaryStatus(2u,{})==2u && chain.PropertyCount()!=initial,
+                      "revive fixture did not install a status");
+                unsigned lookups{};
+                CombatMonsterAliveEvents alive(registry,router,scheduler,system,
+                    [&](std::uint32_t id)->CombatPropertyChainOwner& {
+                        Check(id==actor,"revive looked up a different actor");++lookups;return chain;
+                    });
+                alive.BecomePlayerAlive(actor);
+                Check(lookups && scheduler.Count()==5u && chain.Query244()==2u,
+                      "revive did not retain the live player chain and stage");
+                (void)chain.SetPrimaryStatus(0u,[](std::uint32_t){});
+                test_stage="initialization";
+            }
+            {
+                // A reserve owns a live facet, not a stage motion receiver.
+                test_stage="late revive scheduled an off-stage actor";
+                const auto reserve=roster.Players()[3].actor;
+                (void)router.Dispatch("ae_become_alive",reserve);
+                const bool staged=std::find(stage.PlayerStage().begin(),stage.PlayerStage().end(),reserve)!=stage.PlayerStage().end();
+                const auto scheduled=scheduler.Count();
+                if(scheduled!=5u)(void)router.Dispatch("re_leave_stage",reserve);
+                Check(!staged && scheduled==5u,"late revive scheduled an off-stage actor");
+                test_stage="initialization";
+            }
             {
                 pal4::RandomNumberGenerator random;
                 CombatSkillSystemOwner skill_system(data,random,std::filesystem::temp_directory_path());

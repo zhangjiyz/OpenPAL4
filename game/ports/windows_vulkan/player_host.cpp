@@ -1,6 +1,7 @@
 #include "player_host.h"
 #include "launcher/ports/windows/launcher.h"
 #include "launcher/ports/windows/crash.h"
+#include "launcher/ports/windows/jobs.h"
 
 #include <SDL.h>
 #include <SDL_syswm.h>
@@ -15,9 +16,18 @@ namespace pal4::sdl_game {
 namespace {
 class WindowsVulkanPlayerHost final : public PlayerHost {
 public:
-    std::optional<std::filesystem::path> selectedData;
-    bool openSettings{};
-    bool OpenTitleSettingsAtStartup() const override { return openSettings; }
+    std::optional<LauncherChoice> selection;
+    std::optional<windows::CrashCapture> capture;
+    std::string failure;
+    bool presented{};
+    void PresentedTitle(std::ostream&) override { presented=true; }
+    void PresentedScene(std::string_view, std::string_view, int, bool, std::ostream&) override { presented=true; }
+    void ReportRuntimeFailure(const char* message) noexcept override {
+        if (!capture) return;
+        capture->RuntimeFailure(message,presented);
+        try { failure=message; } catch (...) {}
+    }
+    bool OpenTitleSettingsAtStartup() const override { return selection && selection->settings; }
     void SetWindowIcon(SDL_Window* window) const override {
         SDL_SysWMinfo info{};
         SDL_VERSION(&info.version);
@@ -30,7 +40,10 @@ public:
     }
     PlayerStartupDefaults Defaults() const override {
         auto defaults=PlayerHost::Defaults();
-        if(selectedData)defaults.data=*selectedData;
+        if(selection){
+            defaults.data=selection->data;
+            defaults.ui=selection->ui;
+        }
         return defaults;
     }
     std::optional<PlayerTestDisplay> SelectTestDisplay() const override {
@@ -67,7 +80,8 @@ public:
     std::filesystem::path ShaderPath(std::string_view name) const override {
         const std::unique_ptr<char, decltype(&SDL_free)> base(SDL_GetBasePath(), SDL_free);
         if (!base) throw std::runtime_error("cannot locate Vulkan player shaders");
-        return std::filesystem::path(base.get()) / name;
+        // SDL always returns UTF-8, not the Windows ANSI code page.
+        return std::filesystem::path(windows::Wide(base.get())) / name;
     }
 
     void PrepareSaveRoot(const std::filesystem::path& root, const std::filesystem::path& installed) const override {
@@ -82,23 +96,33 @@ public:
 
 int RunPlayerHost(int argc, char** argv, RunPlayer run) {
     WindowsVulkanPlayerHost host;
+    int result=1;
     try {
         if(!BypassWindowsLauncher(argc)) {
-            auto selected=ShowWindowsLauncher(host.Defaults().data);
-            if(!selected)return 0;
-            host.openSettings=selected->settings;
-            host.selectedData=std::move(selected->data);
+            host.selection=ShowWindowsLauncher(host.Defaults().data);
+            if(!host.selection)return 0;
+            // Only interactive sessions feed the launcher's pending-report queue.
+            host.capture.emplace(true,PAL4_LAUNCHER_VERSION);
         }
-        // Only interactive sessions feed the launcher's pending-report queue.
-        windows::CrashCapture capture(host.selectedData.has_value(), PAL4_LAUNCHER_VERSION);
-        const int result = run(argc, argv, host);
-        if (result == 4) // SDL Run caught a fatal runtime exception.
-            capture.RuntimeFailure();
-        return result;
+        // The launcher uses Win32 coordinates. Request physical pixels only
+        // for the subsequent SDL video session, before it enumerates displays.
+        // Otherwise 2560x1600 at 150% is saved as 1707x1067 in desktop mode.
+        SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS,"permonitorv2");
+        SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING,"0");
+        result=run(argc,argv,host);
+        if(result!=4 || !host.capture)return result;
+        host.capture->RuntimeFailure(nullptr,host.presented);
     } catch (const std::exception& error) {
         std::cerr << "PAL4: " << error.what() << '\n';
-        return 1;
+        if(!host.capture)return 1;
+        host.capture->RuntimeFailure(error.what(),host.presented,1);
+        host.failure=error.what();
     }
+    std::wstring detail;
+    try { detail=windows::Wide(host.failure); } catch (...) {}
+    MessageBoxW(nullptr,(detail+L"\n\n可在下次打开启动器时提交错误报告。").c_str(),
+                host.presented ? L"游戏运行出错" : L"游戏未能启动",MB_OK | MB_ICONERROR);
+    return result;
 }
 
 } // namespace pal4::sdl_game

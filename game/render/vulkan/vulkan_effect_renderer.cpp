@@ -3,12 +3,17 @@
 #include "librw_vulkan_device.h"
 #include "effect_pixel_center.h"
 #include "effect_texture_cache.h"
+#include "particle_instance_policy.h"
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 #ifdef __SWITCH__
 #include "atomic_clip_visibility.h"
 #endif
 #include "atomic_raster.h"
 #include <rw.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -32,14 +37,27 @@ struct EffectRasterPool {
 };
 std::shared_ptr<EffectRasterPool> CreateEffectRasterPool(){return std::make_shared<EffectRasterPool>();}
 namespace {
+bool ParticleInstancesAllowed(std::string_view renderer) noexcept {
+#ifdef __ANDROID__
+    static const auto model = [] {
+        std::array<char, PROP_VALUE_MAX> value{};
+        __system_property_get("ro.product.model", value.data());
+        return value;
+    }();
+    return AllowParticleInstances(true, model.data(), renderer);
+#else
+    return AllowParticleInstances(false, {}, renderer);
+#endif
+}
 bool Same(const portable::EffectRenderState& a,const portable::EffectRenderState& b){
     return a.source==b.source&&a.destination==b.destination&&a.blend==b.blend&&a.depth_test==b.depth_test&&a.depth_write==b.depth_write&&a.cull==b.cull;
 }
 class Renderer final:public portable::EffectRenderer {
     Host& host_;portable::RenderDevice& device_;std::filesystem::path vertex_,fragment_;
     std::vector<std::shared_ptr<TextureOwner>> textures_;std::shared_ptr<EffectRasterPool> pool_;bool built_{};
+    const bool particle_instances_;
 public:
-    Renderer(Host& h,portable::RenderDevice& d,std::filesystem::path v,std::filesystem::path f,std::shared_ptr<EffectRasterPool> pool):host_(h),device_(d),vertex_(std::move(v)),fragment_(std::move(f)),pool_(pool?std::move(pool):CreateEffectRasterPool()){}
+    Renderer(Host& h,portable::RenderDevice& d,std::filesystem::path v,std::filesystem::path f,std::shared_ptr<EffectRasterPool> pool):host_(h),device_(d),vertex_(std::move(v)),fragment_(std::move(f)),pool_(pool?std::move(pool):CreateEffectRasterPool()),particle_instances_(ParticleInstancesAllowed(d.info().renderer)){}
     void Build(std::span<const portable::Texture> source) override {
         // First construction only creates CPU librw rasters. GPU images are
         // uploaded by AtomicRaster when the draw is recorded; its transition
@@ -66,7 +84,7 @@ public:
             next.push_back(pool_->images.Acquire(image,[&]{return create(image);}));
         }textures_=std::move(next);built_=true;
     }
-    bool SupportsParticleInstances() const noexcept override {return true;}
+    bool SupportsParticleInstances() const noexcept override {return particle_instances_;}
     std::uint32_t RenderParticles(std::span<const portable::ParticleInstance> instances,const portable::EffectRenderState& state) override {
         if(instances.empty())return 0;
         if(textures_.size()!=1)throw std::logic_error("PTank requires one texture");

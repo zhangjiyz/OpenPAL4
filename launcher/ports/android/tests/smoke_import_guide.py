@@ -120,11 +120,11 @@ def check(adb, device, package="org.pal4.port"):
         home = screen()
 
     about = tap(home, "关于")
-    for name in ("北风7P", "掌机宇宙", "CV慕容承羿"):
+    for name in ("北风7P", "掌机宇宙", "朝闻朝先森", "CV慕容承羿"):
         profile = find(about, name)
         if profile["clickable"] != "true" or "个人空间" not in profile["content-desc"]:
             raise AssertionError(f"Profile is not a link: {name}")
-    find(about, "鸿蒙")
+    find(about, "鸿蒙原生移植作者")
     find(about, "复制 QQ 群号")
     notes = tap(about, "鸣谢与许可")
     find(notes, "特别鸣谢")

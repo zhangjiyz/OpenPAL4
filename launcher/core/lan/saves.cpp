@@ -25,7 +25,11 @@ struct SlotInfo {
     bool operator==(const SlotInfo &) const = default;
 };
 using Index = std::map<unsigned, SlotInfo>;
-using Paths = std::map<unsigned, std::map<std::string, fs::path>>;
+struct LocalFile {
+    fs::path path;
+    std::uint64_t size;
+};
+using Paths = std::map<unsigned, std::map<std::string, LocalFile>>;
 constexpr unsigned slots = 100; // native save/load menu: 10 pages of 10
 constexpr std::size_t maxIndex = 1u << 20;
 constexpr std::uint64_t maxFile = 64ull << 20;
@@ -110,7 +114,8 @@ Paths Collect(const fs::path &dir) {
         if (!slot || *slot >= slots)
             continue;
         const auto ext = name.substr(name.find('.'));
-        Check(fs::is_regular_file(item.symlink_status()) && paths[*slot].emplace(ext, item.path()).second,
+        Check(fs::is_regular_file(item.symlink_status()) &&
+                  paths[*slot].emplace(ext, LocalFile{item.path(), item.file_size()}).second,
               "存档槽内有链接或重复文件，无法安全同步");
     }
     std::erase_if(paths, [](const auto &pair) { return !pair.second.contains(".dat"); });
@@ -223,7 +228,15 @@ void Tick(Version &clock, const std::string &id) {
     Check(count < std::numeric_limits<std::uint64_t>::max(), invalid);
     ++count;
 }
-Index Scan(const Paths &paths, const fs::path &file, const std::string &id) {
+Index Scan(const Paths &paths, const fs::path &file, const std::string &id, const Progress &progress,
+           const char *phase) {
+    std::uint64_t done{}, total{};
+    for (const auto &[slot, members] : paths)
+        for (const auto &[ext, local] : members) {
+            Check(local.size && local.size <= maxFile, "存档或预览图为空或超过 64 MiB");
+            total += local.size;
+        }
+    progress(phase, 0, total);
     const auto previous = ReadHistory(file, id);
     auto index = previous;
     for (auto &[slot, entry] : index)
@@ -231,8 +244,15 @@ Index Scan(const Paths &paths, const fs::path &file, const std::string &id) {
             entry.files.clear();
     for (const auto &[slot, members] : paths) {
         Files files;
-        for (const auto &[ext, path] : members)
-            files.emplace(ext, Inspect(path, ext));
+        for (const auto &[ext, local] : members) {
+            auto found = Inspect(local.path, ext, [&](const char *, std::size_t n) {
+                Check(n <= total - done, changed);
+                done += n;
+                progress(phase, done, total);
+            });
+            Check(found.size == local.size, changed);
+            files.emplace(ext, std::move(found));
+        }
         auto &entry = index[slot];
         if (entry.files != files) {
             Tick(entry.clock, id);
@@ -316,20 +336,25 @@ struct Stage {
 std::string FileKey(unsigned slot, const std::string &ext, const File &file) {
     return std::to_string(slot) + ext + ":" + file.digest;
 }
-void Receive(const fs::path &path, const File &file, const std::string &ext, const auto &transfer) {
+void Receive(const fs::path &path, const File &file, const std::string &ext, const auto &transfer,
+             const auto &advance) {
     std::ofstream out(path, std::ios::binary);
     std::uint64_t received{};
     transfer([&](const char *bytes, std::size_t n) {
         Check(n <= file.size - received && bool(out.write(bytes, n)), "存档文件超长或暂存失败");
         received += n;
+        advance(n);
     });
     out.close();
     Check(received == file.size && out && Inspect(path, ext) == file, "存档或预览图校验失败");
 }
 } // namespace
 
-Saves::Saves(const DataLocations &locations, const fs::path &stateDir, std::string localDeviceId)
-    : locations_(locations), id_(std::move(localDeviceId)) {
+Saves::Saves(const DataLocations &locations, const fs::path &stateDir, std::string localDeviceId,
+             Progress progress)
+    : progress_(std::move(progress)), locations_(locations), id_(std::move(localDeviceId)) {
+    if (!progress_)
+        progress_ = [](const char *, auto, auto) {};
     Check(Hex(id_, 32) && !stateDir.empty() && !locations.saveDirectory.empty(), "存档同步配置无效");
     // A launcher may switch between libraries without changing its identity.
     const auto directory = locations.saveDirectory.lexically_normal().generic_u8string();
@@ -338,39 +363,72 @@ Saves::Saves(const DataLocations &locations, const fs::path &stateDir, std::stri
     history_ = stateDir / ("saves-" + id_ + "-" + hash.Finish() + ".tsv");
 }
 std::string Saves::manifest() try {
-    return Encode(Scan(Collect(locations_.saveDirectory), history_, id_), id_, false);
+    offers_.clear();
+    progress_("正在列出存档", 0, 0);
+    const auto paths = Collect(locations_.saveDirectory);
+    const auto index = Scan(paths, history_, id_, progress_, "正在检查本机存档");
+    auto manifest = Encode(index, id_, false);
+    // Reuse only this session's local path lookup. Re-enumerating the SD card
+    // for every DAT and preview makes a full exchange quadratic in file count.
+    for (const auto &[slot, members] : paths)
+        for (const auto &[ext, local] : members)
+            offers_.emplace(FileKey(slot, ext, index.at(slot).files.at(ext)),
+                            Offer{local.path, members.at(".dat").path, ext, local.size});
+    return manifest;
 } catch (const fs::filesystem_error &) {
     throw std::runtime_error("无法读取存档目录或更新同步记录，请检查存储权限");
 }
 void Saves::send(const std::string &key, const Write &write) try {
-    // The peer never supplies an OS path. Match only canonical keys derived
-    // from native files in the immediate save directory.
-    const auto paths = Collect(locations_.saveDirectory);
-    for (const auto &[slot, members] : paths) {
-        for (const auto &[ext, path] : members) {
-            const auto prefix = std::to_string(slot) + ext + ":";
-            if (!key.starts_with(prefix) || !Hex(Text(key).substr(prefix.size()), 64))
-                continue;
-            const auto file = Inspect(path, ext);
-            Check(FileKey(slot, ext, file) == key && Inspect(path, ext, write) == file, changed);
-            return;
-        }
-    }
-    throw std::runtime_error("请求的存档文件不存在或已变化");
+    const auto it = offers_.find(key);
+    Check(it != offers_.end(), "请求的存档文件不存在或已变化");
+    const auto &[path, dat, ext, size] = it->second;
+    Check(fs::is_directory(fs::symlink_status(locations_.saveDirectory)) &&
+              fs::is_regular_file(fs::symlink_status(dat)), changed);
+    // A cached name never authorizes a changed file. Check the digest both
+    // before transmitting the first byte and while streaming the file.
+    std::uint64_t done{};
+    const auto file = Inspect(path, ext, [&](const char *, std::size_t n) {
+        Check(n <= size - done, changed);
+        done += n;
+        progress_("正在核对待发文件", done, size);
+    });
+    Check(file.size == size && key.ends_with(file.digest), changed);
+    done = 0;
+    Check(Inspect(path, ext, [&](const char *bytes, std::size_t n) {
+              Check(n <= size - done, changed);
+              write(bytes, n);
+              done += n;
+              progress_("正在发送存档文件", done, size);
+          }) == file, changed);
 } catch (const fs::filesystem_error &) {
     throw std::runtime_error("无法读取要发送的存档，请检查文件和存储权限");
 }
 unsigned Saves::pull(const std::string &peerId, const std::string &peerManifest, const Fetch &fetch) try {
+    offers_.clear();
     Check(peerId != id_, "不能与本机同步存档");
     const auto remote = Decode(peerManifest, peerId, false);
+    progress_("正在列出存档", 0, 0);
     const auto paths = Collect(locations_.saveDirectory);
-    const auto before = Scan(paths, history_, id_);
+    const auto before = Scan(paths, history_, id_, progress_, "正在比对存档");
     auto next = before;
     const auto plan = Reconcile(next, remote, id_);
     if (next == before)
         return 0;
     const auto history = Encode(next, id_, true);
     if (!plan.empty()) {
+        std::uint64_t done{}, total{};
+        bool copying{};
+        for (const auto &[target, action] : plan) {
+            copying |= action.local;
+            for (const auto &[ext, file] : next.at(target).files)
+                total += file.size;
+        }
+        const char *phase = copying ? "正在接收并保留冲突存档" : "正在接收存档";
+        auto advance = [&](std::size_t n) {
+            done += n;
+            progress_(phase, done, total);
+        };
+        advance(0);
         Stage stage(history_.parent_path());
         DataLocations incoming;
         incoming.saveDirectory = stage.dir / "save";
@@ -380,22 +438,33 @@ unsigned Saves::pull(const std::string &peerId, const std::string &peerManifest,
                 Receive(incoming.saveDirectory / (std::to_string(target) + ext), file, ext,
                         [&](const Write &write) {
                             if (action.local)
-                                Inspect(paths.at(action.source).at(ext), ext, write);
+                                Inspect(paths.at(action.source).at(ext).path, ext, write);
                             else
                                 fetch(FileKey(action.source, ext, file), write);
-                        });
+                        }, advance);
             }
         }
         // Use the same checksum, backup, rollback and DAT-last publication
         // as manual import. Neither the network nor a remote ZIP names slots.
         const auto package = stage.dir / "incoming.pal4save";
         std::ofstream out(package, std::ios::binary);
-        ExportSavePackage(incoming, out);
+        ExportSavePackage(incoming, out, [&](auto copied, auto bytes) {
+            progress_("正在整理存档", copied, bytes);
+            return true;
+        });
         out.close();
         Check(bool(out), "无法暂存同步存档包");
         std::ifstream in(package, std::ios::binary);
-        Check(Scan(Collect(locations_.saveDirectory), history_, id_) == before, changed);
-        Check(ImportSavePackage(locations_, in, true).savedSlots == plan.size(), "存档同步发布不完整");
+        Check(Scan(Collect(locations_.saveDirectory), history_, id_, progress_, "正在复核本机存档") == before,
+              changed);
+        const auto result = ImportSavePackage(locations_, in, true, [&](auto copied, auto bytes) {
+            progress_("正在校验并备份存档", copied, bytes);
+            // No cancellation/progress callbacks during transactional publication.
+            if (copied == bytes)
+                progress_("正在写入存档", 0, 0);
+            return true;
+        });
+        Check(result.savedSlots == plan.size(), "存档同步发布不完整");
     }
     SaveHistory(history_, history);
     unsigned count{};

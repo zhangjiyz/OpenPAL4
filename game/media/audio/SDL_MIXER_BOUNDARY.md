@@ -7,6 +7,20 @@ ownership and generation are read dynamically so scene replacement cannot
 complete or stop a sample belonging to a newer owner. Music completion retains
 the generation captured at playback start.
 
+The settings page can remain usable when no SDL output exists (between
+title and chapter, after a failed load, or with a silent audio backend).
+Commit the settings snapshot as usual, but use `ApplyActiveMixerLevels`
+for the live output. Check `Mix_QuerySpec` at apply time, not SDL audio
+subsystem initialization: after `Mix_CloseAudio`, SDL_mixer 2.8.1 can
+retain a channel count but free the channel array. Updating all channels
+then dereferences freed storage. Do not open a device just to change a
+preference. The next mixer reads the saved levels on creation.
+
+`TitleAudio` owns both the click and quiz samples. Their channel numbers
+must not survive into another mixer's lifetime. The dummy-audio regression
+in `music_stream_tests.cpp` covers volume updates before, during, and after
+the SDL mixer lifetime.
+
 ## Music and sound layouts
 
 The title and gameplay use [MusicLibrary](music_asset.cpp) to look up the
@@ -48,3 +62,18 @@ remain non-throwing.
 Run `pal4_openal_sound_3d_contract` with `ALSOFT_DRIVERS=null` on desktop to
 exercise source exhaustion and retry against the pinned OpenAL Soft library.
 This checks diagnostic attribution, not the cause of older unlabelled reports.
+
+### Default playback device unavailable (#148)
+
+If `alcOpenDevice(nullptr)` returns null, the current field or combat owner
+has no spatial output. It still validates each WAV and reports `failed` once
+per play, including loops, so the gameplay handle is retired in the same pump.
+This path does not take over SDL_mixer, modify another OpenAL context, or
+change Switch's explicit loopback path. A new owner retries opening the
+device. Context, extension and malformed-resource errors still propagate.
+
+Run the same contract in a **separate process** with
+`ALSOFT_DRIVERS=pal4-no-device` and argument `--no-device`. The intentionally
+unknown backend excludes all playback drivers; the test first verifies the
+failed open, then checks handle retirement and isolation of a live loopback
+context. The `null` driver is a working silent device, not a failed open.

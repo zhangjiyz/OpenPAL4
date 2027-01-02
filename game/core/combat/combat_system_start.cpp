@@ -1,6 +1,8 @@
 #include "core/combat/combat_system_start.h"
 #include "core/combat/combat_monster_creation.h"
 #include "core/combat/combat_system_start_ready.h"
+#include <stdexcept>
+#include <string>
 
 namespace pal4 {
 namespace {
@@ -67,18 +69,34 @@ public:
 };
 }
 bool CombatSystemStart::StartWithServices(std::uint32_t config,std::uint32_t mode,ICombatSystemStartServices& runtime){
-    runtime.InitializeRequest(mode);
-    if(!config)return false;
-    const auto count=runtime.ConfigChildCount(config);if(count==0)return false;
-    const auto scene=runtime.FindAttributeString(config,"CombatScene");if(!scene)return false;
-    const auto area=runtime.FindAttributeString(config,"CombatArea");if(!area)return false;
-    const auto type=runtime.GetConfigInt(config,"StartType",0);
-    if(!runtime.ColdInitialized())runtime.InitializeCold();
-    runtime.ResetCollections();runtime.ClearRosters();runtime.ResetConsole();
-    if(!runtime.Inactive()){runtime.LoadWorld(*scene,*area);runtime.InitializeGameManager();}
-    runtime.ShowUi();runtime.CreateMonsters(config,count);runtime.CreatePlayers();
-    if(!runtime.HasPlayers())return false;
-    return runtime.CommitReady(type);
+    // The scene's encounter callback only runs after Start succeeds. Keep
+    // lookup failures attributable even when the only STL detail is "map::at".
+    const char* phase="request";
+    std::int32_t count=0;
+    try {
+        runtime.InitializeRequest(mode);
+        if(!config)return false;
+        count=runtime.ConfigChildCount(config);if(count==0)return false;
+        const auto scene=runtime.FindAttributeString(config,"CombatScene");if(!scene)return false;
+        const auto area=runtime.FindAttributeString(config,"CombatArea");if(!area)return false;
+        const auto type=runtime.GetConfigInt(config,"StartType",0);
+        phase="cold";
+        if(!runtime.ColdInitialized())runtime.InitializeCold();
+        phase="reset";
+        runtime.ResetCollections();runtime.ClearRosters();runtime.ResetConsole();
+        if(!runtime.Inactive()){
+            phase="world";runtime.LoadWorld(*scene,*area);
+            phase="manager";runtime.InitializeGameManager();
+        }
+        phase="ui";runtime.ShowUi();
+        phase="monsters";runtime.CreateMonsters(config,count);
+        phase="players";runtime.CreatePlayers();
+        if(!runtime.HasPlayers())return false;
+        phase="ready";return runtime.CommitReady(type);
+    } catch(const std::out_of_range& error) {
+        throw std::out_of_range(std::string("Combat Start phase=")+phase+
+            " children="+std::to_string(count)+": "+error.what());
+    }
 }
 bool CombatSystemStart::Start(std::uint32_t object,std::uint32_t config,std::uint32_t mode,ICombatSystemStartRuntime& runtime){
     LegacyStart services(object,runtime);return StartWithServices(config,mode,services);

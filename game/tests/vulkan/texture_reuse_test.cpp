@@ -1,4 +1,5 @@
 #include "../../render/vulkan/effect_texture_cache.h"
+#include "../../render/vulkan/sampled_image_retry.h"
 #include "../../render/vulkan/texture_upload_pool.h"
 #include <stdexcept>
 
@@ -93,6 +94,39 @@ void CheckEffects() {
     Check(bypassed!=cache.Acquire(large,create));
 }
 
+void CheckSampledImagePressure(){
+    constexpr auto oom=VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    for(const auto use:{SampledImageUse::prewarm,SampledImageUse::draw}){
+        for(const auto first:{VK_SUCCESS,oom,VK_ERROR_OUT_OF_HOST_MEMORY,VK_ERROR_DEVICE_LOST,VK_ERROR_TOO_MANY_OBJECTS}){
+            for(const auto second:{VK_SUCCESS,oom,VK_ERROR_DEVICE_LOST}){
+                unsigned attempts=0,reclaims=0;
+                const auto result=AllocateSampledImage(use,[&]{
+                    Check(attempts==reclaims);
+                    return ++attempts==1?first:second;
+                },[&]{Check(attempts==1 && !reclaims);++reclaims;});
+                const bool retry=use==SampledImageUse::draw && first==oom;
+                Check(attempts==(retry?2u:1u) && reclaims==(retry?1u:0u));
+                Check(result==(retry?second:first));
+            }
+        }
+    }
+    unsigned attempts=0;
+    bool failed=false;
+    try{
+        (void)AllocateSampledImage(SampledImageUse::draw,[&]{++attempts;return oom;},
+                                   []{throw std::runtime_error("queue drain failed");});
+    }catch(const std::runtime_error&){failed=true;}
+    Check(failed && attempts==1);
+    for(const auto slots:{2u,4u}){
+        Check(!CanReclaimSampledImage(0,0,slots,false));
+        Check(!CanReclaimSampledImage(10,10,slots,true));
+        Check(!CanReclaimSampledImage(10,11,slots,false));
+        Check(CanReclaimSampledImage(10,9,slots,true));
+        for(unsigned age=0;age<=slots+1;++age)
+            Check(CanReclaimSampledImage(10,10-age,slots,false)==(age>=slots));
+    }
+}
+
 void CheckUploads(){
     // No device calls: simulate already retired, inert blocks.
     TextureUploadPool uploads;
@@ -133,5 +167,6 @@ void CheckUploads(){
 int main(){
     CheckTiling();
     CheckEffects();
+    CheckSampledImagePressure();
     CheckUploads();
 }

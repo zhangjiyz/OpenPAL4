@@ -1,6 +1,7 @@
 #include "launcher/core/update/update_manifest.h"
 #include <stdexcept>
 #include <string>
+#include <utility>
 using namespace pal4::launcher;
 int main() {
     const std::string sha(64, 'a');
@@ -41,11 +42,74 @@ int main() {
         ParseManifest(json("windows", "0.1.2", "OpenPAL4-Windows.zip", "windows-v0.1.2"), Platform::windows);
     if (w.platform != "windows")
         throw std::runtime_error("windows channel");
+    const auto armWindows = json("windows-arm64", "0.1.2",
+                                 "OpenPAL4-Windows-VK-0.1.2-arm64.zip", "windows-arm64-v0.1.2");
+    if (ParseManifest(armWindows, Platform::windows_arm64).platform != "windows-arm64")
+        throw std::runtime_error("Windows ARM64 channel");
+    for (const auto &[value, expected] : {
+             std::pair{armWindows, Platform::windows},
+             std::pair{json("windows", "0.1.2", "OpenPAL4-Windows.zip", "windows-v0.1.2"),
+                       Platform::windows_arm64},
+             std::pair{json("windows", "0.1.2", "OpenPAL4-Windows-VK-0.1.2-arm64.zip", "windows-v0.1.2"),
+                       Platform::windows},
+             std::pair{json("windows-arm64", "0.1.2", "OpenPAL4-Windows-VK-0.1.2-x64.zip", "windows-arm64-v0.1.2"),
+                       Platform::windows_arm64},
+             std::pair{json("windows-arm64", "0.1.2", "OpenPAL4-Windows-VK-0.1.2-arm64.zip", "windows-v0.1.2"),
+                       Platform::windows_arm64}}) {
+        bool rejected = false;
+        try { (void)ParseManifest(value, expected); }
+        catch (const std::invalid_argument &) { rejected = true; }
+        if (!rejected)
+            throw std::runtime_error("Windows cross-architecture update accepted");
+    }
     const auto win = ParseManifest(
         addFields(json("windows", "0.1.3", "OpenPAL4-Windows.zip", "windows-v0.1.3"),
                   R"("coreVersion":"1.9.0","portVersion":"0.1.3")"), Platform::windows);
     if (win.coreVersion != split.coreVersion || !NewerVersion(win.version, "0.1.2"))
         throw std::runtime_error("port-only update missed");
+    struct UnifiedCase { Platform target; const char *platform; const char *file; bool code; };
+    for (const auto &c : {
+        UnifiedCase{Platform::windows, "windows", "OpenPAL4-Windows-x64-C1.2.3-P2.3.4.zip", false},
+        UnifiedCase{Platform::windows_arm64, "windows-arm64", "OpenPAL4-Windows-arm64-C1.2.3-P2.3.4.zip", false},
+        UnifiedCase{Platform::switch_nro, "switch", "OpenPAL4-Switch-arm64-C1.2.3-P2.3.4.nro", false},
+        UnifiedCase{Platform::android, "android", "OpenPAL4-Android-arm64-C1.2.3-P2.3.4.apk", true},
+        UnifiedCase{Platform::ios, "ios", "OpenPAL4-iOS-arm64-unsigned-C1.2.3-P2.3.4.ipa", true},
+        UnifiedCase{Platform::macos_arm64, "macos-arm64", "OpenPAL4-macOS-arm64-C1.2.3-P2.3.4.zip", true},
+        UnifiedCase{Platform::macos_x86_64, "macos-x86_64", "OpenPAL4-macOS-x64-C1.2.3-P2.3.4.zip", true}}) {
+        auto feed = [&](std::string platform, std::string file, std::string tag, std::string extra) {
+            return addFields(json(platform, "2.3.4", file, tag), extra);
+        };
+        const auto fields = std::string(R"("coreVersion":"1.2.3","portVersion":"2.3.4")") +
+                            (c.code ? R"(,"versionCode":42)" : "");
+        auto parsed = ParseManifest(feed(c.platform, c.file, "R2147483647", fields), c.target);
+        if (parsed.coreVersion != "1.2.3" || (c.code && parsed.versionCode != 42) ||
+            !UpdateAvailable(parsed, "2.3.4", "1.2.2") ||
+            !UpdateAvailable(parsed, "2.3.3", "1.2.3") ||
+            UpdateAvailable(parsed, "2.3.4", "1.2.3") ||
+            UpdateAvailable(parsed, "2.3.5", "1.2.2") ||
+            UpdateAvailable(parsed, "2.3.3", "1.2.4"))
+            throw std::runtime_error("unified release version ordering");
+        for (const auto &bad : {
+                feed(c.platform, c.file, "R0", fields),
+                feed(c.platform, c.file, "R01", fields),
+                feed(c.platform, c.file, "R2147483648", fields),
+                feed(c.platform, c.file, "R1", R"("coreVersion":"1.2.3")"),
+                feed(c.platform, c.file, "R1", R"("coreVersion":"1.2.3","portVersion":"2.3.5")"),
+                feed(c.platform, std::string(c.file) + ".zip", "R1", fields),
+                feed("incorrect", c.file, "R1", fields)}) {
+            bool rejected = false;
+            try { (void)ParseManifest(bad, c.target); }
+            catch (const std::invalid_argument &) { rejected = true; }
+            if (!rejected) throw std::runtime_error("invalid unified release accepted");
+        }
+        if (c.code) {
+            bool rejected = false;
+            try { (void)ParseManifest(feed(c.platform, c.file, "R1",
+                    R"("coreVersion":"1.2.3","portVersion":"2.3.4")"), c.target); }
+            catch (const std::invalid_argument &) { rejected = true; }
+            if (!rejected) throw std::runtime_error("unified code missing");
+        }
+    }
     const auto android = "{\"versionName\":\"0.1.5\",\"versionCode\":6,\"file\":\"OpenPAL4-Android-0.1.5-arm64-"
                          "update.apk\",\"size\":12,\"sha256\":\"" +
                          sha + "\",\"tag\":\"android-v0.1.5-c6\"}";

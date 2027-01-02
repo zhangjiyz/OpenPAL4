@@ -251,7 +251,11 @@ libmpv development packages. Hidden runs on original game data verified:
   still need runtime coverage.
 - `pal4-vulkan-combat-pages-contract` used the original Combat Action layout
   and SDL pointer input to dispatch target selection through the real command
-  selector. A full battle still requires integration with the live session.
+  selector. It also checks the shared ending page after an interrupted card
+  animation. The per-battle window restores the original panel positions and
+  HP, MP and rage bar widths on retirement. Otherwise the next battle would
+  treat the last animation frame and depleted bars as its layout defaults.
+  The contract is not a full battle replay.
 
 `--no-shadows` is an explicit temporary player option: it omits player/NPC
 shadow resources and tree/character shadow rendering. The default uses the
@@ -315,10 +319,15 @@ stick steers movement relative to the camera and the right stick orbits it.
 
 ## Scene memory effect
 
-Windows Vulkan uses the shared Scene CG lifecycle for script effect 11.
-The renderer loads the original OldTV profile from the installed `2d.cpk`
-and composites the translated effect over the world before rendering the
-interface. The same frame can then be retained for scene snapshots.
+All Vulkan players use the shared Scene CG lifecycle for script effect 11.
+The renderer composites the bundled OldTV translation over the world before
+the interface. The same frame can then be retained for scene snapshots.
+Scene and combat check the installed `2d.cpk` OldTV fingerprint. A readable,
+nonempty variant (even LF rather than CRLF) emits a warning and uses the
+bundled shader instead of terminating the script. No external FX is executed.
+Missing or unreadable resources, GPU errors and unsupported explicit profiles
+are not covered by this fallback. Verify with the scene CG and combat screen
+GPU contracts against both stock and modified OldTV data.
 
 ## Title credits
 

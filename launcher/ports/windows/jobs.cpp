@@ -1,6 +1,9 @@
 #include "jobs.h"
+#include "data_export.h"
+#include "update_install.h"
 #include "launcher/core/update/update_sources.h"
 #include "launcher/core/integrity/data_sha256.h"
+#include "hd_ui.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <algorithm>
@@ -14,6 +17,9 @@
 
 #ifndef PAL4_LAUNCHER_VERSION
 #define PAL4_LAUNCHER_VERSION ""
+#endif
+#ifndef PAL4_CORE_VERSION
+#define PAL4_CORE_VERSION ""
 #endif
 namespace pal4::sdl_game::windows {
 std::wstring Wide(std::string_view s) {
@@ -130,7 +136,14 @@ Result Check(Worker &worker, const Fetch &fetch) {
     if (portVersion.empty())
         throw std::runtime_error("Windows update version not configured");
     std::exception_ptr failure;
-    for (const auto &url : pal4::launcher::updates::Manifests("windows")) {
+#if defined(_M_ARM64) || defined(__aarch64__)
+    constexpr auto channel = "windows-arm64";
+    constexpr auto platform = pal4::launcher::Platform::windows_arm64;
+#else
+    constexpr auto channel = "windows";
+    constexpr auto platform = pal4::launcher::Platform::windows;
+#endif
+    for (const auto &url : pal4::launcher::updates::Manifests(std::string(channel) + "-release")) {
         CheckCancelled(worker);
         try {
             auto data = fetch(url, 4096, {}, worker);
@@ -141,8 +154,8 @@ Result Check(Worker &worker, const Fetch &fetch) {
                 throw std::runtime_error("empty update manifest");
             Result result;
             result.manifest = pal4::launcher::ParseManifest(
-                {reinterpret_cast<const char *>(data->data()), data->size()}, pal4::launcher::Platform::windows);
-            result.available = pal4::launcher::NewerVersion(result.manifest.version, portVersion);
+                {reinterpret_cast<const char *>(data->data()), data->size()}, platform);
+            result.available = pal4::launcher::UpdateAvailable(result.manifest, portVersion, PAL4_CORE_VERSION);
             return result;
         } catch (const std::exception &) {
             CheckCancelled(worker);
@@ -252,6 +265,32 @@ std::shared_ptr<Worker> DownloadAsync(const pal4::launcher::UpdateManifest &mani
         const auto dir = std::filesystem::temp_directory_path() / L"OpenPAL4-updates";
         worker.result = update::Download(manifest, worker, FetchUrl, dir);
     });
+}
+void DownloadHdUi(const std::filesystem::path &target, Worker &worker) {
+    namespace fs = std::filesystem;
+    if (target.empty())
+        throw std::runtime_error("无法定位当前用户的高清界面目录");
+    if (fs::exists(target))
+        throw std::runtime_error("高清界面目录不完整，请先移走该目录后重试。");
+    const auto manifest = hd_ui::Manifest();
+    const auto dir = target.parent_path();
+    const auto staged = update::Download(manifest, worker, FetchUrl, dir).staged;
+    std::error_code ignored;
+    try {
+        CheckCancelled(worker);
+        InstallHdUi(staged, manifest, target);
+    } catch (...) {
+        fs::remove(staged, ignored);
+        throw;
+    }
+    fs::remove(staged, ignored);
+}
+
+std::shared_ptr<Worker> InstallHdUiAsync(std::filesystem::path target) {
+    return Launch([target = std::move(target)](Worker &worker) { DownloadHdUi(target, worker); });
+}
+std::shared_ptr<Worker> ExportAsync(ExportRequest request) {
+    return Launch([request = std::move(request)](Worker &worker) { ExportPackage(request, worker); });
 }
 std::shared_ptr<Worker> ImportAsync(std::filesystem::path package, std::filesystem::path save,
                                     bool overwrite) {

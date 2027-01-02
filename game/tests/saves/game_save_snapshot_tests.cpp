@@ -3,6 +3,7 @@
 #include "core/resources/original_database.h"
 #include "core/characters/original_player_data.h"
 #include "core/saves/save_catalog.h"
+#include "core/saves/save_validation.h"
 #include "ui/game/minimap.h"
 #include "core/resources/package.h"
 #include <fstream>
@@ -12,12 +13,71 @@
 #include <chrono>
 #include <cctype>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
 
 using namespace pal4::portable;
 namespace {
+void TestPlayerPreflight(const std::filesystem::path& root, std::span<const char> data,
+                         const PropertyCatalog& properties, const EquipmentCatalog& equipment) {
+    // Keep the real archive prefix, including its valid slot summary. Only
+    // rewrite the decoded payload of a temporary copy, never the source.
+    pal4::NativeGameSaveArchiveReader input;
+    pal4::GameSaveHeader header;
+    if(!input.OpenSlot(root,1) || !input.ReadMarker() || !input.ReadHeader(header))
+        throw std::runtime_error("player preflight: missing private slot");
+    (void)ReadGameDataSaveSection(input);
+    Inventory inventory(properties);
+    EquipmentInventory stock(equipment);
+    ReadInventorySaveSection(input,inventory,stock);
+    const auto prefix=input.Position();
+    auto state=ReadGameSaveAfterInventory(input);
+    auto& role=state.player_manager.roles.back();
+    const auto change=[&](std::string_view field,auto replacement,std::optional<SaveIssue> expected,
+                          bool basic=false){
+        auto& fields=basic?role.basic_fields:role.player_fields;
+        const auto item=std::find_if(fields.begin(),fields.end(),[&](const auto& entry){
+            return entry.name==field;
+        });
+        if(item==fields.end())throw std::runtime_error("player preflight: missing test field");
+        const auto previous=item->value;
+        item->value=replacement;
+        pal4::NativeGameSaveArchiveBuffer suffix;
+        WriteGameSaveAfterInventory(suffix,state);
+        item->value=previous;
+        std::ofstream out(root/"save"/"2.dat",std::ios::binary);
+        out.write(data.data(),static_cast<std::streamsize>(prefix));
+        out.write(reinterpret_cast<const char*>(suffix.Bytes().data()),
+                  static_cast<std::streamsize>(suffix.Bytes().size()));
+        out.close();
+        if(!out || !SaveCatalog(root).ReadSlot(2).header)
+            throw std::runtime_error("player preflight: invalid test summary");
+        try {
+            (void)ReadGameSaveSnapshot(root,2,properties,equipment);
+        } catch(const SaveValidationError& error) {
+            if(expected==error.issue)return;
+            throw;
+        }
+        if(expected)throw std::runtime_error("invalid Player body passed load preflight");
+    };
+    auto missing=std::numeric_limits<std::int32_t>::max();
+    while(std::any_of(stock.Instances().begin(),stock.Instances().end(),[&](const auto& instance){
+        return instance.sequence==static_cast<std::uint32_t>(missing);
+    }))--missing;
+    change("ERES_WEAPON",std::to_string(missing)+" item",SaveIssue::equipment);
+    change("PLAYER_TYPE",std::int32_t{0},SaveIssue::identity);
+    change("CA_LEVEL",std::int32_t{100},SaveIssue::level);
+    change("CA_LEVEL",std::int32_t{0},SaveIssue::level,true);
+    change("CA_LEVEL",std::int32_t{99},{});
+    change("RA_MODEL",std::string{},SaveIssue::model);
+    change("AI_TYPE",std::int32_t{-1},{});
+    change("ERES_WEAPON",std::string("0..."),{});
+    if(!stock.Instances().empty())
+        change("ERES_WEAPON",std::to_string(stock.Instances().front().sequence)+" alternate name",{});
+}
+
 void TestRecoveryArchive(const std::filesystem::path& source,int slot,
                          const GameSaveSnapshot& save,const PropertyCatalog& properties,
                          const EquipmentCatalog& equipment) {
@@ -67,6 +127,7 @@ void TestRecoveryArchive(const std::filesystem::path& source,int slot,
     if(preflight.game_data!=recovered.game_data || preflight.marker!=recovered.marker)
         throw std::runtime_error("file and slot preflight disagree");
     fs::rename(manualStage,root/"save"/"1.dat"); // preflight must release the file
+    TestPlayerPreflight(root,file,properties,equipment);
     std::fstream(dat,std::ios::binary|std::ios::in|std::ios::out).put(static_cast<char>(file.front()^1));
     if(ReadRecoveryRuntime(root))throw std::runtime_error("stale recovery overlay accepted");
     std::fstream(dat,std::ios::binary|std::ios::in|std::ios::out).put(file.front());

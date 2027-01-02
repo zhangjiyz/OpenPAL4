@@ -1,4 +1,5 @@
 #include "vulkan_cg.h"
+#include "oldtv_profile.h"
 #include "vulkan_scene_copy.h"
 #include "atomic_raster.h"
 #include "vulkan_render_texture.h"
@@ -43,8 +44,8 @@ public:
     bool SupportsBlur()const override{return true;}
     portable::SceneCgDimensions Dimensions()const override{const auto e=host_.extent();return {static_cast<int>(e.width),static_cast<int>(e.height)};}
     bool LoadOldTv(std::span<const std::uint8_t> source,std::uint32_t configuration)override{
-        std::uint64_t hash=14695981039346656037ull;for(auto byte:source)hash=(hash^byte)*1099511628211ull;
-        if(configuration!=0x105u || source.size()!=519u || hash!=0x71f719386e03242cull)throw std::invalid_argument("unsupported original OldTV FX source profile");
+        if(configuration!=0x105u)throw std::invalid_argument("invalid OldTV FX configuration");
+        CheckOldTvSource(source,OldTvSource::installedArchive);
         return LoadShader(ShaderProfile::oldTv,fragment_);
     }
     bool LoadInvert(std::span<const std::uint8_t> source,std::uint32_t configuration)override{

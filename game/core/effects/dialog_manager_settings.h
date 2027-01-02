@@ -7,8 +7,15 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <stdexcept>
 
 namespace pal4 {
+
+// Malformed/truncated on-disk settings, distinct from an I/O or permission error.
+class SettingsDataError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 class IDialogManagerSettingsWriteRuntime :
     public IGlobalDataSettingsSaveRuntime {

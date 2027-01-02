@@ -1,4 +1,5 @@
 #include "../../media/audio/music_stream.h"
+#include "media/audio/mixer_levels.h"
 #include "media/media.h"
 
 #include <SDL.h>
@@ -32,7 +33,12 @@ std::vector<std::uint8_t> Wave(){
 void Run(){
     Check(SDL_setenv("SDL_AUDIODRIVER","dummy",1)==0,"could not select SDL dummy audio");
     Check(SDL_InitSubSystem(SDL_INIT_AUDIO)==0,SDL_GetError());
+    using pal4::sdl_game::ApplyActiveMixerLevels;
+    Check(!ApplyActiveMixerLevels(.25f,.5f),"unopened mixer accepted a settings update");
     if(Mix_OpenAudio(22050,AUDIO_S16SYS,1,512)!=0){SDL_QuitSubSystem(SDL_INIT_AUDIO);throw std::runtime_error(Mix_GetError());}
+    Check(ApplyActiveMixerLevels(.25f,.5f) && Mix_VolumeMusic(-1)==32 && Mix_Volume(0,-1)==64,
+          "live music/sound volume was not updated");
+    ApplyActiveMixerLevels(1.f,1.f);
     const auto bytes=Wave();auto* rw=SDL_RWFromConstMem(bytes.data(),static_cast<int>(bytes.size()));
     Check(rw!=nullptr,"WAV memory stream allocation failed");auto* music=Mix_LoadMUS_RW(rw,1);
     if(!music){const std::string error=Mix_GetError();Mix_CloseAudio();SDL_QuitSubSystem(SDL_INIT_AUDIO);throw std::runtime_error(error);}
@@ -110,7 +116,9 @@ void Run(){
         }
         Mix_HaltMusic();
     }catch(...){Mix_FreeMusic(music);Mix_CloseAudio();SDL_QuitSubSystem(SDL_INIT_AUDIO);throw;}
-    Mix_FreeMusic(music);Mix_CloseAudio();SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    Mix_FreeMusic(music);Mix_CloseAudio();
+    Check(!ApplyActiveMixerLevels(.75f,.25f),"retired mixer accepted a settings update");
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 }
 int main(){try{Run();std::cout<<"SDL music owner, shared threshold callback, fade/release and script-token contract passed\n";return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

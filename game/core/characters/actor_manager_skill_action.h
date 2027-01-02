@@ -14,6 +14,20 @@ struct ActorSkillActionSnapshot {
     std::uint32_t tail_first = 0;
     std::uint32_t tail_second = 0;
 
+    // Empty entries resolve to the native fallback record (MUTEX_ID -1).
+    struct SkillSlot { std::uint32_t id{}; std::int32_t mutex{-1}; };
+    std::vector<SkillSlot> active_skills;
+
+    [[nodiscard]] bool HasMutex(std::int32_t mutex) const {
+        for (const auto& slot : active_skills)
+            if (slot.mutex == mutex) return true;
+        return false;
+    }
+    void RemoveSkill(std::uint32_t id) {
+        for (auto& slot : active_skills)
+            if (slot.id == id) slot = {};
+    }
+
     [[nodiscard]] std::uint32_t FollowupChance() const {
         return conditions[74];
     }

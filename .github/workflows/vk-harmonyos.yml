@@ -10,6 +10,8 @@ on:
       - 'game/ports/harmonyos/**'
       - 'launcher/versions/hd-ui.json'
       - 'launcher/versions/core.txt'
+      - 'launcher/versions/harmonyos.txt'
+      - 'launcher/versions/harmonyos-code.txt'
       - 'tools/portable/prepare_harmonyos_app.py'
       - 'tools/portable/stage_harmonyos_steam.py'
       - '.github/workflows/vk-harmonyos.yml'

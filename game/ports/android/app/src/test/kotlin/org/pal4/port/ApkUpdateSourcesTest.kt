@@ -15,8 +15,8 @@ class ApkUpdateSourcesTest {
             assertArrayEquals(arrayOf(root + "git/raw/dev/launcher/versions/android-ds-notes.txt"), ApkUpdateSources.notes())
             assertArrayEquals(arrayOf(root + "releases/download/$tag/$file"), ApkUpdateSources.assets(tag, file))
         } else {
-            assertEquals("android", BuildConfig.UPDATE_CHANNEL)
-            assertArrayEquals(UpdateSources.manifests("android"), ApkUpdateSources.manifests())
+            assertEquals("android-release", BuildConfig.UPDATE_CHANNEL)
+            assertArrayEquals(UpdateSources.manifests("android-release"), ApkUpdateSources.manifests())
             assertArrayEquals(UpdateSources.notes(), ApkUpdateSources.notes())
             assertArrayEquals(UpdateSources.assets("tag", "file"), ApkUpdateSources.assets("tag", "file"))
         }

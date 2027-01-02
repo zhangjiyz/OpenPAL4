@@ -40,7 +40,6 @@ struct ItemDetails {
     unsigned type{};
 };
 
-std::string EquipmentText(const portable::EquipmentDefinition &, std::string_view key);
 ItemDetails DescribeEquipment(const portable::ChapterHost &, const portable::EquipmentDefinition &);
 ItemDetails DescribeStoreItem(const portable::ChapterHost &, const portable::TradeView &,
                                    const portable::TradeRow &);

@@ -365,13 +365,17 @@ void FailedRegisteredEntryRequiresCleanup() {
     TiXmlElement document("CombatParam");rejected=false;
     try{request.DispatchCombat(3,document);}catch(const std::runtime_error&){rejected=true;}
     Check(rejected && request.AssignedRequest() && scene->left==1,"failed Entry did not retain partial request");
+    Check(states.Faulted() && states.CurrentStateId()==1 && combat->NeedsFaultCleanup() &&
+          !combat->NeedsLeave(),"failed Combat entry was published or its pending cleanup was lost");
     rejected=false;try{states.Shutdown();}catch(const std::logic_error&){rejected=true;}
     Check(rejected,"failed Entry allowed premature state teardown");
     host.cleanup_ready=false;rejected=false;
     try{combat->AcknowledgeFaultCleanup();}catch(const std::logic_error&){rejected=true;}
     Check(rejected,"unverified partial cleanup accepted");
-    request.ClearAssignedRequest();host.cleanup_ready=true;combat->AcknowledgeFaultCleanup();
-    states.LeaveFaulted(1);states.Shutdown();owner.Retire(generation);combat->Unbind();
+    request.ClearAssignedRequest();host.cleanup_ready=true;states.LeaveFaulted(1);
+    if(combat->NeedsFaultCleanup())combat->AcknowledgeFaultCleanup();
+    Check(!combat->NeedsFaultCleanup() && combat->CanRetire(),"verified rollback blocked shutdown");
+    states.Shutdown();owner.Retire(generation);combat->Unbind();
 }
 } // namespace
 

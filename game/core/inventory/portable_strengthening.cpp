@@ -103,6 +103,7 @@ PortableStrengthening::PortableStrengthening(const OriginalTable& table,Inventor
             if(field==table.fields.end() || field->type!=2)throw std::invalid_argument("missing Prescription text field");
             return std::get<std::string>(row.at(field-table.fields.begin()));};
         recipe.view.id=recipe.id;recipe.view.name=text("PRA_NAME");recipe.view.description=text("PRA_DESCRIPTION");
+        recipe.view.property=text("PRA_PROPERTY");
         recipe.view.required_potential=std::bit_cast<std::int32_t>(recipe.words[0x6c/4]);
         for(std::size_t i=0;i<7;++i)recipe.view.eligible_categories[i]=std::bit_cast<std::int32_t>(recipe.words[0x7c/4+i]);
         std::map<std::uint32_t,std::uint32_t> materials;

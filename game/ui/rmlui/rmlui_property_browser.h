@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/game/property_view.h"
+#include "core/scene/scene_stunt_recovery.h"
 #include "ui/game/popup_menu_view.h"
 #include "ui/game/role_selector_view.h"
 #include "ui/rmlui/rmlui_equipment_page.h"
@@ -14,6 +15,7 @@ struct SceneRecoveryActions {
     std::function<bool(std::int32_t skill, unsigned selected, bool whole_party)> apply;
     std::function<bool(std::int32_t magic)> supports_magic;
     std::function<bool(std::int32_t magic,unsigned caster,unsigned selected)> cast;
+    std::function<portable::SceneStuntResult(std::uint32_t key,unsigned caster,std::optional<unsigned> target)> stunt;
 };
 
 class RmlPropertyBrowser final {
